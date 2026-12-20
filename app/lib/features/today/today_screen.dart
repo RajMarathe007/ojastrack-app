@@ -1,0 +1,85 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/time/day_phase.dart';
+import '../../core/time/kadence_clock.dart';
+import '../../core/widgets/motion.dart';
+import 'data/today_controller.dart';
+import 'data/today_models.dart';
+import 'widgets/day_score_card.dart';
+import 'widgets/fuel_cards.dart';
+import 'widgets/now_next_card.dart';
+import 'widgets/nudge_carousel.dart';
+import 'widgets/timeline_card.dart';
+import 'widgets/today_header.dart';
+import 'widgets/tomorrow_card.dart';
+
+enum _Section { header, nowNext, score, nudges, fuel, timeline, tomorrow }
+
+/// The order of the Today screen changes with the time of day, so what matters
+/// most right now is always at the top.
+List<_Section> _layoutFor(DayPhase phase) => switch (phase) {
+      DayPhase.dawn => const [
+          _Section.header, _Section.nowNext, _Section.nudges,
+          _Section.score, _Section.fuel, _Section.timeline,
+        ],
+      DayPhase.day => const [
+          _Section.header, _Section.nowNext, _Section.nudges,
+          _Section.fuel, _Section.score, _Section.timeline,
+        ],
+      DayPhase.dusk => const [
+          _Section.header, _Section.score, _Section.nowNext,
+          _Section.nudges, _Section.fuel, _Section.timeline,
+        ],
+      DayPhase.night => const [
+          _Section.header, _Section.score, _Section.tomorrow,
+          _Section.nudges, _Section.timeline,
+        ],
+    };
+
+class TodayScreen extends StatelessWidget {
+  const TodayScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final clock = ClockScope.of(context);
+    final ctrl = TodayScope.of(context);
+    return ValueListenableBuilder(
+      valueListenable: clock.minutes,
+      builder: (context, now, _) => ListenableBuilder(
+        listenable: ctrl,
+        builder: (context, _) {
+          final snap = ctrl.snapshot(now);
+          final phase = DayPhase.at(now);
+          final sections = _layoutFor(phase);
+          final top = MediaQuery.paddingOf(context).top;
+          return ListView(
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            padding: EdgeInsets.fromLTRB(20, top + 12, 20, 120),
+            children: [
+              for (final (i, s) in sections.indexed)
+                Padding(
+                  key: ValueKey('${phase.name}-${s.name}'),
+                  padding: EdgeInsets.only(bottom: s == _Section.header ? 22 : 16),
+                  child: StaggeredEntrance(
+                    index: i,
+                    child: _build(s, snap, now, phase, ctrl),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _build(_Section s, TodaySnapshot snap, DateTime now, DayPhase phase, TodayController ctrl) =>
+      switch (s) {
+        _Section.header => TodayHeader(snap: snap, now: now, userName: ctrl.userName),
+        _Section.nowNext => NowNextCard(snap: snap),
+        _Section.score => DayScoreCard(snap: snap, isReview: phase == DayPhase.night),
+        _Section.nudges => NudgeCarousel(nudges: snap.nudges),
+        _Section.fuel => FuelRow(snap: snap),
+        _Section.timeline => TimelineCard(snap: snap),
+        _Section.tomorrow => TomorrowCard(now: now),
+      };
+}

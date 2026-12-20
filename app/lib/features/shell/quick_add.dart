@@ -1,0 +1,191 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/format.dart';
+import '../../core/theme/colors.dart';
+import '../../core/theme/tokens.dart';
+import '../../core/widgets/bits.dart';
+import '../../core/widgets/glass_card.dart';
+import '../today/data/today_controller.dart';
+
+/// The round gradient (+) button next to the navigation bar.
+class QuickAddButton extends StatefulWidget {
+  const QuickAddButton({super.key});
+
+  @override
+  State<QuickAddButton> createState() => _QuickAddButtonState();
+}
+
+class _QuickAddButtonState extends State<QuickAddButton> {
+  bool _open = false;
+
+  Future<void> _openSheet() async {
+    HapticFeedback.mediumImpact();
+    setState(() => _open = true);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.25),
+      builder: (_) => const _QuickAddSheet(),
+    );
+    if (mounted) setState(() => _open = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: KColors.routine.withValues(alpha: 0.45),
+              blurRadius: 22,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Material(
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: Ink(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [KColors.routine, KColors.water],
+              ),
+            ),
+            child: InkWell(
+              onTap: _openSheet,
+              child: SizedBox.square(
+                dimension: 62,
+                child: AnimatedRotation(
+                  turns: _open ? 0.125 : 0,
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutBack,
+                  child: const Icon(Icons.add_rounded, color: Colors.white, size: 32,
+                      semanticLabel: 'Quick add'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+class _QuickAddSheet extends StatelessWidget {
+  const _QuickAddSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final ctrl = TodayScope.of(context);
+
+    void comingSoon(String what, String phase, IconData icon) {
+      showKSnack(context, '$what arrives in $phase', icon: icon);
+      Navigator.pop(context);
+    }
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 0, 12, 12 + MediaQuery.paddingOf(context).bottom),
+      child: GlassCard(
+        radius: 28,
+        blur: 28,
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SheetHandle(),
+            const SizedBox(height: 14),
+            Text('Quick add', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text('Log anything in one tap',
+                style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+            const SizedBox(height: 16),
+            Text('Water', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final ml in const [150, 250, 500, 750])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: PillButton(
+                        label: '+$ml',
+                        color: KColors.water,
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          ctrl.addWater(ml);
+                          showKSnack(context, '${fmtMl(ml)} of water logged',
+                              icon: Icons.water_drop_rounded);
+                          Navigator.pop(context);
+                        },
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: _Tile(Icons.restaurant_rounded, 'Log a meal', 'Type what you ate',
+                      KColors.protein, () => comingSoon('Meal logging', 'Phase 4', Icons.restaurant_rounded)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _Tile(Icons.event_available_rounded, 'Add activity', 'Daily, weekdays, custom',
+                      KColors.routine, () => comingSoon('Scheduling', 'Phase 2', Icons.event_available_rounded)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _Tile(Icons.fitness_center_rounded, 'Start workout', 'Push day is ready',
+                      KColors.workout, () => comingSoon('Workouts', 'Phase 5', Icons.fitness_center_rounded)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _Tile(Icons.alarm_add_rounded, 'Set reminder', 'Alerts & quiet hours',
+                      KColors.focus, () => comingSoon('Reminders', 'Phase 6', Icons.alarm_add_rounded)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Tile extends StatelessWidget {
+  const _Tile(this.icon, this.title, this.subtitle, this.color, this.onTap);
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GlassCard(
+        tint: color,
+        radius: 20,
+        blur: 0,
+        padding: const EdgeInsets.all(14),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IconBubble(icon: icon, color: color, size: 40),
+            const SizedBox(height: 12),
+            Text(title, style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            Text(subtitle,
+                style: context.text.bodySmall?.copyWith(color: context.k.inkMuted),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+          ],
+        ),
+      );
+}
