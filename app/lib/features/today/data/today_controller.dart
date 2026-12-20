@@ -8,16 +8,19 @@ import 'today_models.dart';
 
 /// Holds today's state.
 ///
-/// MOCK: this is a sample day that reacts to the clock so the design can be
-/// reviewed. Phases 1–2 replace it with the real SQLite-backed data.
+/// MOCK: the schedule is a sample day that reacts to the clock so the design
+/// can be reviewed. Targets already come from the real profile; Phase 2
+/// replaces the schedule with activities stored in the database.
 class TodayController extends ChangeNotifier {
   TodayController() : items = _sampleDay();
 
-  final String userName = 'Raj';
   final List<TimelineItem> items;
-  final int waterTargetMl = 3000;
-  final int proteinTargetG = 140;
   final int streakDays = 12;
+
+  /// Minutes of training planned today (drives the water bonus).
+  int get plannedWorkoutMinutes => items
+      .where((i) => i.category == KCategory.workout)
+      .fold(0, (sum, i) => sum + i.durationMin);
 
   /// Done / not-done choices the user made, by item id.
   final Map<String, bool> _doneOverride = {};
@@ -73,7 +76,13 @@ class TodayController extends ChangeNotifier {
   int _sampleWater(int nowMin) =>
       nowMin < 375 ? 0 : math.min(2500, 500 + ((nowMin - 375) ~/ 120) * 250);
 
-  TodaySnapshot snapshot(DateTime now) {
+  TodaySnapshot snapshot(
+    DateTime now, {
+    int waterTargetMl = 3000,
+    int proteinTargetG = 140,
+    int trainingBonusMl = 0,
+    SkyInfo? sky,
+  }) {
     final nowMin = now.hour * 60 + now.minute;
     final sorted = [...items]..sort((a, b) => a.startMin.compareTo(b.startMin));
     final views = [for (final it in sorted) ItemView(it, _statusOf(it, nowMin))];
@@ -82,31 +91,57 @@ class TodayController extends ChangeNotifier {
         .fold<int>(0, (sum, v) => sum + v.item.proteinG);
     final water = _sampleWater(nowMin) + _manualWaterMl;
 
-    final base = TodaySnapshot(
-      nowMin: nowMin,
-      items: views,
-      waterMl: water,
-      waterTargetMl: waterTargetMl,
-      proteinG: protein,
-      proteinTargetG: proteinTargetG,
-      streakDays: streakDays,
-      nudges: const [],
-    );
-    return TodaySnapshot(
-      nowMin: nowMin,
-      items: views,
-      waterMl: water,
-      waterTargetMl: waterTargetMl,
-      proteinG: protein,
-      proteinTargetG: proteinTargetG,
-      streakDays: streakDays,
-      nudges: _nudges(base),
-    );
+    TodaySnapshot build(List<Nudge> nudges) => TodaySnapshot(
+          nowMin: nowMin,
+          items: views,
+          waterMl: water,
+          waterTargetMl: waterTargetMl,
+          proteinG: protein,
+          proteinTargetG: proteinTargetG,
+          streakDays: streakDays,
+          nudges: nudges,
+        );
+    return build(_nudges(build(const []), now, trainingBonusMl, sky));
   }
 
-  /// Rules that turn today's numbers into suggestions.
-  List<Nudge> _nudges(TodaySnapshot s) {
+  /// Rules that turn today's numbers, the schedule and the sun into suggestions.
+  List<Nudge> _nudges(TodaySnapshot s, DateTime now, int trainingBonusMl, SkyInfo? sky) {
     final out = <Nudge>[];
+    final waterTargetMl = s.waterTargetMl;
+
+    if (sky != null) {
+      if (now.isAfter(sky.sunrise) && now.difference(sky.sunrise).inMinutes < 150) {
+        out.add(const Nudge(
+          icon: Icons.wb_sunny_rounded,
+          color: Color(0xFFFFB547),
+          title: 'Catch some morning light',
+          body: '10 minutes of daylight now helps you sleep better tonight.',
+        ));
+      } else if (now.isAfter(sky.goldenHour) && now.isBefore(sky.sunset)) {
+        out.add(Nudge(
+          icon: Icons.wb_twilight,
+          color: const Color(0xFFFFB547),
+          title: 'Golden hour now',
+          body: 'Sunset at ${fmtTime(sky.sunset)}. Step outside for a few minutes.',
+        ));
+      } else if (now.isBefore(sky.goldenHour) && sky.goldenHour.difference(now).inMinutes < 180) {
+        out.add(Nudge(
+          icon: Icons.wb_twilight,
+          color: const Color(0xFFFFB547),
+          title: 'Golden hour at ${fmtTime(sky.goldenHour)}',
+          body: 'A great window for a walk or a calm stretch outside.',
+        ));
+      }
+    }
+
+    if (trainingBonusMl > 0 && s.waterMl < waterTargetMl) {
+      out.add(Nudge(
+        icon: Icons.bolt_rounded,
+        color: KColors.water,
+        title: 'Training day: +${fmtMl(trainingBonusMl)} water',
+        body: 'Your target rose to ${fmtLitres(waterTargetMl)} automatically for your workout.',
+      ));
+    }
 
     final missed = s.items.where((v) => v.status == ItemStatus.missed).toList();
     if (missed.isNotEmpty) {

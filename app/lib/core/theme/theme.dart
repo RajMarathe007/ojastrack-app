@@ -3,20 +3,30 @@ import 'dart:ui' as ui;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../domain/settings.dart';
 import '../time/day_phase.dart';
 import 'colors.dart';
 import 'tokens.dart';
 
-final _cache = <DayPhase, ThemeData>{};
+final _cache = <(ThemePack, DayPhase), ThemeData>{};
+
+bool isDarkTheme(ThemePack pack, DayPhase phase) => switch (pack) {
+      ThemePack.livingSky => phase.isDark,
+      ThemePack.aurora || ThemePack.amoled => true,
+      ThemePack.paper => false,
+    };
 
 /// Outfit for display text and numbers, Inter for everything else.
-ThemeData kadenceTheme(DayPhase phase) => _cache.putIfAbsent(phase, () => _build(phase));
+/// Both are bundled in assets/fonts, so nothing is downloaded at runtime.
+ThemeData kadenceTheme(ThemePack pack, DayPhase phase) =>
+    _cache.putIfAbsent((pack, phase), () => _build(pack, phase));
 
-ThemeData _build(DayPhase phase) {
-  final tokens = KadenceTokens.forPhase(phase);
+ThemeData _build(ThemePack pack, DayPhase phase) {
+  final tokens = KadenceTokens.forPack(pack, phase);
+  final dark = isDarkTheme(pack, phase);
   final scheme = ColorScheme.fromSeed(
     seedColor: KColors.routine,
-    brightness: phase.isDark ? Brightness.dark : Brightness.light,
+    brightness: dark ? Brightness.dark : Brightness.light,
   );
   final base = ThemeData(colorScheme: scheme);
   final body = GoogleFonts.interTextTheme(base.textTheme);
@@ -41,7 +51,7 @@ ThemeData _build(DayPhase phase) {
       behavior: SnackBarBehavior.floating,
       backgroundColor: tokens.ink,
       contentTextStyle: GoogleFonts.inter(
-        color: phase.isDark ? const Color(0xFF0D1230) : Colors.white,
+        color: dark ? const Color(0xFF0D1230) : Colors.white,
         fontWeight: FontWeight.w500,
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),

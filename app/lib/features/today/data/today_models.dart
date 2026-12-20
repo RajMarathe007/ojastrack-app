@@ -73,6 +73,15 @@ class Nudge {
   final VoidCallback? onAction;
 }
 
+/// Today's sun times, used for light-based nudges.
+class SkyInfo {
+  const SkyInfo({required this.sunrise, required this.sunset, required this.goldenHour});
+
+  final DateTime sunrise;
+  final DateTime sunset;
+  final DateTime goldenHour;
+}
+
 /// Everything the Today screen needs, computed for one moment in time.
 class TodaySnapshot {
   const TodaySnapshot({

@@ -1,16 +1,66 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
+
+import '../../data/db/database.dart';
+import '../../domain/profile_enums.dart';
+import '../../domain/settings.dart';
+import '../../state/app_state.dart';
+import '../profile/profile_settings_screen.dart';
 
 import '../../core/format.dart';
 import '../../core/theme/theme.dart';
 import '../../core/theme/tokens.dart';
-import '../../core/time/day_phase.dart';
 import '../../core/time/kadence_clock.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 
 /// The time-preview tool is for development only; release builds hide it.
 const kShowTimePreview = !kReleaseMode;
+
+/// Debug-only URL parameters for the Chrome preview:
+/// `?time=18:20` preview a time, `?demo=1` create a sample profile,
+/// `?pack=aurora` pick a theme, `?open=settings` open Profile & Settings.
+/// Onboarding also reads `?step=3`.
+void applyDevUrlParams(
+  AppState app,
+  KadenceClock clock,
+  GlobalKey<NavigatorState> navigator,
+) {
+  if (!kShowTimePreview) return;
+  final q = Uri.base.queryParameters;
+  final time = q['time']?.split(':');
+  if (time != null && time.length == 2) {
+    final h = int.tryParse(time[0]), m = int.tryParse(time[1]);
+    if (h != null && m != null) clock.previewAt((h * 60 + m).clamp(0, 1439));
+  }
+
+  var done = false;
+  Future<void> onLoaded() async {
+    if (done || !app.loaded) return;
+    done = true;
+    app.removeListener(onLoaded);
+    if (q['demo'] == '1' && app.needsOnboarding) {
+      await app.createProfile(ProfilesCompanion.insert(
+        name: 'Raj',
+        weightKg: 72,
+        heightCm: const Value(175),
+        birthYear: Value(DateTime.now().year - 29),
+        sex: const Value(Sex.male),
+        goal: Goal.buildMuscle,
+        activityLevel: ActivityLevel.moderate,
+      ));
+    }
+    final pack = ThemePack.values.where((p) => p.name == q['pack']).firstOrNull;
+    if (pack != null) await app.setThemePack(pack);
+    if (q['open'] == 'settings') {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      navigator.currentState?.push(ProfileSettingsScreen.route());
+    }
+  }
+
+  app.addListener(onLoaded);
+}
 
 void showTimePreviewSheet(BuildContext context) => showModalBottomSheet<void>(
       context: context,
@@ -54,7 +104,9 @@ class _TimePreviewSheetState extends State<_TimePreviewSheet> {
   Widget build(BuildContext context) {
     final k = context.k;
     final m = _minute.round();
-    final phase = DayPhase.at(DateTime(2000, 1, 1, m ~/ 60, m % 60));
+    final clock = ClockScope.of(context);
+    final real = DateTime.now();
+    final phase = clock.phaseAt(DateTime(real.year, real.month, real.day, m ~/ 60, m % 60));
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 0, 12, 12 + MediaQuery.paddingOf(context).bottom),
       child: GlassCard(

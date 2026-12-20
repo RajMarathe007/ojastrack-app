@@ -14,12 +14,14 @@ Requirements: [../daily_activity_workout_hydration_diet_requirements.md](../dail
 | Server DB / hosting | PostgreSQL on Neon free tier; Go API on Render free tier (sleeps when idle — fine for background sync) |
 | Units | kg / ml |
 | Calories | Optional height, age and sex in the profile; without them only the protein target is calculated |
+| State | Flutter built-ins (`InheritedNotifier` + `ChangeNotifier` + Drift streams) instead of Riverpod: fewer dependencies, enough for one user |
+| Fonts | Inter + Outfit bundled in `app/assets/fonts` (SIL OFL); never downloaded at runtime |
 
 ## Architecture
 
 ```
 Phone (Flutter)
-  UI ─ Riverpod state/logic ─ Drift SQLite (source of truth)
+  UI ─ AppState / controllers ─ Drift SQLite (source of truth)
                             ─ local alarm engine (exact alarms, actions, snooze, quiet hours)
                             ─ background sync worker
         │ HTTPS + JWT (push/pull changes since last sync)
@@ -62,6 +64,19 @@ Totals, averages, target-hit counts and streaks are calculated from the logs wit
 
 Five tabs: Today · Plan · Nutrition · Workout · Progress, plus a global quick-add (+) button.
 
+## Signature features (added in Phase 1)
+
+- **Living Sky:** the background follows the real sun at the user's city (offline NOAA solar math, no GPS). Day phases (dawn/day/dusk/night) come from the sun's elevation, not fixed hours.
+- **Sky Dial:** today's real sun-elevation curve with a live sun/moon, aligned above a 24-hour ribbon of the schedule and a "now" needle; shows daylight left and golden hour.
+- **Theme packs:** Living Sky, Aurora (animated northern lights), AMOLED (true black, no animation, saves battery), Paper (calm light).
+- **Adaptive targets:** water target rises automatically on training days (~500 ml per hour of workout).
+- **Light nudges:** morning-light reminder after sunrise; golden-hour suggestion before sunset.
+
+## Debug-only preview tools
+
+In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
+`?time=18:20`, `?demo=1` (sample profile), `?pack=aurora|amoled|paper|livingSky`, `?open=settings`, `?step=0..4` (onboarding).
+
 ## Repository layout
 
 ```
@@ -74,8 +89,8 @@ Five tabs: Today · Plan · Nutrition · Workout · Progress, plus a global quic
 
 | # | Phase | Outcome |
 |---|---|---|
-| 0 | Setup, repo, design system, Today-screen mockup | App opens on the phone with the navigation shell |
-| 1 | Local database, profile and settings | Data survives restarts |
+| 0 ✅ | Setup, repo, design system, Today-screen mockup | App opens on the phone with the navigation shell |
+| 1 ✅ | Local database, onboarding, profile and settings, bundled fonts, Living Sky, theme packs | Data survives restarts |
 | 2 | Scheduler + Today screen | Day-rule activities, complete/missed/reschedule — usable daily from here |
 | 3 | Water tracker | Target, quick-add, daily progress |
 | 4 | Meals, protein, calculator | Per-meal/daily/weekly/monthly totals, saved meals |

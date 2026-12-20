@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../domain/settings.dart';
 import '../time/day_phase.dart';
 
 /// Kadence design tokens that change with the time of day. Because they
@@ -15,6 +16,38 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
     required this.glow,
     required this.track,
   });
+
+  /// Tokens for a theme pack. Only Living Sky changes with the time of day.
+  factory KadenceTokens.forPack(ThemePack pack, DayPhase phase) => switch (pack) {
+        ThemePack.livingSky => KadenceTokens.forPhase(phase),
+        ThemePack.aurora => KadenceTokens(
+            gradient: const [Color(0xFF050A1A), Color(0xFF0A1430), Color(0xFF050816)],
+            ink: const Color(0xFFEAF6FF),
+            inkMuted: const Color(0xFF93A8C6),
+            glassFill: Colors.white.withValues(alpha: 0.06),
+            glassBorder: Colors.white.withValues(alpha: 0.12),
+            glow: const Color(0xFF2EE6C5),
+            track: Colors.white.withValues(alpha: 0.10),
+          ),
+        ThemePack.amoled => KadenceTokens(
+            gradient: const [Colors.black, Colors.black, Colors.black],
+            ink: const Color(0xFFF5F5F7),
+            inkMuted: const Color(0xFF8E8E99),
+            glassFill: Colors.white.withValues(alpha: 0.055),
+            glassBorder: Colors.white.withValues(alpha: 0.10),
+            glow: const Color(0xFF7C5CFF),
+            track: Colors.white.withValues(alpha: 0.10),
+          ),
+        ThemePack.paper => KadenceTokens(
+            gradient: const [Color(0xFFFBF8F3), Color(0xFFF5F0E8), Color(0xFFEFE9DF)],
+            ink: const Color(0xFF23201B),
+            inkMuted: const Color(0xFF7B7468),
+            glassFill: Colors.white.withValues(alpha: 0.72),
+            glassBorder: const Color(0xFF23201B).withValues(alpha: 0.07),
+            glow: const Color(0xFFFF9F1C),
+            track: const Color(0xFF23201B).withValues(alpha: 0.08),
+          ),
+      };
 
   factory KadenceTokens.forPhase(DayPhase phase) => switch (phase) {
         DayPhase.dawn => KadenceTokens(
