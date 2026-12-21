@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/time/day_phase.dart';
 import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/motion.dart';
+import '../../domain/hydration.dart';
 import '../../domain/schedule_types.dart';
 import '../../state/app_state.dart';
 import '../plan/starter_card.dart';
@@ -70,6 +71,7 @@ class TodayScreen extends StatelessWidget {
               sunset: sun.sunset,
               goldenHour: goldenHourStart(clock, sun),
             ),
+            window: DrinkWindow.fromRhythm(wakeMin: profile.wakeMin, sleepMin: profile.sleepMin),
           );
           final phase = clock.phaseAt(now);
           final sections = ctrl.loaded && !ctrl.hasActivities ? _emptyLayout : _layoutFor(phase);

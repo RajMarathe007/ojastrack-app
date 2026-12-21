@@ -12,6 +12,7 @@ import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/settings.dart';
 import 'package:ojastrack/features/plan/activity_editor.dart';
 import 'package:ojastrack/features/today/data/today_controller.dart';
+import 'package:ojastrack/features/water/water_controller.dart';
 
 Future<void> until(TodayController c, bool Function() test) async {
   if (test()) return;
@@ -35,11 +36,13 @@ void main() {
 
     late OjasDatabase db;
     late OjasClock clock;
+    late WaterController water;
     late TodayController ctrl;
     await tester.runAsync(() async {
       db = OjasDatabase(NativeDatabase.memory());
       clock = OjasClock();
-      ctrl = TodayController(db, clock);
+      water = WaterController(db, clock);
+      ctrl = TodayController(db, clock, water);
       await until(ctrl, () => ctrl.loaded);
     });
 
@@ -87,6 +90,7 @@ void main() {
 
     await tester.runAsync(() async {
       ctrl.dispose();
+      water.dispose();
       clock.dispose();
       await db.close();
     });

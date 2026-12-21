@@ -9,6 +9,7 @@ import '../../../core/theme/theme.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/bits.dart';
 import '../../../core/widgets/glass_card.dart';
+import '../../shell/home_shell.dart' show HomeTab, HomeTabs;
 import '../data/today_controller.dart';
 import '../data/today_models.dart';
 
@@ -74,9 +75,11 @@ class _WaterCard extends StatelessWidget {
       );
     }
 
+    final amounts = ctrl.water.topAmounts(2);
     return GlassCard(
       tint: KColors.water,
       padding: const EdgeInsets.all(14),
+      onTap: () => HomeTabs.go(context, HomeTab.fuel),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -91,9 +94,10 @@ class _WaterCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              Expanded(child: PillButton(label: '+250', color: KColors.water, onTap: () => add(250))),
-              const SizedBox(width: 6),
-              Expanded(child: PillButton(label: '+500', color: KColors.water, onTap: () => add(500))),
+              for (final (i, ml) in amounts.indexed) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(child: PillButton(label: '+$ml', color: KColors.water, onTap: () => add(ml))),
+              ],
             ],
           ),
         ],

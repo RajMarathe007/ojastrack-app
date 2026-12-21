@@ -8,6 +8,8 @@ import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../plan/activity_editor.dart';
 import '../today/data/today_controller.dart';
+import '../water/water_controller.dart';
+import '../water/water_sheets.dart';
 
 /// The round gradient (+) button next to the navigation bar.
 class QuickAddButton extends StatefulWidget {
@@ -106,7 +108,8 @@ class _QuickAddSheet extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                for (final ml in const [150, 250, 500, 750])
+                for (final ml in WaterScope.of(context).quickAmounts)
+
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -125,6 +128,18 @@ class _QuickAddSheet extends StatelessWidget {
                       ),
                     ),
                   ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 3),
+                  child: IconButton.filledTonal(
+                    tooltip: 'Other amount or time',
+                    onPressed: () {
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      showWaterEntrySheet(nav.context);
+                    },
+                    icon: const Icon(Icons.tune_rounded, color: KColors.water),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 16),

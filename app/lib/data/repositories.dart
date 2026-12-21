@@ -126,20 +126,31 @@ class WaterRepository {
 
   final OjasDatabase _db;
 
-  Stream<List<WaterLogRow>> watchDay(String day) => (_db.select(_db.waterLogs)
-        ..where((w) => w.deletedAt.isNull() & w.day.equals(day))
+  /// Logs on days from [fromDay] ("yyyy-mm-dd") onwards, oldest first.
+  Stream<List<WaterLogRow>> watchSince(String fromDay) => (_db.select(_db.waterLogs)
+        ..where((w) => w.deletedAt.isNull() & w.day.isBiggerOrEqualValue(fromDay))
         ..orderBy([(w) => OrderingTerm.asc(w.loggedAt)]))
       .watch();
 
-  Future<String> add(String day, int ml) async {
+  Future<String> add(String day, int ml, DateTime at) async {
     final row = await _db.into(_db.waterLogs).insertReturning(
-          WaterLogsCompanion.insert(day: day, loggedAt: DateTime.now(), ml: ml),
+          WaterLogsCompanion.insert(day: day, loggedAt: at, ml: ml),
         );
     return row.id;
   }
 
+  Future<void> update(String id, {required int ml, required DateTime at}) =>
+      (_db.update(_db.waterLogs)..where((w) => w.id.equals(id))).write(WaterLogsCompanion(
+        ml: Value(ml),
+        loggedAt: Value(at),
+        updatedAt: Value(DateTime.now()),
+      ));
+
   Future<void> remove(String id) => (_db.update(_db.waterLogs)..where((w) => w.id.equals(id)))
       .write(WaterLogsCompanion(deletedAt: Value(DateTime.now()), updatedAt: Value(DateTime.now())));
+
+  Future<void> restore(String id) => (_db.update(_db.waterLogs)..where((w) => w.id.equals(id)))
+      .write(WaterLogsCompanion(deletedAt: const Value(null), updatedAt: Value(DateTime.now())));
 }
 
 /// Deletes everything on this device.

@@ -15,6 +15,7 @@ import '../profile/profile_settings_screen.dart';
 import '../today/data/today_controller.dart';
 import '../today/data/today_models.dart';
 import '../today/widgets/item_sheet.dart';
+import '../water/water_sheets.dart';
 
 import '../../core/format.dart';
 import '../../core/theme/theme.dart';
@@ -25,6 +26,10 @@ import '../../core/widgets/glass_card.dart';
 
 /// The time-preview tool is for development only; release builds hide it.
 const kShowTimePreview = !kReleaseMode;
+
+/// Debug builds can open a screen scrolled down: `?scroll=900`.
+double devInitialScroll() =>
+    kShowTimePreview ? double.tryParse(Uri.base.queryParameters['scroll'] ?? '') ?? 0 : 0;
 
 /// Debug-only URL parameters for the Chrome preview:
 /// `?time=18:20` preview a time, `?demo=1` create a sample profile with a
@@ -62,6 +67,7 @@ void applyDevUrlParams(
       if (open == 'settings') navigator.currentState?.push(ProfileSettingsScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
+      if (open == 'water' && ctx != null && ctx.mounted) showWaterEntrySheet(ctx);
       if (open == 'item' && ctx != null && ctx.mounted) {
         // The first missed item, or else the first item of the day.
         final items = today.snapshot(clock.now).items;
@@ -113,8 +119,23 @@ Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool 
     if (i == 1) continue;
     await today.schedule.setOutcome(p.activity.id, today.todayKey, status: OccurrenceStatus.done);
   }
-  for (var m = 390; m <= nowMin; m += 120) {
-    await today.addWater(m == 390 ? 500 : 250);
+  // Water: today so far, and three weeks of mostly good days.
+  const drinks = [500, 250, 250, 350, 500, 250, 250, 500, 350, 250];
+  final water = today.water;
+  var i = 0;
+  for (var m = 400; m <= nowMin; m += 105) {
+    await water.add(drinks[i++ % drinks.length], minute: m);
+  }
+  const pattern = [1.05, 0.9, 1.1, 1.0, 0.75, 1.15, 0.6, 1.0, 0.95, 1.05, 0.5, 1.0, 1.1, 0.85, 1.0, 0.7, 1.05, 0.9, 1.0, 0.8];
+  for (var d = 1; d <= pattern.length; d++) {
+    final day = DateTime(now.year, now.month, now.day - d);
+    final goal = (2500 * pattern[d - 1]).round();
+    var total = 0, j = d;
+    for (var m = 400; total < goal && m < 1300; m += 95) {
+      final ml = drinks[j++ % drinks.length];
+      await water.add(ml, day: day, minute: m);
+      total += ml;
+    }
   }
 }
 

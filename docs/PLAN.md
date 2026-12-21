@@ -42,7 +42,7 @@ Daily=127, Weekdays=31, Weekends=96, Only Monday=1, Mon & Thu=9.
 | Diet | `meal_slots`, `meal_entries` (date, slot, text, protein g, carbs, fats, kcal), `saved_meals` |
 | Targets | `nutrition_targets` (protein, carbs, fats, kcal, effective date, auto/manual) |
 | Workout | `workout_plans` (day mask), `plan_exercises`, `workout_sessions`, `set_logs` |
-| Water | `water_logs` (Phase 2), `water_settings` |
+| Water | `water_logs` (day, time, ml). The base target lives on the profile (auto 35 ml/kg or custom); each day's target adds the training bonus for that day's planned workouts. |
 | Alerts | `reminders` |
 
 Totals, averages, target-hit counts and streaks are calculated from the logs with SQL, not stored.
@@ -83,10 +83,19 @@ Five tabs: Today · Plan · Nutrition · Workout · Progress, plus a global quic
 - **Real streak:** consecutive days with at least 80% of the plan done; days with nothing planned don't break it, and history ignores activities created later.
 - **Fair Day Score:** rest days leave the workout ring out; protein joins once meal logging exists (Phase 4).
 
+## Signature features (added in Phase 3)
+
+- **Drink window & pace:** the day's water is paced from your wake-up time to two hours before bed (bedtimes after midnight work). The Fuel tab and Today nudges say whether you're on pace, ahead or behind, and when the next sip is due ("Next 250 ml around 1:58 PM").
+- **Hydration curve:** today's (or any day's) intake as a rising line against the even-pace line, with the target and the wind-down zone before bed.
+- **Learned quick add:** the quick-add buttons on Fuel, Today and the (+) sheet are the amounts you log most in the last 30 days; your usual amount is marked and drives one-tap nudges.
+- **Back-fill and edit:** log any amount at any time on any of the last 120 days; edit or delete entries with undo.
+- **Week and month:** last-7-days bars with each day's own target, a month calendar that fills with water, averages, goal-hit counts, best day and a hydration streak.
+- **Plan link:** logging water ticks off a hydration item in your plan that is due around now.
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
-`?time=18:20`, `?demo=1` (sample profile, starter routine and ten days of history), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item`, `?tab=plan`, `?step=0..4` (onboarding).
+`?time=18:20`, `?demo=1` (sample profile, starter routine and ten days of history), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water`, `?tab=plan|fuel`, `?scroll=900` (Fuel), `?step=0..4` (onboarding).
 
 ## Repository layout
 
@@ -103,7 +112,7 @@ In debug/profile builds (hidden in release): the clock button on Today, and URL 
 | 0 ✅ | Setup, repo, design system, Today-screen mockup | App opens on the phone with the navigation shell |
 | 1 ✅ | Local database, onboarding, profile and settings, bundled fonts, Living Sky, theme packs | Data survives restarts |
 | 2 ✅ | Scheduler + Today screen | Day-rule activities, complete/missed/reschedule — usable daily from here |
-| 3 | Water tracker | Target, quick-add, daily progress |
+| 3 ✅ | Water tracker | Target, quick-add, daily progress |
 | 4 | Meals, protein, calculator | Per-meal/daily/weekly/monthly totals, saved meals |
 | 5 | Workouts + rest timer | Plans, set logging, sessions |
 | 6 | Alert engine | Exact-day alerts, actions, snooze, quiet hours |

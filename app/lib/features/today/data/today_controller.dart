@@ -7,10 +7,12 @@ import '../../../core/theme/colors.dart';
 import '../../../core/time/ojas_clock.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repositories.dart';
+import '../../../domain/hydration.dart';
 import '../../../domain/profile_enums.dart';
 import '../../../domain/schedule.dart' as rules;
 import '../../../domain/schedule.dart' show PlannedItem;
 import '../../../domain/schedule_types.dart';
+import '../../water/water_controller.dart';
 import 'today_models.dart';
 
 /// Live schedule, outcomes and water for today, from the local database.
@@ -18,9 +20,7 @@ import 'today_models.dart';
 /// Also serves other days (the Plan tab and tomorrow's preview), and turns
 /// today's numbers, the schedule and the sun into nudges.
 class TodayController extends ChangeNotifier {
-  TodayController(OjasDatabase db, this._clock)
-      : schedule = ScheduleRepository(db),
-        water = WaterRepository(db) {
+  TodayController(OjasDatabase db, this._clock, this.water) : schedule = ScheduleRepository(db) {
     _day = dayOf(_clock.minutes.value);
     _activitySub = schedule.watchActivities().listen((rows) {
       activities = rows;
@@ -34,24 +34,22 @@ class TodayController extends ChangeNotifier {
       _occurrencesLoaded = true;
       _changed();
     });
-    _watchWater();
+    water.addListener(notifyListeners);
     _clock.minutes.addListener(_onMinute);
   }
 
   final OjasClock _clock;
   final ScheduleRepository schedule;
-  final WaterRepository water;
+  final WaterController water;
 
   late final StreamSubscription<List<ActivityRow>> _activitySub;
   late final StreamSubscription<List<OccurrenceRow>> _occurrenceSub;
-  StreamSubscription<List<WaterLogRow>>? _waterSub;
   bool _activitiesLoaded = false;
   bool _occurrencesLoaded = false;
 
   late DateTime _day;
   List<ActivityRow> activities = const [];
   List<OccurrenceRow> occurrences = const [];
-  List<WaterLogRow> waterLogs = const [];
   List<PlannedItem> _todayPlan = const [];
   int streakDays = 0;
 
@@ -61,7 +59,7 @@ class TodayController extends ChangeNotifier {
   bool get loaded => _activitiesLoaded && _occurrencesLoaded;
   DateTime get day => _day;
   String get todayKey => dateKey(_day);
-  int get waterTodayMl => waterLogs.fold(0, (sum, w) => sum + w.ml);
+  int get waterTodayMl => water.todayMl;
   bool get hasActivities => activities.isNotEmpty;
 
   /// Minutes of training planned today (drives the water bonus).
@@ -74,20 +72,10 @@ class TodayController extends ChangeNotifier {
   /// The plan for any day, with what happened on it.
   List<PlannedItem> planOn(DateTime day) => rules.planFor(day, activities, occurrences);
 
-  void _watchWater() {
-    _waterSub?.cancel();
-    _waterSub = water.watchDay(todayKey).listen((rows) {
-      waterLogs = rows;
-      notifyListeners();
-    });
-  }
-
   void _onMinute() {
     final d = dayOf(_clock.minutes.value);
     if (d == _day) return;
     _day = d; // Midnight: a new day begins.
-    waterLogs = const [];
-    _watchWater();
     _changed();
   }
 
@@ -99,8 +87,23 @@ class TodayController extends ChangeNotifier {
 
   // ---- Actions ----
 
-  /// Logs water; returns the entry id so it can be undone.
-  Future<String> addWater(int ml) => water.add(todayKey, ml);
+  /// Logs water now; returns the entry id so it can be undone. A hydration
+  /// item in your plan around this time is ticked off automatically.
+  Future<String> addWater(int ml) async {
+    final id = await water.add(ml);
+    final now = _clock.now;
+    final nowMin = now.hour * 60 + now.minute;
+    final due = _todayPlan
+        .where((p) =>
+            p.activity.category == KCategory.water &&
+            !p.isDone &&
+            nowMin >= p.startMin - 30 &&
+            nowMin <= p.endMin + 180)
+        .toList()
+      ..sort((a, b) => (a.startMin - nowMin).abs().compareTo((b.startMin - nowMin).abs()));
+    if (due.isNotEmpty) await markDone(itemOf(due.first));
+    return id;
+  }
 
   Future<void> removeWater(String id) => water.remove(id);
 
@@ -216,6 +219,7 @@ class TodayController extends ChangeNotifier {
     int proteinTargetG = 140,
     int trainingBonusMl = 0,
     SkyInfo? sky,
+    DrinkWindow window = DrinkWindow.standard,
   }) {
     final nowMin = now.hour * 60 + now.minute;
     final views = [for (final p in _todayPlan) ItemView(itemOf(p), statusOf(p, nowMin))];
@@ -230,11 +234,11 @@ class TodayController extends ChangeNotifier {
           streakDays: streakDays,
           nudges: nudges,
         );
-    return build(_nudges(build(const []), now, trainingBonusMl, sky));
+    return build(_nudges(build(const []), now, trainingBonusMl, sky, window));
   }
 
   /// Rules that turn today's numbers, the schedule and the sun into suggestions.
-  List<Nudge> _nudges(TodaySnapshot s, DateTime now, int trainingBonusMl, SkyInfo? sky) {
+  List<Nudge> _nudges(TodaySnapshot s, DateTime now, int trainingBonusMl, SkyInfo? sky, DrinkWindow window) {
     final out = <Nudge>[];
     final waterTargetMl = s.waterTargetMl;
 
@@ -301,33 +305,40 @@ class TodayController extends ChangeNotifier {
       ));
     }
 
-    // Expected water rises evenly from 6 AM to 10 PM.
-    final expected = (waterTargetMl * ((s.nowMin - 360) / 960)).clamp(0, waterTargetMl).round();
-    final behind = expected - s.waterMl;
-    if (s.waterMl >= waterTargetMl) {
-      out.add(const Nudge(
-        icon: Icons.water_drop_rounded,
-        color: KColors.water,
-        title: 'Hydration goal reached',
-        body: 'Nicely done. Sip as you need from here.',
-      ));
-    } else if (behind > 250) {
-      out.add(Nudge(
-        icon: Icons.water_drop_rounded,
-        color: KColors.water,
-        title: '${fmtMl(behind)} behind on water',
-        body: 'Have a glass now to get back on pace.',
-        actionLabel: '+250 ml',
-        onAction: () => addWater(250),
-      ));
-    } else {
-      out.add(Nudge(
-        icon: Icons.water_drop_rounded,
-        color: KColors.water,
-        title: 'Hydration on pace',
-        body: '${fmtMl(s.waterMl)} of ${fmtLitres(waterTargetMl)} so far.',
-      ));
-    }
+    // Water pace runs from waking up to two hours before bed.
+    final sip = water.usual;
+    final pace = paceAt(s.nowMin, s.waterMl, waterTargetMl, window);
+    final nextSip = nextSipAt(s.nowMin, s.waterMl, waterTargetMl, window, sip);
+    out.add(switch (pace.state) {
+      PaceState.reached => const Nudge(
+          icon: Icons.water_drop_rounded,
+          color: KColors.water,
+          title: 'Hydration goal reached',
+          body: 'Nicely done. Sip as you need from here.',
+        ),
+      PaceState.behind => Nudge(
+          icon: Icons.water_drop_rounded,
+          color: KColors.water,
+          title: '${fmtMl(-pace.deltaMl)} behind on water',
+          body: 'Have ${fmtMl(sip)} now to get back on pace.',
+          actionLabel: '+${fmtMl(sip)}',
+          onAction: () => addWater(sip),
+        ),
+      _ when window.place(s.nowMin) >= window.endMin => Nudge(
+          icon: Icons.nights_stay_rounded,
+          color: KColors.water,
+          title: '${fmtMl(waterTargetMl - s.waterMl)} short today',
+          body: 'Small sips only this close to bed. Start tomorrow with a big glass.',
+        ),
+      _ => Nudge(
+          icon: Icons.water_drop_rounded,
+          color: KColors.water,
+          title: pace.state == PaceState.ahead ? 'Ahead on water' : 'Hydration on pace',
+          body: nextSip == null
+              ? '${fmtMl(s.waterMl)} of ${fmtLitres(waterTargetMl)} so far.'
+              : '${fmtMl(s.waterMl)} so far. Next ${fmtMl(sip)} around ${fmtMinutes(nextSip)}.',
+        ),
+    });
 
     final w = s.workout;
     if (w != null) {
@@ -382,7 +393,7 @@ class TodayController extends ChangeNotifier {
     _clock.minutes.removeListener(_onMinute);
     _activitySub.cancel();
     _occurrenceSub.cancel();
-    _waterSub?.cancel();
+    water.removeListener(notifyListeners);
     super.dispose();
   }
 }

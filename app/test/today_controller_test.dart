@@ -9,6 +9,7 @@ import 'package:ojastrack/domain/profile_enums.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/features/today/data/today_controller.dart';
 import 'package:ojastrack/features/today/data/today_models.dart';
+import 'package:ojastrack/features/water/water_controller.dart';
 
 /// Waits until the controller's streams have delivered what [test] expects.
 Future<void> until(TodayController c, bool Function() test) async {
@@ -35,6 +36,7 @@ ActivitiesCompanion daily(String title, int start, {int duration = 30, KCategory
 void main() {
   late OjasDatabase db;
   late OjasClock clock;
+  late WaterController water;
   late TodayController ctrl;
   late DateTime today;
 
@@ -45,13 +47,15 @@ void main() {
   setUp(() async {
     db = OjasDatabase(NativeDatabase.memory());
     clock = OjasClock();
-    ctrl = TodayController(db, clock);
+    water = WaterController(db, clock);
+    ctrl = TodayController(db, clock, water);
     today = dayOf(clock.now);
-    await until(ctrl, () => ctrl.loaded);
+    await until(ctrl, () => ctrl.loaded && water.loaded);
   });
 
   tearDown(() async {
     ctrl.dispose();
+    water.dispose();
     clock.dispose();
     await db.close();
   });
@@ -140,6 +144,45 @@ void main() {
     await until(ctrl, () => ctrl.activities.length == 10);
     await ctrl.updateActivity(wake.id, const ActivitiesCompanion(deletedAt: Value(null)));
     await until(ctrl, () => ctrl.activities.length == 11);
+  });
+
+  test('logging water ticks off a hydration item due around now', () async {
+    final nowMin = clock.now.hour * 60 + clock.now.minute;
+    final start = (nowMin - 5).clamp(0, 1430);
+    await ctrl.addActivity(daily('Hydration check', start, duration: 5, c: KCategory.water));
+    await ctrl.addActivity(daily('Stretch', start));
+    await until(ctrl, () => ctrl.activities.length == 2);
+    await ctrl.addWater(300);
+    await until(ctrl, () => view('Hydration check', nowMin).status == ItemStatus.done);
+    expect(view('Stretch', nowMin).status, isNot(ItemStatus.done));
+  });
+
+  test('water can be back-filled, edited, removed and restored', () async {
+    final yesterday = today.subtract(const Duration(days: 1));
+    final id = await water.add(400, day: yesterday, minute: 8 * 60);
+    await water.add(250);
+    await until(ctrl, () => water.totalOn(yesterday) == 400 && water.todayMl == 250);
+    final entry = water.logsOn(yesterday).single;
+    expect(entry.loggedAt, yesterday.add(const Duration(hours: 8)));
+
+    await water.update(entry, ml: 600, minute: 9 * 60 + 30);
+    await until(ctrl, () => water.totalOn(yesterday) == 600);
+    expect(water.logsOn(yesterday).single.loggedAt.hour, 9);
+
+    await water.remove(id);
+    await until(ctrl, () => water.totalOn(yesterday) == 0);
+    await water.restore(id);
+    await until(ctrl, () => water.totalOn(yesterday) == 600);
+  });
+
+  test('quick amounts learn what you log most', () async {
+    for (final ml in [330, 330, 330, 600, 600, 250]) {
+      await water.add(ml);
+    }
+    await until(ctrl, () => water.logs.length == 6);
+    expect(water.usual, 330);
+    expect(water.topAmounts(2), [330, 600]);
+    expect(water.quickAmounts, [150, 250, 330, 600]);
   });
 
   test('a version 1 database upgrades with the new tables', () async {
