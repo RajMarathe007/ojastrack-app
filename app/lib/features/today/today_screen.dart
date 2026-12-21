@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/time/day_phase.dart';
-import '../../core/time/kadence_clock.dart';
+import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/motion.dart';
 import '../../state/app_state.dart';
 import 'data/today_controller.dart';

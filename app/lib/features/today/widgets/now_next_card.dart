@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/format.dart';
 import '../../../core/theme/theme.dart';
 import '../../../core/theme/tokens.dart';
-import '../../../core/time/kadence_clock.dart';
+import '../../../core/time/ojas_clock.dart';
 import '../../../core/widgets/bits.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/motion.dart';

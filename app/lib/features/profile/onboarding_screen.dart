@@ -6,7 +6,7 @@ import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/theme.dart';
 import '../../core/theme/tokens.dart';
-import '../../core/time/kadence_clock.dart';
+import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/motion.dart';
@@ -210,14 +210,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final k = context.k;
     return _page([
       const SizedBox(height: 24),
-      const Center(child: KadenceLogo(size: 150)),
+      const Center(child: OjasLogo(size: 150)),
       const SizedBox(height: 24),
       Center(
-        child: Text('Kadence',
+        child: Text('OjasTrack',
             style: context.text.displayMedium?.copyWith(fontWeight: FontWeight.w700)),
       ),
       Center(
-        child: Text('Find the rhythm of your day.',
+        child: Text('Energy and rhythm, every day.',
             style: context.text.titleMedium?.copyWith(color: k.inkMuted)),
       ),
       const SizedBox(height: 40),
@@ -289,7 +289,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ]);
 
   Widget _goal(BuildContext context) => _page([
-        _heading(context, 'Your goal', 'Kadence tunes your protein and calories to it.'),
+        _heading(context, 'Your goal', 'OjasTrack tunes your protein and calories to it.'),
         ChoiceList<Goal>(
           options: Goal.values,
           selected: _draft.goal,
@@ -379,7 +379,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final (lo, hi) = TargetCalculator.proteinRange[_draft.goal]!;
     return _page([
       const SizedBox(height: 8),
-      Center(child: KadenceLogo(size: 90)),
+      Center(child: OjasLogo(size: 90)),
       const SizedBox(height: 16),
       Center(
         child: Text('Your daily targets, ${_draft.name.trim()}',
@@ -397,7 +397,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             _Why(Icons.restaurant_rounded, KColors.protein,
                 'Protein: ${lo.toStringAsFixed(1)}–${hi.toStringAsFixed(1)} g per kg for "${_draft.goal.label}", tuned to how active you are.'),
             _Why(Icons.water_drop_rounded, KColors.water,
-                'Water: 35 ml per kg. Kadence adds about 500 ml per hour on training days.'),
+                'Water: 35 ml per kg. OjasTrack adds about 500 ml per hour on training days.'),
             _Why(Icons.local_fire_department_rounded, KColors.workout,
                 'Calories: Mifflin-St Jeor × your activity, adjusted for your goal'
                 '${t.carbsG == null ? '' : ' (${t.carbsG} g carbs · ${t.fatG} g fat)'}.'),

@@ -18,11 +18,11 @@ bool isDarkTheme(ThemePack pack, DayPhase phase) => switch (pack) {
 
 /// Outfit for display text and numbers, Inter for everything else.
 /// Both are bundled in assets/fonts, so nothing is downloaded at runtime.
-ThemeData kadenceTheme(ThemePack pack, DayPhase phase) =>
+ThemeData ojasTheme(ThemePack pack, DayPhase phase) =>
     _cache.putIfAbsent((pack, phase), () => _build(pack, phase));
 
 ThemeData _build(ThemePack pack, DayPhase phase) {
-  final tokens = KadenceTokens.forPack(pack, phase);
+  final tokens = OjasTokens.forPack(pack, phase);
   final dark = isDarkTheme(pack, phase);
   final scheme = ColorScheme.fromSeed(
     seedColor: KColors.routine,

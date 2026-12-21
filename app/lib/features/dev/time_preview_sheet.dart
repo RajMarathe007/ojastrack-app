@@ -11,7 +11,7 @@ import '../profile/profile_settings_screen.dart';
 import '../../core/format.dart';
 import '../../core/theme/theme.dart';
 import '../../core/theme/tokens.dart';
-import '../../core/time/kadence_clock.dart';
+import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 
@@ -24,7 +24,7 @@ const kShowTimePreview = !kReleaseMode;
 /// Onboarding also reads `?step=3`.
 void applyDevUrlParams(
   AppState app,
-  KadenceClock clock,
+  OjasClock clock,
   GlobalKey<NavigatorState> navigator,
 ) {
   if (!kShowTimePreview) return;
@@ -121,7 +121,7 @@ class _TimePreviewSheetState extends State<_TimePreviewSheet> {
             const SizedBox(height: 14),
             Text('Preview time of day',
                 style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            Text('See how Kadence adapts through the day. Debug builds only.',
+            Text('See how OjasTrack adapts through the day. Debug builds only.',
                 style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
             const SizedBox(height: 18),
             Row(

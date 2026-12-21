@@ -1,6 +1,6 @@
-# kadence
+# OjasTrack
 
-Kadence - daily rhythm, workout, hydration and diet tracker
+OjasTrack - daily rhythm, workout, hydration and diet tracker
 
 ## Getting Started
 

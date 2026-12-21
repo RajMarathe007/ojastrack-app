@@ -82,7 +82,7 @@ class PhonePreviewFrame extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Kadence',
+                    'OjasTrack',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 28,

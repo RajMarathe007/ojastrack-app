@@ -4,7 +4,7 @@ import '../../../core/format.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/time/day_phase.dart';
-import '../../../core/time/kadence_clock.dart';
+import '../../../core/time/ojas_clock.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../dev/time_preview_sheet.dart';
 import '../../profile/profile_settings_screen.dart';
@@ -107,7 +107,7 @@ class _Avatar extends StatelessWidget {
         child: GestureDetector(
           onTap: onTap,
           child: Hero(
-            tag: 'kadence-avatar',
+            tag: 'ojas-avatar',
             child: Container(
               width: 36,
               height: 36,

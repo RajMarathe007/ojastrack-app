@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/format.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/theme/tokens.dart';
-import '../../../core/time/kadence_clock.dart';
+import '../../../core/time/ojas_clock.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../domain/sun.dart';
 import '../data/today_models.dart';
@@ -101,7 +101,7 @@ class SkyDialCard extends StatelessWidget {
 }
 
 /// When the evening sun drops below 6°: the warm, soft "golden hour".
-DateTime goldenHourStart(KadenceClock clock, SolarDay sun) {
+DateTime goldenHourStart(OjasClock clock, SolarDay sun) {
   var t = sun.sunset;
   while (t.isAfter(sun.solarNoon) && clock.sunElevation(t) < 6) {
     t = t.subtract(const Duration(minutes: 5));

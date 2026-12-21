@@ -16,5 +16,5 @@ void main() {
       );
     }
   });
-  runApp(const KadenceApp());
+  runApp(const OjasApp());
 }

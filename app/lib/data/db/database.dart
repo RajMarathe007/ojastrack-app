@@ -50,8 +50,8 @@ class AppSettings extends Table {
 }
 
 @DriftDatabase(tables: [Profiles, AppSettings])
-class KadenceDatabase extends _$KadenceDatabase {
-  KadenceDatabase([QueryExecutor? executor]) : super(executor ?? openKadenceConnection());
+class OjasDatabase extends _$OjasDatabase {
+  OjasDatabase([QueryExecutor? executor]) : super(executor ?? openOjasConnection());
 
   @override
   int get schemaVersion => 1;

@@ -24,7 +24,7 @@ class AppState extends ChangeNotifier {
     });
   }
 
-  final KadenceDatabase db;
+  final OjasDatabase db;
   final ProfileRepository profiles;
   final SettingsRepository settingsRepo;
   late final StreamSubscription<ProfileRow?> _profileSub;

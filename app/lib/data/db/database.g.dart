@@ -1194,9 +1194,9 @@ class AppSettingsCompanion extends UpdateCompanion<SettingRow> {
   }
 }
 
-abstract class _$KadenceDatabase extends GeneratedDatabase {
-  _$KadenceDatabase(QueryExecutor e) : super(e);
-  $KadenceDatabaseManager get managers => $KadenceDatabaseManager(this);
+abstract class _$OjasDatabase extends GeneratedDatabase {
+  _$OjasDatabase(QueryExecutor e) : super(e);
+  $OjasDatabaseManager get managers => $OjasDatabaseManager(this);
   late final $ProfilesTable profiles = $ProfilesTable(this);
   late final $AppSettingsTable appSettings = $AppSettingsTable(this);
   @override
@@ -1246,7 +1246,7 @@ typedef $$ProfilesTableUpdateCompanionBuilder = ProfilesCompanion Function({
 });
 
 class $$ProfilesTableFilterComposer
-    extends Composer<_$KadenceDatabase, $ProfilesTable> {
+    extends Composer<_$OjasDatabase, $ProfilesTable> {
   $$ProfilesTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -1339,7 +1339,7 @@ class $$ProfilesTableFilterComposer
 }
 
 class $$ProfilesTableOrderingComposer
-    extends Composer<_$KadenceDatabase, $ProfilesTable> {
+    extends Composer<_$OjasDatabase, $ProfilesTable> {
   $$ProfilesTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -1429,7 +1429,7 @@ class $$ProfilesTableOrderingComposer
 }
 
 class $$ProfilesTableAnnotationComposer
-    extends Composer<_$KadenceDatabase, $ProfilesTable> {
+    extends Composer<_$OjasDatabase, $ProfilesTable> {
   $$ProfilesTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -1498,7 +1498,7 @@ class $$ProfilesTableAnnotationComposer
 class $$ProfilesTableTableManager
     extends
         RootTableManager<
-          _$KadenceDatabase,
+          _$OjasDatabase,
           $ProfilesTable,
           ProfileRow,
           $$ProfilesTableFilterComposer,
@@ -1508,12 +1508,12 @@ class $$ProfilesTableTableManager
           $$ProfilesTableUpdateCompanionBuilder,
           (
             ProfileRow,
-            BaseReferences<_$KadenceDatabase, $ProfilesTable, ProfileRow>,
+            BaseReferences<_$OjasDatabase, $ProfilesTable, ProfileRow>,
           ),
           ProfileRow,
           PrefetchHooks Function()
         > {
-  $$ProfilesTableTableManager(_$KadenceDatabase db, $ProfilesTable table)
+  $$ProfilesTableTableManager(_$OjasDatabase db, $ProfilesTable table)
     : super(
         TableManagerState(
           db: db,
@@ -1604,7 +1604,7 @@ class $$ProfilesTableTableManager
               .map(
                 (e) => (
                   e.readTable<$ProfilesTable, ProfileRow>(table),
-                  BaseReferences<_$KadenceDatabase, $ProfilesTable, ProfileRow>(
+                  BaseReferences<_$OjasDatabase, $ProfilesTable, ProfileRow>(
                     db,
                     table,
                     e,
@@ -1619,7 +1619,7 @@ class $$ProfilesTableTableManager
 
 typedef $$ProfilesTableProcessedTableManager =
     ProcessedTableManager<
-      _$KadenceDatabase,
+      _$OjasDatabase,
       $ProfilesTable,
       ProfileRow,
       $$ProfilesTableFilterComposer,
@@ -1627,10 +1627,7 @@ typedef $$ProfilesTableProcessedTableManager =
       $$ProfilesTableAnnotationComposer,
       $$ProfilesTableCreateCompanionBuilder,
       $$ProfilesTableUpdateCompanionBuilder,
-      (
-        ProfileRow,
-        BaseReferences<_$KadenceDatabase, $ProfilesTable, ProfileRow>,
-      ),
+      (ProfileRow, BaseReferences<_$OjasDatabase, $ProfilesTable, ProfileRow>),
       ProfileRow,
       PrefetchHooks Function()
     >;
@@ -1650,7 +1647,7 @@ typedef $$AppSettingsTableUpdateCompanionBuilder =
     });
 
 class $$AppSettingsTableFilterComposer
-    extends Composer<_$KadenceDatabase, $AppSettingsTable> {
+    extends Composer<_$OjasDatabase, $AppSettingsTable> {
   $$AppSettingsTableFilterComposer({
     required super.$db,
     required super.$table,
@@ -1675,7 +1672,7 @@ class $$AppSettingsTableFilterComposer
 }
 
 class $$AppSettingsTableOrderingComposer
-    extends Composer<_$KadenceDatabase, $AppSettingsTable> {
+    extends Composer<_$OjasDatabase, $AppSettingsTable> {
   $$AppSettingsTableOrderingComposer({
     required super.$db,
     required super.$table,
@@ -1700,7 +1697,7 @@ class $$AppSettingsTableOrderingComposer
 }
 
 class $$AppSettingsTableAnnotationComposer
-    extends Composer<_$KadenceDatabase, $AppSettingsTable> {
+    extends Composer<_$OjasDatabase, $AppSettingsTable> {
   $$AppSettingsTableAnnotationComposer({
     required super.$db,
     required super.$table,
@@ -1721,7 +1718,7 @@ class $$AppSettingsTableAnnotationComposer
 class $$AppSettingsTableTableManager
     extends
         RootTableManager<
-          _$KadenceDatabase,
+          _$OjasDatabase,
           $AppSettingsTable,
           SettingRow,
           $$AppSettingsTableFilterComposer,
@@ -1731,12 +1728,12 @@ class $$AppSettingsTableTableManager
           $$AppSettingsTableUpdateCompanionBuilder,
           (
             SettingRow,
-            BaseReferences<_$KadenceDatabase, $AppSettingsTable, SettingRow>,
+            BaseReferences<_$OjasDatabase, $AppSettingsTable, SettingRow>,
           ),
           SettingRow,
           PrefetchHooks Function()
         > {
-  $$AppSettingsTableTableManager(_$KadenceDatabase db, $AppSettingsTable table)
+  $$AppSettingsTableTableManager(_$OjasDatabase db, $AppSettingsTable table)
     : super(
         TableManagerState(
           db: db,
@@ -1775,11 +1772,11 @@ class $$AppSettingsTableTableManager
               .map(
                 (e) => (
                   e.readTable<$AppSettingsTable, SettingRow>(table),
-                  BaseReferences<
-                    _$KadenceDatabase,
-                    $AppSettingsTable,
-                    SettingRow
-                  >(db, table, e),
+                  BaseReferences<_$OjasDatabase, $AppSettingsTable, SettingRow>(
+                    db,
+                    table,
+                    e,
+                  ),
                 ),
               )
               .toList(),
@@ -1790,7 +1787,7 @@ class $$AppSettingsTableTableManager
 
 typedef $$AppSettingsTableProcessedTableManager =
     ProcessedTableManager<
-      _$KadenceDatabase,
+      _$OjasDatabase,
       $AppSettingsTable,
       SettingRow,
       $$AppSettingsTableFilterComposer,
@@ -1800,15 +1797,15 @@ typedef $$AppSettingsTableProcessedTableManager =
       $$AppSettingsTableUpdateCompanionBuilder,
       (
         SettingRow,
-        BaseReferences<_$KadenceDatabase, $AppSettingsTable, SettingRow>,
+        BaseReferences<_$OjasDatabase, $AppSettingsTable, SettingRow>,
       ),
       SettingRow,
       PrefetchHooks Function()
     >;
 
-class $KadenceDatabaseManager {
-  final _$KadenceDatabase _db;
-  $KadenceDatabaseManager(this._db);
+class $OjasDatabaseManager {
+  final _$OjasDatabase _db;
+  $OjasDatabaseManager(this._db);
   $$ProfilesTableTableManager get profiles =>
       $$ProfilesTableTableManager(_db, _db.profiles);
   $$AppSettingsTableTableManager get appSettings =>

@@ -7,7 +7,7 @@ import '../../state/app_state.dart';
 import '../theme/colors.dart';
 import '../theme/sky.dart';
 import '../theme/tokens.dart';
-import '../time/kadence_clock.dart';
+import '../time/ojas_clock.dart';
 
 /// The living backdrop behind every screen. Each theme pack has its own.
 class AmbientBackground extends StatefulWidget {

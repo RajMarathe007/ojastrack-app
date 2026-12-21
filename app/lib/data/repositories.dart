@@ -6,7 +6,7 @@ import 'db/database.dart';
 class ProfileRepository {
   ProfileRepository(this._db);
 
-  final KadenceDatabase _db;
+  final OjasDatabase _db;
 
   /// The single local profile, or null before onboarding.
   Stream<ProfileRow?> watch() => (_db.select(_db.profiles)
@@ -25,7 +25,7 @@ class ProfileRepository {
 class SettingsRepository {
   SettingsRepository(this._db);
 
-  final KadenceDatabase _db;
+  final OjasDatabase _db;
 
   Stream<KSettings> watch() => _db.select(_db.appSettings).watch().map(
         (rows) => KSettings.fromMap({for (final r in rows) r.key: r.value}),
@@ -37,7 +37,7 @@ class SettingsRepository {
 }
 
 /// Deletes everything on this device.
-Future<void> eraseAllData(KadenceDatabase db) => db.transaction(() async {
+Future<void> eraseAllData(OjasDatabase db) => db.transaction(() async {
       for (final table in db.allTables) {
         await db.delete(table).go();
       }

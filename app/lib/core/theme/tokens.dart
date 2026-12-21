@@ -3,11 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/settings.dart';
 import '../time/day_phase.dart';
 
-/// Kadence design tokens that change with the time of day. Because they
+/// OjasTrack design tokens that change with the time of day. Because they
 /// implement [lerp], the app blends smoothly from one phase to the next.
 @immutable
-class KadenceTokens extends ThemeExtension<KadenceTokens> {
-  const KadenceTokens({
+class OjasTokens extends ThemeExtension<OjasTokens> {
+  const OjasTokens({
     required this.gradient,
     required this.ink,
     required this.inkMuted,
@@ -18,9 +18,9 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
   });
 
   /// Tokens for a theme pack. Only Living Sky changes with the time of day.
-  factory KadenceTokens.forPack(ThemePack pack, DayPhase phase) => switch (pack) {
-        ThemePack.livingSky => KadenceTokens.forPhase(phase),
-        ThemePack.aurora => KadenceTokens(
+  factory OjasTokens.forPack(ThemePack pack, DayPhase phase) => switch (pack) {
+        ThemePack.livingSky => OjasTokens.forPhase(phase),
+        ThemePack.aurora => OjasTokens(
             gradient: const [Color(0xFF050A1A), Color(0xFF0A1430), Color(0xFF050816)],
             ink: const Color(0xFFEAF6FF),
             inkMuted: const Color(0xFF93A8C6),
@@ -29,7 +29,7 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
             glow: const Color(0xFF2EE6C5),
             track: Colors.white.withValues(alpha: 0.10),
           ),
-        ThemePack.amoled => KadenceTokens(
+        ThemePack.amoled => OjasTokens(
             gradient: const [Colors.black, Colors.black, Colors.black],
             ink: const Color(0xFFF5F5F7),
             inkMuted: const Color(0xFF8E8E99),
@@ -38,7 +38,7 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
             glow: const Color(0xFF7C5CFF),
             track: Colors.white.withValues(alpha: 0.10),
           ),
-        ThemePack.paper => KadenceTokens(
+        ThemePack.paper => OjasTokens(
             gradient: const [Color(0xFFFBF8F3), Color(0xFFF5F0E8), Color(0xFFEFE9DF)],
             ink: const Color(0xFF23201B),
             inkMuted: const Color(0xFF7B7468),
@@ -49,8 +49,8 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
           ),
       };
 
-  factory KadenceTokens.forPhase(DayPhase phase) => switch (phase) {
-        DayPhase.dawn => KadenceTokens(
+  factory OjasTokens.forPhase(DayPhase phase) => switch (phase) {
+        DayPhase.dawn => OjasTokens(
             gradient: const [Color(0xFFFFE1D0), Color(0xFFF7D2EA), Color(0xFFD8D3FF)],
             ink: const Color(0xFF1F1B2E),
             inkMuted: const Color(0xFF6B6482),
@@ -59,7 +59,7 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
             glow: const Color(0xFFFF8FA3),
             track: const Color(0xFF1F1B2E).withValues(alpha: 0.10),
           ),
-        DayPhase.day => KadenceTokens(
+        DayPhase.day => OjasTokens(
             gradient: const [Color(0xFFD6F0FF), Color(0xFFE4F7EF), Color(0xFFF3F1FF)],
             ink: const Color(0xFF132036),
             inkMuted: const Color(0xFF5A6782),
@@ -68,7 +68,7 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
             glow: const Color(0xFF1FB6FF),
             track: const Color(0xFF132036).withValues(alpha: 0.10),
           ),
-        DayPhase.dusk => KadenceTokens(
+        DayPhase.dusk => OjasTokens(
             gradient: const [Color(0xFFE2724E), Color(0xFF953C82), Color(0xFF281A52)],
             ink: const Color(0xFFFFF5EF),
             inkMuted: const Color(0xFFF0CFE0),
@@ -77,7 +77,7 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
             glow: const Color(0xFFFFB067),
             track: Colors.white.withValues(alpha: 0.14),
           ),
-        DayPhase.night => KadenceTokens(
+        DayPhase.night => OjasTokens(
             gradient: const [Color(0xFF0D1230), Color(0xFF151B42), Color(0xFF06081A)],
             ink: const Color(0xFFEEF0FF),
             inkMuted: const Color(0xFF9AA0C8),
@@ -98,7 +98,7 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
   final Color track;
 
   @override
-  KadenceTokens copyWith({
+  OjasTokens copyWith({
     List<Color>? gradient,
     Color? ink,
     Color? inkMuted,
@@ -107,7 +107,7 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
     Color? glow,
     Color? track,
   }) =>
-      KadenceTokens(
+      OjasTokens(
         gradient: gradient ?? this.gradient,
         ink: ink ?? this.ink,
         inkMuted: inkMuted ?? this.inkMuted,
@@ -118,10 +118,10 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
       );
 
   @override
-  KadenceTokens lerp(ThemeExtension<KadenceTokens>? other, double t) {
-    if (other is! KadenceTokens) return this;
+  OjasTokens lerp(ThemeExtension<OjasTokens>? other, double t) {
+    if (other is! OjasTokens) return this;
     Color l(Color a, Color b) => Color.lerp(a, b, t)!;
-    return KadenceTokens(
+    return OjasTokens(
       gradient: [
         for (var i = 0; i < gradient.length; i++) l(gradient[i], other.gradient[i]),
       ],
@@ -135,7 +135,7 @@ class KadenceTokens extends ThemeExtension<KadenceTokens> {
   }
 }
 
-extension KadenceThemeX on BuildContext {
-  KadenceTokens get k => Theme.of(this).extension<KadenceTokens>()!;
+extension OjasThemeX on BuildContext {
+  OjasTokens get k => Theme.of(this).extension<OjasTokens>()!;
   TextTheme get text => Theme.of(this).textTheme;
 }

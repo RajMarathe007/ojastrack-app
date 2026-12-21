@@ -11,8 +11,8 @@ import 'day_phase.dart';
 /// Widgets listen to [seconds] (countdowns), [minutes] (most of the UI) or
 /// [phase] (theme). A preview offset lets debug builds show the app at any
 /// time of day.
-class KadenceClock {
-  KadenceClock() {
+class OjasClock {
+  OjasClock() {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
@@ -87,10 +87,10 @@ class KadenceClock {
 class ClockScope extends InheritedWidget {
   const ClockScope({super.key, required this.clock, required super.child});
 
-  final KadenceClock clock;
+  final OjasClock clock;
 
   /// The clock never changes identity, so no dependency is registered.
-  static KadenceClock of(BuildContext context) =>
+  static OjasClock of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<ClockScope>()!.clock;
 
   @override

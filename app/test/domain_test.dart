@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kadence/core/theme/sky.dart';
-import 'package:kadence/core/time/day_phase.dart';
-import 'package:kadence/domain/profile_enums.dart';
-import 'package:kadence/domain/settings.dart';
-import 'package:kadence/domain/sun.dart';
-import 'package:kadence/domain/targets.dart';
+import 'package:ojastrack/core/theme/sky.dart';
+import 'package:ojastrack/core/time/day_phase.dart';
+import 'package:ojastrack/domain/profile_enums.dart';
+import 'package:ojastrack/domain/settings.dart';
+import 'package:ojastrack/domain/sun.dart';
+import 'package:ojastrack/domain/targets.dart';
 
 const ist = 330; // India Standard Time, UTC+5:30
 const puneLat = 18.5204, puneLon = 73.8567;

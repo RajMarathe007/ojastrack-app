@@ -7,7 +7,7 @@ import '../../core/theme/colors.dart';
 import '../../core/theme/sky.dart';
 import '../../core/theme/theme.dart';
 import '../../core/theme/tokens.dart';
-import '../../core/time/kadence_clock.dart';
+import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
@@ -204,10 +204,10 @@ class ProfileSettingsScreen extends StatelessWidget {
         child: TextButton(
           onPressed: () => showLicensePage(
             context: context,
-            applicationName: 'Kadence',
+            applicationName: 'OjasTrack',
             applicationVersion: '1.0.0 · Phase 1',
           ),
-          child: Text('Kadence 1.0.0 · Licenses', style: TextStyle(color: k.inkMuted)),
+          child: Text('OjasTrack 1.0.0 · Licenses', style: TextStyle(color: k.inkMuted)),
         ),
       ),
     ];
@@ -246,7 +246,7 @@ class _ProfileHero extends StatelessWidget {
         child: Row(
           children: [
             Hero(
-              tag: 'kadence-avatar',
+              tag: 'ojas-avatar',
               child: Container(
                 width: 64,
                 height: 64,
@@ -390,7 +390,7 @@ class _ThemePicker extends StatelessWidget {
     List<Color> preview(ThemePack pack) => pack == ThemePack.livingSky
         ? SkyPalette.gradient(clock.sunElevation(now),
             morning: now.isBefore(clock.solarDay(now).solarNoon))
-        : KadenceTokens.forPack(pack, phase).gradient;
+        : OjasTokens.forPack(pack, phase).gradient;
     Color label(ThemePack pack) =>
         isDarkTheme(pack, phase) ? Colors.white : const Color(0xFF1F1B2E);
 

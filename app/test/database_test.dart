@@ -1,15 +1,15 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kadence/data/db/database.dart';
-import 'package:kadence/data/repositories.dart';
-import 'package:kadence/domain/profile_enums.dart';
-import 'package:kadence/domain/settings.dart';
+import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/data/repositories.dart';
+import 'package:ojastrack/domain/profile_enums.dart';
+import 'package:ojastrack/domain/settings.dart';
 
 void main() {
-  late KadenceDatabase db;
+  late OjasDatabase db;
 
-  setUp(() => db = KadenceDatabase(NativeDatabase.memory()));
+  setUp(() => db = OjasDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
   test('profile is created, watched and updated', () async {

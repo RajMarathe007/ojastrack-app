@@ -340,17 +340,17 @@ class _Stat extends StatelessWidget {
 
 String _group(int n) => fmtMl(n).replaceAll(' ml', '');
 
-/// Animated Kadence mark: four orbiting arcs in the tracking colors.
-class KadenceLogo extends StatefulWidget {
-  const KadenceLogo({super.key, this.size = 120});
+/// Animated OjasTrack mark: four orbiting arcs in the tracking colors.
+class OjasLogo extends StatefulWidget {
+  const OjasLogo({super.key, this.size = 120});
 
   final double size;
 
   @override
-  State<KadenceLogo> createState() => _KadenceLogoState();
+  State<OjasLogo> createState() => _OjasLogoState();
 }
 
-class _KadenceLogoState extends State<KadenceLogo> with SingleTickerProviderStateMixin {
+class _OjasLogoState extends State<OjasLogo> with SingleTickerProviderStateMixin {
   late final AnimationController _c =
       AnimationController(vsync: this, duration: const Duration(seconds: 8))..repeat();
 

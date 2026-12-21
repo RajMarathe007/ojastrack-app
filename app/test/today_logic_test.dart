@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kadence/core/format.dart';
-import 'package:kadence/core/time/day_phase.dart';
-import 'package:kadence/features/today/data/today_controller.dart';
-import 'package:kadence/features/today/data/today_models.dart';
+import 'package:ojastrack/core/format.dart';
+import 'package:ojastrack/core/time/day_phase.dart';
+import 'package:ojastrack/features/today/data/today_controller.dart';
+import 'package:ojastrack/features/today/data/today_models.dart';
 
 DateTime at(int h, int m) => DateTime(2026, 12, 21, h, m);
 

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/theme/theme.dart';
-import 'core/time/kadence_clock.dart';
+import 'core/time/ojas_clock.dart';
 import 'core/widgets/ambient_background.dart';
 import 'core/widgets/phone_preview_frame.dart';
 import 'data/db/database.dart';
@@ -12,20 +12,20 @@ import 'features/shell/home_shell.dart';
 import 'features/today/data/today_controller.dart';
 import 'state/app_state.dart';
 
-class KadenceApp extends StatefulWidget {
-  const KadenceApp({super.key, this.database});
+class OjasApp extends StatefulWidget {
+  const OjasApp({super.key, this.database});
 
   /// Injected in tests; the real app opens the on-device database.
-  final KadenceDatabase? database;
+  final OjasDatabase? database;
 
   @override
-  State<KadenceApp> createState() => _KadenceAppState();
+  State<OjasApp> createState() => _OjasAppState();
 }
 
-class _KadenceAppState extends State<KadenceApp> {
-  final _clock = KadenceClock();
+class _OjasAppState extends State<OjasApp> {
+  final _clock = OjasClock();
   final _today = TodayController();
-  late final _app = AppState(widget.database ?? KadenceDatabase());
+  late final _app = AppState(widget.database ?? OjasDatabase());
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
@@ -58,9 +58,9 @@ class _KadenceAppState extends State<KadenceApp> {
                 valueListenable: _clock.phase,
                 builder: (context, phase, _) => MaterialApp(
                   navigatorKey: _navigator,
-                  title: 'Kadence',
+                  title: 'OjasTrack',
                   debugShowCheckedModeBanner: false,
-                  theme: kadenceTheme(_app.settings.pack, phase),
+                  theme: ojasTheme(_app.settings.pack, phase),
                   themeAnimationDuration: const Duration(milliseconds: 1200),
                   themeAnimationCurve: Curves.easeInOut,
                   builder: (context, child) => PhonePreviewFrame(child: child!),
@@ -103,6 +103,6 @@ class _Splash extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Scaffold(
         backgroundColor: Colors.transparent,
-        body: AmbientBackground(child: Center(child: KadenceLogo(size: 110))),
+        body: AmbientBackground(child: Center(child: OjasLogo(size: 110))),
       );
 }

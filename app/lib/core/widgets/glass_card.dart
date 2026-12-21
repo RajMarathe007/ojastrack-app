@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
 
-/// Frosted-glass surface used for every card in Kadence.
+/// Frosted-glass surface used for every card in OjasTrack.
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
