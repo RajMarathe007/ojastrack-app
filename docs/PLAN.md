@@ -101,6 +101,8 @@ In debug/profile builds (hidden in release): the clock button on Today, and URL 
 
 One repository, [github.com/RajMarathe007/ojastrack-app](https://github.com/RajMarathe007/ojastrack-app). The Flutter app sits at the root, so a fresh clone runs with `flutter pub get` and `flutter run`.
 
+Branches: `master` holds the code and its history, and all work happens there. `main` holds only a README that points to `master`. To clone the code, run `git clone -b master https://github.com/RajMarathe007/ojastrack-app.git`.
+
 ```
 lib/       app code: core/, data/, domain/, features/{today,plan,fuel,water,profile,shell,common,dev}
 test/      unit and widget tests (import the app as package:ojastrack/...)
