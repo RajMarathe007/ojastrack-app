@@ -17,6 +17,7 @@ import '../../domain/profile_enums.dart';
 import '../../domain/settings.dart';
 import '../../domain/targets.dart';
 import '../../state/app_state.dart';
+import '../meals/targets_sheet.dart';
 import 'profile_inputs.dart';
 
 /// Everything about you and the app. Every change saves instantly.
@@ -134,15 +135,16 @@ class ProfileSettingsScreen extends StatelessWidget {
               10, 'kcal', autoValue: auto?.toDouble());
           if (v != null) await save(ProfilesCompanion(caloriesOverride: Value(v.isNaN ? null : v.round())));
         }),
-        if (t.carbsG != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-            child: Text(
-              'Macros: ${t.carbsG} g carbs · ${t.fatG} g fat · ${t.proteinG} g protein. '
-              'Training days add water automatically.',
-              style: context.text.bodySmall?.copyWith(color: k.inkMuted),
-            ),
+        _Row(Icons.calculate_rounded, KColors.protein, 'Protein & macro calculator',
+            t.carbsG == null ? 'kg or lb' : '${t.carbsG} g carbs · ${t.fatG} g fat',
+            () => showNutritionTargetsSheet(context)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+          child: Text(
+            'Weekly and monthly targets are 7 and 30 times these. Training days add water automatically.',
+            style: context.text.bodySmall?.copyWith(color: k.inkMuted),
           ),
+        ),
       ]),
       _Section('Rhythm', [
         _Row(Icons.wb_twilight, KColors.protein, 'Wake up', fmtMinutes(p.wakeMin), () async {
@@ -205,7 +207,7 @@ class ProfileSettingsScreen extends StatelessWidget {
           onPressed: () => showLicensePage(
             context: context,
             applicationName: 'OjasTrack',
-            applicationVersion: '1.0.0 · Phase 1',
+            applicationVersion: '1.0.0 · Phase 4',
           ),
           child: Text('OjasTrack 1.0.0 · Licenses', style: TextStyle(color: k.inkMuted)),
         ),

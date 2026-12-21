@@ -6,6 +6,8 @@ import '../../core/theme/colors.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
+import '../meals/meal_controller.dart';
+import '../meals/meal_sheets.dart';
 import '../plan/activity_editor.dart';
 import '../today/data/today_controller.dart';
 import '../water/water_controller.dart';
@@ -142,12 +144,16 @@ class _QuickAddSheet extends StatelessWidget {
                 ),
               ],
             ),
+            ..._usualMeals(context),
             const SizedBox(height: 16),
             Row(
               children: [
                 Expanded(
-                  child: _Tile(Icons.restaurant_rounded, 'Log a meal', 'Type what you ate',
-                      KColors.protein, () => comingSoon('Meal logging', 'Phase 4', Icons.restaurant_rounded)),
+                  child: _Tile(Icons.restaurant_rounded, 'Log a meal', 'Type what you ate', KColors.protein, () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    showMealEntrySheet(nav.context);
+                  }),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -179,6 +185,49 @@ class _QuickAddSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Your usual meals for this time of day, one tap each.
+List<Widget> _usualMeals(BuildContext context) {
+  final slot = TodayScope.of(context).guessSlotNow();
+  final usual = MealScope.of(context).suggestions(slot: slot, count: 2);
+  if (usual.isEmpty) return const [];
+  return [
+    const SizedBox(height: 16),
+    Text('Your usual ${slot.toLowerCase()}', style: context.text.labelLarge?.copyWith(color: context.k.inkMuted)),
+    const SizedBox(height: 8),
+    Row(
+      children: [
+        for (final (i, m) in usual.indexed) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: GlassCard(
+              radius: 16,
+              blur: 0,
+              tint: KColors.protein,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              onTap: () async {
+                final nav = Navigator.of(context);
+                await quickLogMeal(context, m.values);
+                nav.pop();
+              },
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(m.values.description,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodySmall),
+                  ),
+                  const SizedBox(width: 6),
+                  Text('+${m.values.proteinG} g',
+                      style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w800, color: KColors.protein)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+  ];
 }
 
 class _Tile extends StatelessWidget {

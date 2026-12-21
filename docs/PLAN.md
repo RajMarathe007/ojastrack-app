@@ -39,8 +39,8 @@ Daily=127, Weekdays=31, Weekends=96, Only Monday=1, Mon & Thu=9.
 |---|---|
 | Profile / settings | `profiles`, `app_settings` (quiet hours, theme, city) |
 | Scheduler | `activities` (title, category, icon, note, start, duration, repeat days/once, days_mask, once_day, active), `occurrences` (activity, day, status pending/done/missed/moved, new start, moved_to_day). No occurrence row means "as planned"; a past item that is not done counts as missed. |
-| Diet | `meal_slots`, `meal_entries` (date, slot, text, protein g, carbs, fats, kcal), `saved_meals` |
-| Targets | `nutrition_targets` (protein, carbs, fats, kcal, effective date, auto/manual) |
+| Diet | `meal_logs` (day, time, slot, text, protein g, optional carbs, fat, kcal), `saved_meals` (text, usual slot, values). Slots are text: Breakfast, Lunch, Snack, Dinner, Post-workout, or any name you type. |
+| Targets | On the profile: auto from weight, goal and activity, with optional manual protein, calories, carbs and fat. Weekly = daily × 7, monthly = daily × 30. |
 | Workout | `workout_plans` (day mask), `plan_exercises`, `workout_sessions`, `set_logs` |
 | Water | `water_logs` (day, time, ml). The base target lives on the profile (auto 35 ml/kg or custom); each day's target adds the training bonus for that day's planned workouts. |
 | Alerts | `reminders` |
@@ -62,7 +62,7 @@ Totals, averages, target-hit counts and streaks are calculated from the logs wit
 - **Visuals:** animated liquid water bottle, rings merging into a Day Score orb, monthly consistency heatmap, haptics, swipe-to-complete, confetti on milestones.
 - **Android:** Material You colors from the wallpaper (or a chosen accent); home-screen widget with rings, "+250 ml" and "check off next task".
 
-Five tabs: Today · Plan · Nutrition · Workout · Progress, plus a global quick-add (+) button.
+Five tabs: Today · Plan · Fuel (water, meals & protein) · Train · Progress, plus a global quick-add (+) button.
 
 ## Signature features (added in Phase 1)
 
@@ -92,10 +92,20 @@ Five tabs: Today · Plan · Nutrition · Workout · Progress, plus a global quic
 - **Week and month:** last-7-days bars with each day's own target, a month calendar that fills with water, averages, goal-hit counts, best day and a hydration streak.
 - **Plan link:** logging water ticks off a hydration item in your plan that is due around now.
 
+## Signature features (added in Phase 4)
+
+- **Type it like you say it:** "3 eggs and 2 slices whole wheat toast" fills in about 26 g protein (plus carbs, fat and kcal) from a built-in table of about 70 common foods, including Indian staples (roti, dal, paneer, rajma, idli, poha, sattu…). It reads amounts such as "150g", "2 slices", "a bowl", "half cup". Meals you have logged before fill in your own numbers instead, and anything you type yourself is never overwritten.
+- **Smart slot:** the meal slot is picked for you: Post-workout within two hours of a workout, a meal in your plan around now (by its name), otherwise by time of day; a second "lunch" an hour and a half later becomes a snack.
+- **Learned quick log:** the Fuel tab, the (+) sheet and the meal sheet offer the meals you eat most for this slot, plus your starred meals, for one-tap logging with undo.
+- **Plan link:** logging a meal ticks off the matching meal in your plan, and the timeline shows the protein logged for it.
+- **Protein in the Day Score:** the protein ring joins the score once you log meals. Nudges say how much to aim for at the next meal, and in the evening offer one of your own go-to meals that closes the gap.
+- **Calculator:** weight in kg or lb, goal and activity (plus height, age and sex for calories) give protein, calories, carbs and fat, shown per day, week (×7) and month (×30). Any target can be set by hand.
+- **Roll-ups:** per meal and per slot, today against targets, the last 7 and 30 days (totals, daily average, target-hit count), a protein streak, and a month calendar that fills by how close each day got.
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
-`?time=18:20`, `?demo=1` (sample profile, starter routine and ten days of history), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water`, `?tab=plan|fuel`, `?scroll=900` (Fuel), `?step=0..4` (onboarding).
+`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets`, `?tab=plan|fuel`, `?view=meals` (Fuel), `?scroll=900` (Fuel), `?step=0..4` (onboarding).
 
 ## Repository layout
 
@@ -122,14 +132,14 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 1 ✅ | Local database, onboarding, profile and settings, bundled fonts, Living Sky, theme packs | Data survives restarts |
 | 2 ✅ | Scheduler + Today screen | Day-rule activities, complete/missed/reschedule — usable daily from here |
 | 3 ✅ | Water tracker | Target, quick-add, daily progress |
-| 4 | Meals, protein, calculator | Per-meal/daily/weekly/monthly totals, saved meals |
+| 4 ✅ | Meals, protein, calculator | Per-meal/daily/weekly/monthly totals, saved meals |
 | 5 | Workouts + rest timer | Plans, set logging, sessions |
 | 6 | Alert engine | Exact-day alerts, actions, snooze, quiet hours |
 | 7 | Progress dashboard + streaks | Charts, heatmap, history |
 | 8 | Go backend | Auth, `/sync`, `/export`, account delete, deployed for free |
 | 9 | Polish, tests, release APK | Final installable app + home-screen widget |
 
-Out of scope for now: automatic nutrition lookup from typed food text (needs a food database/API), social features, server push.
+Out of scope for now: a full food database or online nutrition lookup (the built-in table covers common foods offline), social features, server push.
 
 ## Dev environment
 

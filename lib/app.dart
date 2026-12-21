@@ -6,6 +6,7 @@ import 'core/widgets/ambient_background.dart';
 import 'core/widgets/phone_preview_frame.dart';
 import 'data/db/database.dart';
 import 'features/dev/time_preview_sheet.dart';
+import 'features/meals/meal_controller.dart';
 import 'features/profile/onboarding_screen.dart';
 import 'features/profile/profile_inputs.dart';
 import 'features/shell/home_shell.dart';
@@ -27,7 +28,8 @@ class _OjasAppState extends State<OjasApp> {
   final _clock = OjasClock();
   late final _app = AppState(widget.database ?? OjasDatabase());
   late final _water = WaterController(_app.db, _clock);
-  late final _today = TodayController(_app.db, _clock, _water);
+  late final _meals = MealController(_app.db, _clock);
+  late final _today = TodayController(_app.db, _clock, _water, _meals);
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
@@ -38,6 +40,7 @@ class _OjasAppState extends State<OjasApp> {
       _clock.setPlace(_app.settings.place);
       final sleep = _app.profile?.sleepMin ?? 22 * 60;
       _today.dayEndMin = sleep < 12 * 60 ? 24 * 60 - 1 : sleep;
+      _today.wakeMin = _app.profile?.wakeMin ?? 390;
     });
     applyDevUrlParams(_app, _clock, _navigator, _today);
   }
@@ -46,6 +49,7 @@ class _OjasAppState extends State<OjasApp> {
   void dispose() {
     _clock.dispose();
     _today.dispose();
+    _meals.dispose();
     _water.dispose();
     _app.dispose();
     super.dispose();
@@ -58,22 +62,25 @@ class _OjasAppState extends State<OjasApp> {
       state: _app,
       child: WaterScope(
         controller: _water,
-        child: TodayScope(
-          controller: _today,
-          child: ListenableBuilder(
-            listenable: _app,
-            // The theme follows the sun (or the chosen pack) and blends between looks.
-            builder: (context, _) => ValueListenableBuilder(
-              valueListenable: _clock.phase,
-              builder: (context, phase, _) => MaterialApp(
-                navigatorKey: _navigator,
-                title: 'OjasTrack',
-                debugShowCheckedModeBanner: false,
-                theme: ojasTheme(_app.settings.pack, phase),
-                themeAnimationDuration: const Duration(milliseconds: 1200),
-                themeAnimationCurve: Curves.easeInOut,
-                builder: (context, child) => PhonePreviewFrame(child: child!),
-                home: const _Root(),
+        child: MealScope(
+          controller: _meals,
+          child: TodayScope(
+            controller: _today,
+            child: ListenableBuilder(
+              listenable: _app,
+              // The theme follows the sun (or the chosen pack) and blends between looks.
+              builder: (context, _) => ValueListenableBuilder(
+                valueListenable: _clock.phase,
+                builder: (context, phase, _) => MaterialApp(
+                  navigatorKey: _navigator,
+                  title: 'OjasTrack',
+                  debugShowCheckedModeBanner: false,
+                  theme: ojasTheme(_app.settings.pack, phase),
+                  themeAnimationDuration: const Duration(milliseconds: 1200),
+                  themeAnimationCurve: Curves.easeInOut,
+                  builder: (context, child) => PhonePreviewFrame(child: child!),
+                  home: const _Root(),
+                ),
               ),
             ),
           ),

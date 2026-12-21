@@ -14,6 +14,8 @@ class DailyTargets {
     this.proteinIsCustom = false,
     this.waterIsCustom = false,
     this.caloriesIsCustom = false,
+    this.carbsIsCustom = false,
+    this.fatIsCustom = false,
   });
 
   final int proteinG;
@@ -32,6 +34,8 @@ class DailyTargets {
   final bool proteinIsCustom;
   final bool waterIsCustom;
   final bool caloriesIsCustom;
+  final bool carbsIsCustom;
+  final bool fatIsCustom;
 
   int get trainingBonusMl => waterMl - baseWaterMl;
 }
@@ -46,11 +50,8 @@ abstract final class TargetCalculator {
   };
 
   /// More active people sit higher in their goal's range.
-  static int protein({required double weightKg, required Goal goal, required ActivityLevel activity}) {
-    final (lo, hi) = proteinRange[goal]!;
-    final factor = lo + (hi - lo) * activity.index / (ActivityLevel.values.length - 1);
-    return roundTo(weightKg * factor, 5);
-  }
+  static int protein({required double weightKg, required Goal goal, required ActivityLevel activity}) =>
+      roundTo(weightKg * proteinFactor(goal: goal, activity: activity), 5);
 
   /// Mifflin-St Jeor basal metabolic rate. Without sex, the midpoint is used.
   static int? bmr({required double weightKg, double? heightCm, int? age, Sex? sex}) {
@@ -99,6 +100,8 @@ abstract final class TargetCalculator {
     int? proteinOverrideG,
     int? waterOverrideMl,
     int? caloriesOverride,
+    int? carbsOverrideG,
+    int? fatOverrideG,
     int workoutMinutes = 0,
   }) {
     final proteinG = proteinOverrideG ?? protein(weightKg: weightKg, goal: goal, activity: activity);
@@ -112,11 +115,10 @@ abstract final class TargetCalculator {
           goal: goal,
           activity: activity,
         );
-    int? fat, carbs;
-    if (kcal != null) {
-      fat = (kcal * 0.25 / 9).round();
-      carbs = math.max(0, ((kcal - proteinG * 4 - fat * 9) / 4).round());
-    }
+    // Fat gets a quarter of the calories; carbs fill what protein and fat leave.
+    final fat = fatOverrideG ?? (kcal == null ? null : (kcal * 0.25 / 9).round());
+    final carbs = carbsOverrideG ??
+        (kcal == null || fat == null ? null : math.max(0, ((kcal - proteinG * 4 - fat * 9) / 4).round()));
     return DailyTargets(
       proteinG: proteinG,
       waterMl: baseWater + trainingBonusMl(workoutMinutes),
@@ -127,8 +129,18 @@ abstract final class TargetCalculator {
       proteinIsCustom: proteinOverrideG != null,
       waterIsCustom: waterOverrideMl != null,
       caloriesIsCustom: caloriesOverride != null,
+      carbsIsCustom: carbsOverrideG != null,
+      fatIsCustom: fatOverrideG != null,
     );
   }
+
+  /// Grams of protein per kg this weight, goal and activity level work out to.
+  static double proteinFactor({required Goal goal, required ActivityLevel activity}) {
+    final (lo, hi) = proteinRange[goal]!;
+    return lo + (hi - lo) * activity.index / (ActivityLevel.values.length - 1);
+  }
 }
+
+const kgPerLb = 0.45359237;
 
 int roundTo(num value, int step) => (value / step).round() * step;

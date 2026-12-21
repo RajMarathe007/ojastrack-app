@@ -4,29 +4,46 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/tokens.dart';
-import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/motion.dart';
-import '../dev/time_preview_sheet.dart' show devInitialScroll;
+import '../dev/time_preview_sheet.dart' show devInitialScroll, kShowTimePreview;
+import '../meals/meal_controller.dart';
+import '../meals/meals_view.dart';
 import '../water/hydration_view.dart';
 import '../water/water_controller.dart';
 
 enum FuelView { water, meals }
 
-/// Water now; meals and protein join in Phase 4.
+/// Water, and meals & protein.
 class FuelScreen extends StatefulWidget {
   const FuelScreen({super.key});
+
+  /// The view Fuel opens on. It remembers your last choice, and other screens
+  /// set it before switching here (the Today protein card opens meals).
+  /// Debug builds can start on meals with `?view=meals`.
+  static final view = ValueNotifier<FuelView>(
+    kShowTimePreview && Uri.base.queryParameters['view'] == 'meals' ? FuelView.meals : FuelView.water,
+  );
 
   @override
   State<FuelScreen> createState() => _FuelScreenState();
 }
 
 class _FuelScreenState extends State<FuelScreen> {
-  var _view = FuelView.water;
+  FuelView get _view => FuelScreen.view.value;
   final _scroll = ScrollController(initialScrollOffset: devInitialScroll());
 
   @override
+  void initState() {
+    super.initState();
+    FuelScreen.view.addListener(_onView);
+  }
+
+  void _onView() => setState(() {});
+
+  @override
   void dispose() {
+    FuelScreen.view.removeListener(_onView);
     _scroll.dispose();
     super.dispose();
   }
@@ -39,14 +56,14 @@ class _FuelScreenState extends State<FuelScreen> {
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       padding: EdgeInsets.fromLTRB(20, top + 12, 20, 120),
       children: [
-        StaggeredEntrance(index: 0, child: _Header(view: _view, onView: (v) => setState(() => _view = v))),
+        StaggeredEntrance(index: 0, child: _Header(view: _view, onView: (v) => FuelScreen.view.value = v)),
         const SizedBox(height: 18),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 300),
           switchInCurve: Curves.easeOutCubic,
           child: switch (_view) {
             FuelView.water => const HydrationView(key: ValueKey('water')),
-            FuelView.meals => const _MealsSoon(key: ValueKey('meals')),
+            FuelView.meals => const MealsView(key: ValueKey('meals')),
           },
         ),
       ],
@@ -64,15 +81,16 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.k;
     final water = WaterScope.of(context);
+    final meals = MealScope.of(context);
     return ListenableBuilder(
-      listenable: water,
+      listenable: Listenable.merge([water, meals]),
       builder: (context, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Fuel', style: context.text.displaySmall?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(
-            '${fmtMl(water.todayMl)} of water today · ${water.logsOn(water.today).length} entries',
+            '${fmtMl(water.todayMl)} of water · ${meals.todayProteinG} g protein today',
             style: context.text.bodyMedium?.copyWith(color: k.inkMuted),
           ),
           const SizedBox(height: 14),
@@ -123,43 +141,4 @@ class _Header extends StatelessWidget {
       ),
     );
   }
-}
-
-class _MealsSoon extends StatelessWidget {
-  const _MealsSoon({super.key});
-
-  static const _points = [
-    'Type what you ate per meal, with grams of protein',
-    'Daily, weekly and monthly protein totals and averages',
-    'Protein & calorie calculator from your weight and goal',
-    'Saved meals for one-tap logging',
-  ];
-
-  @override
-  Widget build(BuildContext context) => GlassCard(
-        tint: KColors.protein,
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const IconBubble(icon: Icons.restaurant_rounded, color: KColors.protein, size: 52),
-            const SizedBox(height: 14),
-            Text('Meals arrive in Phase 4',
-                style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            for (final p in _points)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.check_circle_rounded, size: 18, color: KColors.protein),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(p, style: context.text.bodyMedium)),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      );
 }

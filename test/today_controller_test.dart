@@ -5,8 +5,10 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ojastrack/core/time/ojas_clock.dart';
 import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/domain/nutrition.dart';
 import 'package:ojastrack/domain/profile_enums.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
+import 'package:ojastrack/features/meals/meal_controller.dart';
 import 'package:ojastrack/features/today/data/today_controller.dart';
 import 'package:ojastrack/features/today/data/today_models.dart';
 import 'package:ojastrack/features/water/water_controller.dart';
@@ -37,6 +39,7 @@ void main() {
   late OjasDatabase db;
   late OjasClock clock;
   late WaterController water;
+  late MealController meals;
   late TodayController ctrl;
   late DateTime today;
 
@@ -48,13 +51,15 @@ void main() {
     db = OjasDatabase(NativeDatabase.memory());
     clock = OjasClock();
     water = WaterController(db, clock);
-    ctrl = TodayController(db, clock, water);
+    meals = MealController(db, clock);
+    ctrl = TodayController(db, clock, water, meals);
     today = dayOf(clock.now);
-    await until(ctrl, () => ctrl.loaded && water.loaded);
+    await until(ctrl, () => ctrl.loaded && water.loaded && meals.loaded);
   });
 
   tearDown(() async {
     ctrl.dispose();
+    meals.dispose();
     water.dispose();
     clock.dispose();
     await db.close();
@@ -185,15 +190,106 @@ void main() {
     expect(water.quickAmounts, [150, 250, 330, 600]);
   });
 
-  test('a version 1 database upgrades with the new tables', () async {
+  test('meals add up, tick off the planned meal and join the Day Score', () async {
+    final nowMin = clock.now.hour * 60 + clock.now.minute;
+    final start = (nowMin - 10).clamp(0, 1400);
+    await ctrl.addActivity(daily('Lunch', start, c: KCategory.meal));
+    await until(ctrl, () => ctrl.activities.length == 1);
+    expect(ctrl.snapshot(at(nowMin)).proteinTracked, isFalse);
+
+    final id = await ctrl.addMeal(const MealValues(slot: 'Lunch', description: 'Dal and rice', proteinG: 20));
+    await ctrl.addMeal(const MealValues(slot: 'Snack', description: 'Greek yogurt', proteinG: 14, kcal: 110));
+    await until(ctrl, () => meals.todayProteinG == 34 && view('Lunch', nowMin).status == ItemStatus.done);
+    final s = ctrl.snapshot(at(nowMin), proteinTargetG: 100);
+    expect(s.proteinG, 34);
+    expect(s.proteinTracked, isTrue);
+    expect(view('Lunch', nowMin).item.proteinG, 20); // only what was logged under "Lunch"
+    expect(meals.todayTotals.kcal, 110);
+
+    await ctrl.removeMeal(id);
+    await until(ctrl, () => meals.todayProteinG == 14);
+  });
+
+  test('meals can be back-filled, edited, saved and suggested', () async {
+    final yesterday = today.subtract(const Duration(days: 1));
+    const oats = MealValues(slot: 'Breakfast', description: 'Oats with whey', proteinG: 35);
+    await meals.add(oats, day: yesterday, minute: 8 * 60);
+    await until(ctrl, () => meals.on(yesterday).proteinG == 35);
+    final entry = meals.logsOn(yesterday).single;
+    expect(entry.loggedAt, yesterday.add(const Duration(hours: 8)));
+
+    await meals.update(entry, const MealValues(slot: 'Breakfast', description: 'Oats with whey', proteinG: 38),
+        minute: 8 * 60 + 30);
+    await until(ctrl, () => meals.on(yesterday).proteinG == 38);
+    expect(meals.known('oats with WHEY')!.proteinG, 38);
+
+    final savedId = await meals.save(const MealValues(slot: 'Post-workout', description: 'Whey shake', proteinG: 24));
+    await until(ctrl, () => meals.saved.length == 1);
+    expect(await meals.save(const MealValues(slot: 'Snack', description: 'whey shake', proteinG: 24)), savedId);
+    expect(meals.suggestions(slot: 'Breakfast').first.values.description, 'Oats with whey');
+    expect(meals.suggestions(query: 'shake').single.isSaved, isTrue);
+    await meals.unsave(savedId);
+    await until(ctrl, () => meals.saved.isEmpty);
+  });
+
+  test('in the evening a protein gap offers your go-to meal in one tap', () async {
+    await meals.save(const MealValues(slot: 'Snack', description: 'Whey shake', proteinG: 24));
+    await ctrl.addMeal(const MealValues(slot: 'Lunch', description: 'Rice and dal', proteinG: 30));
+    await until(ctrl, () => meals.saved.length == 1 && meals.todayProteinG == 30);
+    final s = ctrl.snapshot(at(20 * 60), proteinTargetG: 100);
+    final gap = s.nudges.firstWhere((n) => n.title == '70 g protein to go today');
+    expect(gap.actionLabel, 'Log it');
+    gap.onAction!();
+    await until(ctrl, () => meals.todayProteinG == 60 || meals.todayProteinG == 54);
+    expect(ctrl.snapshot(at(20 * 60), proteinTargetG: 50).nudges.any((n) => n.title == 'Protein target hit'), isTrue);
+  });
+
+  /// The tables a version 1 database had (Phase 1): profiles and settings.
+  void createV1Tables(dynamic raw) {
+    raw.execute('CREATE TABLE profiles (id TEXT NOT NULL PRIMARY KEY, created_at INTEGER NOT NULL, '
+        'updated_at INTEGER NOT NULL, deleted_at INTEGER NULL, name TEXT NOT NULL, sex TEXT NULL, '
+        'birth_year INTEGER NULL, height_cm REAL NULL, weight_kg REAL NOT NULL, goal TEXT NOT NULL, '
+        'activity_level TEXT NOT NULL, wake_min INTEGER NOT NULL DEFAULT 390, '
+        'sleep_min INTEGER NOT NULL DEFAULT 1350, protein_override_g INTEGER NULL, '
+        'water_override_ml INTEGER NULL, calories_override INTEGER NULL)');
+    raw.execute('CREATE TABLE app_settings (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL, '
+        'updated_at INTEGER NOT NULL)');
+    raw.execute("INSERT INTO profiles (id, created_at, updated_at, name, weight_kg, goal, activity_level) "
+        "VALUES ('p1', 0, 0, 'Old', 70, 'maintain', 'light')");
+  }
+
+  Future<void> expectPhase4Tables(OjasDatabase d) async {
+    final p = await d.select(d.profiles).getSingle();
+    expect(p.name, 'Old'); // kept through the upgrade
+    expect(p.carbsOverrideG, isNull);
+    await (d.update(d.profiles)..where((x) => x.id.equals('p1')))
+        .write(const ProfilesCompanion(carbsOverrideG: Value(250), fatOverrideG: Value(60)));
+    expect((await d.select(d.profiles).getSingle()).fatOverrideG, 60);
+    expect(await d.select(d.mealLogs).get(), isEmpty);
+    expect(await d.select(d.savedMeals).get(), isEmpty);
+  }
+
+  test('a version 1 database upgrades with all the new tables', () async {
     await db.close(); // one database at a time
     final old = OjasDatabase(NativeDatabase.memory(setup: (raw) {
+      createV1Tables(raw);
       raw.execute('PRAGMA user_version = 1');
     }));
-    // Opening runs the migration from 1 to 2.
+    // Opening runs the migrations from 1 to 2 to 3.
     await old.into(old.activities).insert(daily('Walk', 420));
     expect(await old.select(old.activities).get(), hasLength(1));
     expect(await old.select(old.waterLogs).get(), isEmpty);
+    await expectPhase4Tables(old);
     db = old; // closed in tearDown
+  });
+
+  test('a version 2 database (Phase 3) gains meals and carb/fat targets', () async {
+    await db.close();
+    final old = OjasDatabase(NativeDatabase.memory(setup: (raw) {
+      createV1Tables(raw);
+      raw.execute('PRAGMA user_version = 2');
+    }));
+    await expectPhase4Tables(old);
+    db = old;
   });
 }

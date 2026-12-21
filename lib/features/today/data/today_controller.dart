@@ -8,19 +8,21 @@ import '../../../core/time/ojas_clock.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repositories.dart';
 import '../../../domain/hydration.dart';
+import '../../../domain/nutrition.dart';
 import '../../../domain/profile_enums.dart';
 import '../../../domain/schedule.dart' as rules;
 import '../../../domain/schedule.dart' show PlannedItem;
 import '../../../domain/schedule_types.dart';
+import '../../meals/meal_controller.dart';
 import '../../water/water_controller.dart';
 import 'today_models.dart';
 
-/// Live schedule, outcomes and water for today, from the local database.
+/// Live schedule, outcomes, water and meals for today, from the local database.
 ///
 /// Also serves other days (the Plan tab and tomorrow's preview), and turns
 /// today's numbers, the schedule and the sun into nudges.
 class TodayController extends ChangeNotifier {
-  TodayController(OjasDatabase db, this._clock, this.water) : schedule = ScheduleRepository(db) {
+  TodayController(OjasDatabase db, this._clock, this.water, this.meals) : schedule = ScheduleRepository(db) {
     _day = dayOf(_clock.minutes.value);
     _activitySub = schedule.watchActivities().listen((rows) {
       activities = rows;
@@ -35,12 +37,14 @@ class TodayController extends ChangeNotifier {
       _changed();
     });
     water.addListener(notifyListeners);
+    meals.addListener(notifyListeners);
     _clock.minutes.addListener(_onMinute);
   }
 
   final OjasClock _clock;
   final ScheduleRepository schedule;
   final WaterController water;
+  final MealController meals;
 
   late final StreamSubscription<List<ActivityRow>> _activitySub;
   late final StreamSubscription<List<OccurrenceRow>> _occurrenceSub;
@@ -55,6 +59,9 @@ class TodayController extends ChangeNotifier {
 
   /// Free slots are looked for before this minute (follows your bedtime).
   int dayEndMin = 22 * 60;
+
+  /// Your wake-up time, for guessing meal slots.
+  int wakeMin = 390;
 
   bool get loaded => _activitiesLoaded && _occurrencesLoaded;
   DateTime get day => _day;
@@ -106,6 +113,51 @@ class TodayController extends ChangeNotifier {
   }
 
   Future<void> removeWater(String id) => water.remove(id);
+
+  /// The meal slot for something eaten now: after a workout, a planned meal
+  /// around now, or the time of day.
+  String guessSlotNow() {
+    final now = _clock.now;
+    final nowMin = now.hour * 60 + now.minute;
+    final workoutEnds = [
+      for (final p in _todayPlan)
+        if (p.activity.category == KCategory.workout && (p.isDone || p.endMin <= nowMin)) p.endMin,
+    ];
+    return guessSlot(
+      nowMin,
+      wakeMin: wakeMin,
+      lastLoggedMin: meals.lastLoggedToday,
+      workoutEndMin: workoutEnds.isEmpty ? null : workoutEnds.reduce((a, b) => a > b ? a : b),
+      plannedMeals: [
+        for (final p in _todayPlan)
+          if (p.activity.category == KCategory.meal) (p.activity.title, p.startMin),
+      ],
+    );
+  }
+
+  /// Logs a meal now; returns the entry id so it can be undone. The meal in
+  /// your plan with the same name, or the one due around now, is ticked off.
+  Future<String> addMeal(MealValues v) async {
+    final id = await meals.add(v);
+    final now = _clock.now;
+    final nowMin = now.hour * 60 + now.minute;
+    final slot = v.slot.toLowerCase();
+    bool named(PlannedItem p) => p.activity.title.toLowerCase() == slot;
+    final due = _todayPlan
+        .where((p) =>
+            p.activity.category == KCategory.meal &&
+            !p.isDone &&
+            ((named(p) && nowMin >= p.startMin - 90) || (nowMin >= p.startMin - 45 && nowMin <= p.endMin + 120)))
+        .toList()
+      ..sort((a, b) {
+        if (named(a) != named(b)) return named(a) ? -1 : 1;
+        return (a.startMin - nowMin).abs().compareTo((b.startMin - nowMin).abs());
+      });
+    if (due.isNotEmpty) await markDone(itemOf(due.first));
+    return id;
+  }
+
+  Future<void> removeMeal(String id) => meals.remove(id);
 
   PlannedItem? _planned(TimelineItem item) =>
       _todayPlan.where((p) => p.activity.id == item.id).firstOrNull;
@@ -198,7 +250,7 @@ class TodayController extends ChangeNotifier {
     }
   }
 
-  static TimelineItem itemOf(PlannedItem p) {
+  static TimelineItem itemOf(PlannedItem p, {int proteinG = 0}) {
     final a = p.activity;
     final moved = p.occurrence?.startMin;
     return TimelineItem(
@@ -209,6 +261,7 @@ class TodayController extends ChangeNotifier {
       durationMin: a.durationMin,
       category: a.category,
       icon: activityIcons[a.iconKey],
+      proteinG: proteinG,
       movedFrom: moved != null && moved != a.startMin ? a.startMin : null,
     );
   }
@@ -222,15 +275,22 @@ class TodayController extends ChangeNotifier {
     DrinkWindow window = DrinkWindow.standard,
   }) {
     final nowMin = now.hour * 60 + now.minute;
-    final views = [for (final p in _todayPlan) ItemView(itemOf(p), statusOf(p, nowMin))];
+    final views = [
+      for (final p in _todayPlan)
+        ItemView(
+          itemOf(p, proteinG: p.activity.category == KCategory.meal ? meals.proteinInSlot(p.activity.title) : 0),
+          statusOf(p, nowMin),
+        ),
+    ];
 
     TodaySnapshot build(List<Nudge> nudges) => TodaySnapshot(
           nowMin: nowMin,
           items: views,
           waterMl: waterTodayMl,
           waterTargetMl: waterTargetMl,
-          proteinG: 0,
+          proteinG: meals.todayProteinG,
           proteinTargetG: proteinTargetG,
+          proteinTracked: meals.isTracking,
           streakDays: streakDays,
           nudges: nudges,
         );
@@ -292,18 +352,7 @@ class TodayController extends ChangeNotifier {
       ));
     }
 
-    final meals = s.items.where((v) => v.item.category == KCategory.meal).toList();
-    final nextMeal = s.upcomingMeals.firstOrNull?.item;
-    if (meals.isNotEmpty && nextMeal != null) {
-      final aim = (s.proteinTargetG / meals.length).round();
-      out.add(Nudge(
-        icon: Icons.restaurant_rounded,
-        color: KColors.protein,
-        title: 'About $aim g protein per meal',
-        body: '${s.proteinTargetG} g over ${meals.length} meals. Next: '
-            '${nextMeal.title.toLowerCase()} at ${fmtMinutes(nextMeal.startMin)}.',
-      ));
-    }
+    out.addAll(_proteinNudges(s, now));
 
     // Water pace runs from waking up to two hours before bed.
     final sip = water.usual;
@@ -388,12 +437,73 @@ class TodayController extends ChangeNotifier {
     return out;
   }
 
+  /// Protein: what to aim for at the next meal, a gap to close in the evening
+  /// (with one of your own go-to meals to log in one tap), or a target hit.
+  List<Nudge> _proteinNudges(TodaySnapshot s, DateTime now) {
+    final planned = s.items.where((v) => v.item.category == KCategory.meal).toList();
+    final upcoming = s.upcomingMeals;
+    final nextMeal = upcoming.firstOrNull?.item;
+    if (!s.proteinTracked) {
+      if (planned.isEmpty || nextMeal == null) return const [];
+      final aim = (s.proteinTargetG / planned.length).round();
+      return [
+        Nudge(
+          icon: Icons.restaurant_rounded,
+          color: KColors.protein,
+          title: 'About $aim g protein per meal',
+          body: '${s.proteinTargetG} g over ${planned.length} meals. Next: '
+              '${nextMeal.title.toLowerCase()} at ${fmtMinutes(nextMeal.startMin)}.',
+        ),
+      ];
+    }
+    final left = s.proteinLeft;
+    if (left <= 0) {
+      return [
+        Nudge(
+          icon: Icons.emoji_events_rounded,
+          color: KColors.protein,
+          title: 'Protein target hit',
+          body: '${s.proteinG} g of ${s.proteinTargetG} g today. Nicely fuelled.',
+        ),
+      ];
+    }
+    if (nextMeal != null) {
+      final aim = (left / upcoming.length).round();
+      return [
+        Nudge(
+          icon: Icons.restaurant_rounded,
+          color: KColors.protein,
+          title: 'Aim for ~$aim g protein at ${nextMeal.title.toLowerCase()}',
+          body: '${s.proteinG} g so far, $left g to go'
+              '${upcoming.length > 1 ? ' over ${upcoming.length} meals' : ''}.',
+        ),
+      ];
+    }
+    // No meal left in the plan: in the evening, offer your own go-to meal.
+    if (s.nowMin < 17 * 60 || left < 15) return const [];
+    final slot = guessSlotNow();
+    final pick = bestForGap(meals.suggestions(count: 30), left);
+    return [
+      Nudge(
+        icon: Icons.restaurant_rounded,
+        color: KColors.protein,
+        title: '$left g protein to go today',
+        body: pick == null
+            ? 'A protein-rich ${slot.toLowerCase()} closes the gap. Log it from Fuel.'
+            : 'Your go-to: ${pick.values.description} (${pick.values.proteinG} g).',
+        actionLabel: pick == null ? null : 'Log it',
+        onAction: pick == null ? null : () => addMeal(pick.values.withSlot(slot)),
+      ),
+    ];
+  }
+
   @override
   void dispose() {
     _clock.minutes.removeListener(_onMinute);
     _activitySub.cancel();
     _occurrenceSub.cancel();
     water.removeListener(notifyListeners);
+    meals.removeListener(notifyListeners);
     super.dispose();
   }
 }

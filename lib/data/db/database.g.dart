@@ -184,6 +184,28 @@ class $ProfilesTable extends Profiles
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _carbsOverrideGMeta = const VerificationMeta(
+    'carbsOverrideG',
+  );
+  @override
+  late final GeneratedColumn<int> carbsOverrideG = GeneratedColumn<int>(
+    'carbs_override_g',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fatOverrideGMeta = const VerificationMeta(
+    'fatOverrideG',
+  );
+  @override
+  late final GeneratedColumn<int> fatOverrideG = GeneratedColumn<int>(
+    'fat_override_g',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -202,6 +224,8 @@ class $ProfilesTable extends Profiles
     proteinOverrideG,
     waterOverrideMl,
     caloriesOverride,
+    carbsOverrideG,
+    fatOverrideG,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -303,6 +327,24 @@ class $ProfilesTable extends Profiles
         ),
       );
     }
+    if (data.containsKey('carbs_override_g')) {
+      context.handle(
+        _carbsOverrideGMeta,
+        carbsOverrideG.isAcceptableOrUnknown(
+          data['carbs_override_g']!,
+          _carbsOverrideGMeta,
+        ),
+      );
+    }
+    if (data.containsKey('fat_override_g')) {
+      context.handle(
+        _fatOverrideGMeta,
+        fatOverrideG.isAcceptableOrUnknown(
+          data['fat_override_g']!,
+          _fatOverrideGMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -382,6 +424,14 @@ class $ProfilesTable extends Profiles
         DriftSqlType.int,
         data['${effectivePrefix}calories_override'],
       ),
+      carbsOverrideG: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}carbs_override_g'],
+      ),
+      fatOverrideG: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}fat_override_g'],
+      ),
     );
   }
 
@@ -421,6 +471,8 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
   final int? proteinOverrideG;
   final int? waterOverrideMl;
   final int? caloriesOverride;
+  final int? carbsOverrideG;
+  final int? fatOverrideG;
   const ProfileRow({
     required this.id,
     required this.createdAt,
@@ -438,6 +490,8 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
     this.proteinOverrideG,
     this.waterOverrideMl,
     this.caloriesOverride,
+    this.carbsOverrideG,
+    this.fatOverrideG,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -478,6 +532,12 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
     if (!nullToAbsent || caloriesOverride != null) {
       map['calories_override'] = Variable<int>(caloriesOverride);
     }
+    if (!nullToAbsent || carbsOverrideG != null) {
+      map['carbs_override_g'] = Variable<int>(carbsOverrideG);
+    }
+    if (!nullToAbsent || fatOverrideG != null) {
+      map['fat_override_g'] = Variable<int>(fatOverrideG);
+    }
     return map;
   }
 
@@ -511,6 +571,12 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
       caloriesOverride: caloriesOverride == null && nullToAbsent
           ? const Value.absent()
           : Value(caloriesOverride),
+      carbsOverrideG: carbsOverrideG == null && nullToAbsent
+          ? const Value.absent()
+          : Value(carbsOverrideG),
+      fatOverrideG: fatOverrideG == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fatOverrideG),
     );
   }
 
@@ -542,6 +608,8 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
       proteinOverrideG: serializer.fromJson<int?>(json['proteinOverrideG']),
       waterOverrideMl: serializer.fromJson<int?>(json['waterOverrideMl']),
       caloriesOverride: serializer.fromJson<int?>(json['caloriesOverride']),
+      carbsOverrideG: serializer.fromJson<int?>(json['carbsOverrideG']),
+      fatOverrideG: serializer.fromJson<int?>(json['fatOverrideG']),
     );
   }
   @override
@@ -570,6 +638,8 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
       'proteinOverrideG': serializer.toJson<int?>(proteinOverrideG),
       'waterOverrideMl': serializer.toJson<int?>(waterOverrideMl),
       'caloriesOverride': serializer.toJson<int?>(caloriesOverride),
+      'carbsOverrideG': serializer.toJson<int?>(carbsOverrideG),
+      'fatOverrideG': serializer.toJson<int?>(fatOverrideG),
     };
   }
 
@@ -590,6 +660,8 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
     Value<int?> proteinOverrideG = const Value.absent(),
     Value<int?> waterOverrideMl = const Value.absent(),
     Value<int?> caloriesOverride = const Value.absent(),
+    Value<int?> carbsOverrideG = const Value.absent(),
+    Value<int?> fatOverrideG = const Value.absent(),
   }) => ProfileRow(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -613,6 +685,10 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
     caloriesOverride: caloriesOverride.present
         ? caloriesOverride.value
         : this.caloriesOverride,
+    carbsOverrideG: carbsOverrideG.present
+        ? carbsOverrideG.value
+        : this.carbsOverrideG,
+    fatOverrideG: fatOverrideG.present ? fatOverrideG.value : this.fatOverrideG,
   );
   ProfileRow copyWithCompanion(ProfilesCompanion data) {
     return ProfileRow(
@@ -640,6 +716,12 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
       caloriesOverride: data.caloriesOverride.present
           ? data.caloriesOverride.value
           : this.caloriesOverride,
+      carbsOverrideG: data.carbsOverrideG.present
+          ? data.carbsOverrideG.value
+          : this.carbsOverrideG,
+      fatOverrideG: data.fatOverrideG.present
+          ? data.fatOverrideG.value
+          : this.fatOverrideG,
     );
   }
 
@@ -661,7 +743,9 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
           ..write('sleepMin: $sleepMin, ')
           ..write('proteinOverrideG: $proteinOverrideG, ')
           ..write('waterOverrideMl: $waterOverrideMl, ')
-          ..write('caloriesOverride: $caloriesOverride')
+          ..write('caloriesOverride: $caloriesOverride, ')
+          ..write('carbsOverrideG: $carbsOverrideG, ')
+          ..write('fatOverrideG: $fatOverrideG')
           ..write(')'))
         .toString();
   }
@@ -684,6 +768,8 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
     proteinOverrideG,
     waterOverrideMl,
     caloriesOverride,
+    carbsOverrideG,
+    fatOverrideG,
   );
   @override
   bool operator ==(Object other) =>
@@ -704,7 +790,9 @@ class ProfileRow extends DataClass implements Insertable<ProfileRow> {
           other.sleepMin == this.sleepMin &&
           other.proteinOverrideG == this.proteinOverrideG &&
           other.waterOverrideMl == this.waterOverrideMl &&
-          other.caloriesOverride == this.caloriesOverride);
+          other.caloriesOverride == this.caloriesOverride &&
+          other.carbsOverrideG == this.carbsOverrideG &&
+          other.fatOverrideG == this.fatOverrideG);
 }
 
 class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
@@ -724,6 +812,8 @@ class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
   final Value<int?> proteinOverrideG;
   final Value<int?> waterOverrideMl;
   final Value<int?> caloriesOverride;
+  final Value<int?> carbsOverrideG;
+  final Value<int?> fatOverrideG;
   final Value<int> rowid;
   const ProfilesCompanion({
     this.id = const Value.absent(),
@@ -742,6 +832,8 @@ class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
     this.proteinOverrideG = const Value.absent(),
     this.waterOverrideMl = const Value.absent(),
     this.caloriesOverride = const Value.absent(),
+    this.carbsOverrideG = const Value.absent(),
+    this.fatOverrideG = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ProfilesCompanion.insert({
@@ -761,6 +853,8 @@ class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
     this.proteinOverrideG = const Value.absent(),
     this.waterOverrideMl = const Value.absent(),
     this.caloriesOverride = const Value.absent(),
+    this.carbsOverrideG = const Value.absent(),
+    this.fatOverrideG = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : name = Value(name),
        weightKg = Value(weightKg),
@@ -783,6 +877,8 @@ class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
     Expression<int>? proteinOverrideG,
     Expression<int>? waterOverrideMl,
     Expression<int>? caloriesOverride,
+    Expression<int>? carbsOverrideG,
+    Expression<int>? fatOverrideG,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -802,6 +898,8 @@ class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
       if (proteinOverrideG != null) 'protein_override_g': proteinOverrideG,
       if (waterOverrideMl != null) 'water_override_ml': waterOverrideMl,
       if (caloriesOverride != null) 'calories_override': caloriesOverride,
+      if (carbsOverrideG != null) 'carbs_override_g': carbsOverrideG,
+      if (fatOverrideG != null) 'fat_override_g': fatOverrideG,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -823,6 +921,8 @@ class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
     Value<int?>? proteinOverrideG,
     Value<int?>? waterOverrideMl,
     Value<int?>? caloriesOverride,
+    Value<int?>? carbsOverrideG,
+    Value<int?>? fatOverrideG,
     Value<int>? rowid,
   }) {
     return ProfilesCompanion(
@@ -842,6 +942,8 @@ class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
       proteinOverrideG: proteinOverrideG ?? this.proteinOverrideG,
       waterOverrideMl: waterOverrideMl ?? this.waterOverrideMl,
       caloriesOverride: caloriesOverride ?? this.caloriesOverride,
+      carbsOverrideG: carbsOverrideG ?? this.carbsOverrideG,
+      fatOverrideG: fatOverrideG ?? this.fatOverrideG,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -903,6 +1005,12 @@ class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
     if (caloriesOverride.present) {
       map['calories_override'] = Variable<int>(caloriesOverride.value);
     }
+    if (carbsOverrideG.present) {
+      map['carbs_override_g'] = Variable<int>(carbsOverrideG.value);
+    }
+    if (fatOverrideG.present) {
+      map['fat_override_g'] = Variable<int>(fatOverrideG.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -928,6 +1036,8 @@ class ProfilesCompanion extends UpdateCompanion<ProfileRow> {
           ..write('proteinOverrideG: $proteinOverrideG, ')
           ..write('waterOverrideMl: $waterOverrideMl, ')
           ..write('caloriesOverride: $caloriesOverride, ')
+          ..write('carbsOverrideG: $carbsOverrideG, ')
+          ..write('fatOverrideG: $fatOverrideG, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3092,6 +3202,1315 @@ class WaterLogsCompanion extends UpdateCompanion<WaterLogRow> {
   }
 }
 
+class $MealLogsTable extends MealLogs
+    with TableInfo<$MealLogsTable, MealLogRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MealLogsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    clientDefault: () => _uuid.v4(),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dayMeta = const VerificationMeta('day');
+  @override
+  late final GeneratedColumn<String> day = GeneratedColumn<String>(
+    'day',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _loggedAtMeta = const VerificationMeta(
+    'loggedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> loggedAt = GeneratedColumn<DateTime>(
+    'logged_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _slotMeta = const VerificationMeta('slot');
+  @override
+  late final GeneratedColumn<String> slot = GeneratedColumn<String>(
+    'slot',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 1,
+      maxTextLength: 30,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 1,
+      maxTextLength: 200,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _proteinGMeta = const VerificationMeta(
+    'proteinG',
+  );
+  @override
+  late final GeneratedColumn<int> proteinG = GeneratedColumn<int>(
+    'protein_g',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _carbsGMeta = const VerificationMeta('carbsG');
+  @override
+  late final GeneratedColumn<int> carbsG = GeneratedColumn<int>(
+    'carbs_g',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fatGMeta = const VerificationMeta('fatG');
+  @override
+  late final GeneratedColumn<int> fatG = GeneratedColumn<int>(
+    'fat_g',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _kcalMeta = const VerificationMeta('kcal');
+  @override
+  late final GeneratedColumn<int> kcal = GeneratedColumn<int>(
+    'kcal',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    day,
+    loggedAt,
+    slot,
+    description,
+    proteinG,
+    carbsG,
+    fatG,
+    kcal,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'meal_logs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MealLogRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('day')) {
+      context.handle(
+        _dayMeta,
+        day.isAcceptableOrUnknown(data['day']!, _dayMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_dayMeta);
+    }
+    if (data.containsKey('logged_at')) {
+      context.handle(
+        _loggedAtMeta,
+        loggedAt.isAcceptableOrUnknown(data['logged_at']!, _loggedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_loggedAtMeta);
+    }
+    if (data.containsKey('slot')) {
+      context.handle(
+        _slotMeta,
+        slot.isAcceptableOrUnknown(data['slot']!, _slotMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_slotMeta);
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_descriptionMeta);
+    }
+    if (data.containsKey('protein_g')) {
+      context.handle(
+        _proteinGMeta,
+        proteinG.isAcceptableOrUnknown(data['protein_g']!, _proteinGMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_proteinGMeta);
+    }
+    if (data.containsKey('carbs_g')) {
+      context.handle(
+        _carbsGMeta,
+        carbsG.isAcceptableOrUnknown(data['carbs_g']!, _carbsGMeta),
+      );
+    }
+    if (data.containsKey('fat_g')) {
+      context.handle(
+        _fatGMeta,
+        fatG.isAcceptableOrUnknown(data['fat_g']!, _fatGMeta),
+      );
+    }
+    if (data.containsKey('kcal')) {
+      context.handle(
+        _kcalMeta,
+        kcal.isAcceptableOrUnknown(data['kcal']!, _kcalMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  MealLogRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MealLogRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      day: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}day'],
+      )!,
+      loggedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}logged_at'],
+      )!,
+      slot: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}slot'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      proteinG: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}protein_g'],
+      )!,
+      carbsG: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}carbs_g'],
+      ),
+      fatG: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}fat_g'],
+      ),
+      kcal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}kcal'],
+      ),
+    );
+  }
+
+  @override
+  $MealLogsTable createAlias(String alias) {
+    return $MealLogsTable(attachedDatabase, alias);
+  }
+}
+
+class MealLogRow extends DataClass implements Insertable<MealLogRow> {
+  final String id;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+
+  /// "yyyy-mm-dd"
+  final String day;
+  final DateTime loggedAt;
+
+  /// "Breakfast", "Lunch", ... or a name you typed.
+  final String slot;
+  final String description;
+  final int proteinG;
+  final int? carbsG;
+  final int? fatG;
+  final int? kcal;
+  const MealLogRow({
+    required this.id,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    required this.day,
+    required this.loggedAt,
+    required this.slot,
+    required this.description,
+    required this.proteinG,
+    this.carbsG,
+    this.fatG,
+    this.kcal,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    map['day'] = Variable<String>(day);
+    map['logged_at'] = Variable<DateTime>(loggedAt);
+    map['slot'] = Variable<String>(slot);
+    map['description'] = Variable<String>(description);
+    map['protein_g'] = Variable<int>(proteinG);
+    if (!nullToAbsent || carbsG != null) {
+      map['carbs_g'] = Variable<int>(carbsG);
+    }
+    if (!nullToAbsent || fatG != null) {
+      map['fat_g'] = Variable<int>(fatG);
+    }
+    if (!nullToAbsent || kcal != null) {
+      map['kcal'] = Variable<int>(kcal);
+    }
+    return map;
+  }
+
+  MealLogsCompanion toCompanion(bool nullToAbsent) {
+    return MealLogsCompanion(
+      id: Value(id),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      day: Value(day),
+      loggedAt: Value(loggedAt),
+      slot: Value(slot),
+      description: Value(description),
+      proteinG: Value(proteinG),
+      carbsG: carbsG == null && nullToAbsent
+          ? const Value.absent()
+          : Value(carbsG),
+      fatG: fatG == null && nullToAbsent ? const Value.absent() : Value(fatG),
+      kcal: kcal == null && nullToAbsent ? const Value.absent() : Value(kcal),
+    );
+  }
+
+  factory MealLogRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MealLogRow(
+      id: serializer.fromJson<String>(json['id']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      day: serializer.fromJson<String>(json['day']),
+      loggedAt: serializer.fromJson<DateTime>(json['loggedAt']),
+      slot: serializer.fromJson<String>(json['slot']),
+      description: serializer.fromJson<String>(json['description']),
+      proteinG: serializer.fromJson<int>(json['proteinG']),
+      carbsG: serializer.fromJson<int?>(json['carbsG']),
+      fatG: serializer.fromJson<int?>(json['fatG']),
+      kcal: serializer.fromJson<int?>(json['kcal']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'day': serializer.toJson<String>(day),
+      'loggedAt': serializer.toJson<DateTime>(loggedAt),
+      'slot': serializer.toJson<String>(slot),
+      'description': serializer.toJson<String>(description),
+      'proteinG': serializer.toJson<int>(proteinG),
+      'carbsG': serializer.toJson<int?>(carbsG),
+      'fatG': serializer.toJson<int?>(fatG),
+      'kcal': serializer.toJson<int?>(kcal),
+    };
+  }
+
+  MealLogRow copyWith({
+    String? id,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+    String? day,
+    DateTime? loggedAt,
+    String? slot,
+    String? description,
+    int? proteinG,
+    Value<int?> carbsG = const Value.absent(),
+    Value<int?> fatG = const Value.absent(),
+    Value<int?> kcal = const Value.absent(),
+  }) => MealLogRow(
+    id: id ?? this.id,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    day: day ?? this.day,
+    loggedAt: loggedAt ?? this.loggedAt,
+    slot: slot ?? this.slot,
+    description: description ?? this.description,
+    proteinG: proteinG ?? this.proteinG,
+    carbsG: carbsG.present ? carbsG.value : this.carbsG,
+    fatG: fatG.present ? fatG.value : this.fatG,
+    kcal: kcal.present ? kcal.value : this.kcal,
+  );
+  MealLogRow copyWithCompanion(MealLogsCompanion data) {
+    return MealLogRow(
+      id: data.id.present ? data.id.value : this.id,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      day: data.day.present ? data.day.value : this.day,
+      loggedAt: data.loggedAt.present ? data.loggedAt.value : this.loggedAt,
+      slot: data.slot.present ? data.slot.value : this.slot,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      proteinG: data.proteinG.present ? data.proteinG.value : this.proteinG,
+      carbsG: data.carbsG.present ? data.carbsG.value : this.carbsG,
+      fatG: data.fatG.present ? data.fatG.value : this.fatG,
+      kcal: data.kcal.present ? data.kcal.value : this.kcal,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MealLogRow(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('day: $day, ')
+          ..write('loggedAt: $loggedAt, ')
+          ..write('slot: $slot, ')
+          ..write('description: $description, ')
+          ..write('proteinG: $proteinG, ')
+          ..write('carbsG: $carbsG, ')
+          ..write('fatG: $fatG, ')
+          ..write('kcal: $kcal')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    day,
+    loggedAt,
+    slot,
+    description,
+    proteinG,
+    carbsG,
+    fatG,
+    kcal,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MealLogRow &&
+          other.id == this.id &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt &&
+          other.day == this.day &&
+          other.loggedAt == this.loggedAt &&
+          other.slot == this.slot &&
+          other.description == this.description &&
+          other.proteinG == this.proteinG &&
+          other.carbsG == this.carbsG &&
+          other.fatG == this.fatG &&
+          other.kcal == this.kcal);
+}
+
+class MealLogsCompanion extends UpdateCompanion<MealLogRow> {
+  final Value<String> id;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<String> day;
+  final Value<DateTime> loggedAt;
+  final Value<String> slot;
+  final Value<String> description;
+  final Value<int> proteinG;
+  final Value<int?> carbsG;
+  final Value<int?> fatG;
+  final Value<int?> kcal;
+  final Value<int> rowid;
+  const MealLogsCompanion({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.day = const Value.absent(),
+    this.loggedAt = const Value.absent(),
+    this.slot = const Value.absent(),
+    this.description = const Value.absent(),
+    this.proteinG = const Value.absent(),
+    this.carbsG = const Value.absent(),
+    this.fatG = const Value.absent(),
+    this.kcal = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MealLogsCompanion.insert({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    required String day,
+    required DateTime loggedAt,
+    required String slot,
+    required String description,
+    required int proteinG,
+    this.carbsG = const Value.absent(),
+    this.fatG = const Value.absent(),
+    this.kcal = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : day = Value(day),
+       loggedAt = Value(loggedAt),
+       slot = Value(slot),
+       description = Value(description),
+       proteinG = Value(proteinG);
+  static Insertable<MealLogRow> custom({
+    Expression<String>? id,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
+    Expression<String>? day,
+    Expression<DateTime>? loggedAt,
+    Expression<String>? slot,
+    Expression<String>? description,
+    Expression<int>? proteinG,
+    Expression<int>? carbsG,
+    Expression<int>? fatG,
+    Expression<int>? kcal,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (day != null) 'day': day,
+      if (loggedAt != null) 'logged_at': loggedAt,
+      if (slot != null) 'slot': slot,
+      if (description != null) 'description': description,
+      if (proteinG != null) 'protein_g': proteinG,
+      if (carbsG != null) 'carbs_g': carbsG,
+      if (fatG != null) 'fat_g': fatG,
+      if (kcal != null) 'kcal': kcal,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MealLogsCompanion copyWith({
+    Value<String>? id,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<String>? day,
+    Value<DateTime>? loggedAt,
+    Value<String>? slot,
+    Value<String>? description,
+    Value<int>? proteinG,
+    Value<int?>? carbsG,
+    Value<int?>? fatG,
+    Value<int?>? kcal,
+    Value<int>? rowid,
+  }) {
+    return MealLogsCompanion(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      day: day ?? this.day,
+      loggedAt: loggedAt ?? this.loggedAt,
+      slot: slot ?? this.slot,
+      description: description ?? this.description,
+      proteinG: proteinG ?? this.proteinG,
+      carbsG: carbsG ?? this.carbsG,
+      fatG: fatG ?? this.fatG,
+      kcal: kcal ?? this.kcal,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (day.present) {
+      map['day'] = Variable<String>(day.value);
+    }
+    if (loggedAt.present) {
+      map['logged_at'] = Variable<DateTime>(loggedAt.value);
+    }
+    if (slot.present) {
+      map['slot'] = Variable<String>(slot.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (proteinG.present) {
+      map['protein_g'] = Variable<int>(proteinG.value);
+    }
+    if (carbsG.present) {
+      map['carbs_g'] = Variable<int>(carbsG.value);
+    }
+    if (fatG.present) {
+      map['fat_g'] = Variable<int>(fatG.value);
+    }
+    if (kcal.present) {
+      map['kcal'] = Variable<int>(kcal.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MealLogsCompanion(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('day: $day, ')
+          ..write('loggedAt: $loggedAt, ')
+          ..write('slot: $slot, ')
+          ..write('description: $description, ')
+          ..write('proteinG: $proteinG, ')
+          ..write('carbsG: $carbsG, ')
+          ..write('fatG: $fatG, ')
+          ..write('kcal: $kcal, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SavedMealsTable extends SavedMeals
+    with TableInfo<$SavedMealsTable, SavedMealRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SavedMealsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    clientDefault: () => _uuid.v4(),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 1,
+      maxTextLength: 200,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _slotMeta = const VerificationMeta('slot');
+  @override
+  late final GeneratedColumn<String> slot = GeneratedColumn<String>(
+    'slot',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _proteinGMeta = const VerificationMeta(
+    'proteinG',
+  );
+  @override
+  late final GeneratedColumn<int> proteinG = GeneratedColumn<int>(
+    'protein_g',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _carbsGMeta = const VerificationMeta('carbsG');
+  @override
+  late final GeneratedColumn<int> carbsG = GeneratedColumn<int>(
+    'carbs_g',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fatGMeta = const VerificationMeta('fatG');
+  @override
+  late final GeneratedColumn<int> fatG = GeneratedColumn<int>(
+    'fat_g',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _kcalMeta = const VerificationMeta('kcal');
+  @override
+  late final GeneratedColumn<int> kcal = GeneratedColumn<int>(
+    'kcal',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    description,
+    slot,
+    proteinG,
+    carbsG,
+    fatG,
+    kcal,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'saved_meals';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SavedMealRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_descriptionMeta);
+    }
+    if (data.containsKey('slot')) {
+      context.handle(
+        _slotMeta,
+        slot.isAcceptableOrUnknown(data['slot']!, _slotMeta),
+      );
+    }
+    if (data.containsKey('protein_g')) {
+      context.handle(
+        _proteinGMeta,
+        proteinG.isAcceptableOrUnknown(data['protein_g']!, _proteinGMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_proteinGMeta);
+    }
+    if (data.containsKey('carbs_g')) {
+      context.handle(
+        _carbsGMeta,
+        carbsG.isAcceptableOrUnknown(data['carbs_g']!, _carbsGMeta),
+      );
+    }
+    if (data.containsKey('fat_g')) {
+      context.handle(
+        _fatGMeta,
+        fatG.isAcceptableOrUnknown(data['fat_g']!, _fatGMeta),
+      );
+    }
+    if (data.containsKey('kcal')) {
+      context.handle(
+        _kcalMeta,
+        kcal.isAcceptableOrUnknown(data['kcal']!, _kcalMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SavedMealRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SavedMealRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      slot: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}slot'],
+      ),
+      proteinG: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}protein_g'],
+      )!,
+      carbsG: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}carbs_g'],
+      ),
+      fatG: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}fat_g'],
+      ),
+      kcal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}kcal'],
+      ),
+    );
+  }
+
+  @override
+  $SavedMealsTable createAlias(String alias) {
+    return $SavedMealsTable(attachedDatabase, alias);
+  }
+}
+
+class SavedMealRow extends DataClass implements Insertable<SavedMealRow> {
+  final String id;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+  final String description;
+
+  /// The slot it is usually eaten in, if any.
+  final String? slot;
+  final int proteinG;
+  final int? carbsG;
+  final int? fatG;
+  final int? kcal;
+  const SavedMealRow({
+    required this.id,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    required this.description,
+    this.slot,
+    required this.proteinG,
+    this.carbsG,
+    this.fatG,
+    this.kcal,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    map['description'] = Variable<String>(description);
+    if (!nullToAbsent || slot != null) {
+      map['slot'] = Variable<String>(slot);
+    }
+    map['protein_g'] = Variable<int>(proteinG);
+    if (!nullToAbsent || carbsG != null) {
+      map['carbs_g'] = Variable<int>(carbsG);
+    }
+    if (!nullToAbsent || fatG != null) {
+      map['fat_g'] = Variable<int>(fatG);
+    }
+    if (!nullToAbsent || kcal != null) {
+      map['kcal'] = Variable<int>(kcal);
+    }
+    return map;
+  }
+
+  SavedMealsCompanion toCompanion(bool nullToAbsent) {
+    return SavedMealsCompanion(
+      id: Value(id),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      description: Value(description),
+      slot: slot == null && nullToAbsent ? const Value.absent() : Value(slot),
+      proteinG: Value(proteinG),
+      carbsG: carbsG == null && nullToAbsent
+          ? const Value.absent()
+          : Value(carbsG),
+      fatG: fatG == null && nullToAbsent ? const Value.absent() : Value(fatG),
+      kcal: kcal == null && nullToAbsent ? const Value.absent() : Value(kcal),
+    );
+  }
+
+  factory SavedMealRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SavedMealRow(
+      id: serializer.fromJson<String>(json['id']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      description: serializer.fromJson<String>(json['description']),
+      slot: serializer.fromJson<String?>(json['slot']),
+      proteinG: serializer.fromJson<int>(json['proteinG']),
+      carbsG: serializer.fromJson<int?>(json['carbsG']),
+      fatG: serializer.fromJson<int?>(json['fatG']),
+      kcal: serializer.fromJson<int?>(json['kcal']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'description': serializer.toJson<String>(description),
+      'slot': serializer.toJson<String?>(slot),
+      'proteinG': serializer.toJson<int>(proteinG),
+      'carbsG': serializer.toJson<int?>(carbsG),
+      'fatG': serializer.toJson<int?>(fatG),
+      'kcal': serializer.toJson<int?>(kcal),
+    };
+  }
+
+  SavedMealRow copyWith({
+    String? id,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+    String? description,
+    Value<String?> slot = const Value.absent(),
+    int? proteinG,
+    Value<int?> carbsG = const Value.absent(),
+    Value<int?> fatG = const Value.absent(),
+    Value<int?> kcal = const Value.absent(),
+  }) => SavedMealRow(
+    id: id ?? this.id,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    description: description ?? this.description,
+    slot: slot.present ? slot.value : this.slot,
+    proteinG: proteinG ?? this.proteinG,
+    carbsG: carbsG.present ? carbsG.value : this.carbsG,
+    fatG: fatG.present ? fatG.value : this.fatG,
+    kcal: kcal.present ? kcal.value : this.kcal,
+  );
+  SavedMealRow copyWithCompanion(SavedMealsCompanion data) {
+    return SavedMealRow(
+      id: data.id.present ? data.id.value : this.id,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      slot: data.slot.present ? data.slot.value : this.slot,
+      proteinG: data.proteinG.present ? data.proteinG.value : this.proteinG,
+      carbsG: data.carbsG.present ? data.carbsG.value : this.carbsG,
+      fatG: data.fatG.present ? data.fatG.value : this.fatG,
+      kcal: data.kcal.present ? data.kcal.value : this.kcal,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SavedMealRow(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('description: $description, ')
+          ..write('slot: $slot, ')
+          ..write('proteinG: $proteinG, ')
+          ..write('carbsG: $carbsG, ')
+          ..write('fatG: $fatG, ')
+          ..write('kcal: $kcal')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    description,
+    slot,
+    proteinG,
+    carbsG,
+    fatG,
+    kcal,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SavedMealRow &&
+          other.id == this.id &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt &&
+          other.description == this.description &&
+          other.slot == this.slot &&
+          other.proteinG == this.proteinG &&
+          other.carbsG == this.carbsG &&
+          other.fatG == this.fatG &&
+          other.kcal == this.kcal);
+}
+
+class SavedMealsCompanion extends UpdateCompanion<SavedMealRow> {
+  final Value<String> id;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<String> description;
+  final Value<String?> slot;
+  final Value<int> proteinG;
+  final Value<int?> carbsG;
+  final Value<int?> fatG;
+  final Value<int?> kcal;
+  final Value<int> rowid;
+  const SavedMealsCompanion({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.description = const Value.absent(),
+    this.slot = const Value.absent(),
+    this.proteinG = const Value.absent(),
+    this.carbsG = const Value.absent(),
+    this.fatG = const Value.absent(),
+    this.kcal = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SavedMealsCompanion.insert({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    required String description,
+    this.slot = const Value.absent(),
+    required int proteinG,
+    this.carbsG = const Value.absent(),
+    this.fatG = const Value.absent(),
+    this.kcal = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : description = Value(description),
+       proteinG = Value(proteinG);
+  static Insertable<SavedMealRow> custom({
+    Expression<String>? id,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
+    Expression<String>? description,
+    Expression<String>? slot,
+    Expression<int>? proteinG,
+    Expression<int>? carbsG,
+    Expression<int>? fatG,
+    Expression<int>? kcal,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (description != null) 'description': description,
+      if (slot != null) 'slot': slot,
+      if (proteinG != null) 'protein_g': proteinG,
+      if (carbsG != null) 'carbs_g': carbsG,
+      if (fatG != null) 'fat_g': fatG,
+      if (kcal != null) 'kcal': kcal,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SavedMealsCompanion copyWith({
+    Value<String>? id,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<String>? description,
+    Value<String?>? slot,
+    Value<int>? proteinG,
+    Value<int?>? carbsG,
+    Value<int?>? fatG,
+    Value<int?>? kcal,
+    Value<int>? rowid,
+  }) {
+    return SavedMealsCompanion(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      description: description ?? this.description,
+      slot: slot ?? this.slot,
+      proteinG: proteinG ?? this.proteinG,
+      carbsG: carbsG ?? this.carbsG,
+      fatG: fatG ?? this.fatG,
+      kcal: kcal ?? this.kcal,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (slot.present) {
+      map['slot'] = Variable<String>(slot.value);
+    }
+    if (proteinG.present) {
+      map['protein_g'] = Variable<int>(proteinG.value);
+    }
+    if (carbsG.present) {
+      map['carbs_g'] = Variable<int>(carbsG.value);
+    }
+    if (fatG.present) {
+      map['fat_g'] = Variable<int>(fatG.value);
+    }
+    if (kcal.present) {
+      map['kcal'] = Variable<int>(kcal.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SavedMealsCompanion(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('description: $description, ')
+          ..write('slot: $slot, ')
+          ..write('proteinG: $proteinG, ')
+          ..write('carbsG: $carbsG, ')
+          ..write('fatG: $fatG, ')
+          ..write('kcal: $kcal, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$OjasDatabase extends GeneratedDatabase {
   _$OjasDatabase(QueryExecutor e) : super(e);
   $OjasDatabaseManager get managers => $OjasDatabaseManager(this);
@@ -3100,6 +4519,8 @@ abstract class _$OjasDatabase extends GeneratedDatabase {
   late final $ActivitiesTable activities = $ActivitiesTable(this);
   late final $OccurrencesTable occurrences = $OccurrencesTable(this);
   late final $WaterLogsTable waterLogs = $WaterLogsTable(this);
+  late final $MealLogsTable mealLogs = $MealLogsTable(this);
+  late final $SavedMealsTable savedMeals = $SavedMealsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3110,6 +4531,8 @@ abstract class _$OjasDatabase extends GeneratedDatabase {
     activities,
     occurrences,
     waterLogs,
+    mealLogs,
+    savedMeals,
   ];
 }
 
@@ -3130,6 +4553,8 @@ typedef $$ProfilesTableCreateCompanionBuilder = ProfilesCompanion Function({
   Value<int?> proteinOverrideG,
   Value<int?> waterOverrideMl,
   Value<int?> caloriesOverride,
+  Value<int?> carbsOverrideG,
+  Value<int?> fatOverrideG,
   Value<int> rowid,
 });
 typedef $$ProfilesTableUpdateCompanionBuilder = ProfilesCompanion Function({
@@ -3149,6 +4574,8 @@ typedef $$ProfilesTableUpdateCompanionBuilder = ProfilesCompanion Function({
   Value<int?> proteinOverrideG,
   Value<int?> waterOverrideMl,
   Value<int?> caloriesOverride,
+  Value<int?> carbsOverrideG,
+  Value<int?> fatOverrideG,
   Value<int> rowid,
 });
 
@@ -3243,6 +4670,16 @@ class $$ProfilesTableFilterComposer
     column: $table.caloriesOverride,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<int> get carbsOverrideG => $composableBuilder(
+    column: $table.carbsOverrideG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get fatOverrideG => $composableBuilder(
+    column: $table.fatOverrideG,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $$ProfilesTableOrderingComposer
@@ -3333,6 +4770,16 @@ class $$ProfilesTableOrderingComposer
     column: $table.caloriesOverride,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get carbsOverrideG => $composableBuilder(
+    column: $table.carbsOverrideG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get fatOverrideG => $composableBuilder(
+    column: $table.fatOverrideG,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ProfilesTableAnnotationComposer
@@ -3400,6 +4847,16 @@ class $$ProfilesTableAnnotationComposer
     column: $table.caloriesOverride,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get carbsOverrideG => $composableBuilder(
+    column: $table.carbsOverrideG,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get fatOverrideG => $composableBuilder(
+    column: $table.fatOverrideG,
+    builder: (column) => column,
+  );
 }
 
 class $$ProfilesTableTableManager
@@ -3449,6 +4906,8 @@ class $$ProfilesTableTableManager
                 Value<int?> proteinOverrideG = const Value.absent(),
                 Value<int?> waterOverrideMl = const Value.absent(),
                 Value<int?> caloriesOverride = const Value.absent(),
+                Value<int?> carbsOverrideG = const Value.absent(),
+                Value<int?> fatOverrideG = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProfilesCompanion(
                 id: id,
@@ -3467,6 +4926,8 @@ class $$ProfilesTableTableManager
                 proteinOverrideG: proteinOverrideG,
                 waterOverrideMl: waterOverrideMl,
                 caloriesOverride: caloriesOverride,
+                carbsOverrideG: carbsOverrideG,
+                fatOverrideG: fatOverrideG,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -3487,6 +4948,8 @@ class $$ProfilesTableTableManager
                 Value<int?> proteinOverrideG = const Value.absent(),
                 Value<int?> waterOverrideMl = const Value.absent(),
                 Value<int?> caloriesOverride = const Value.absent(),
+                Value<int?> carbsOverrideG = const Value.absent(),
+                Value<int?> fatOverrideG = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ProfilesCompanion.insert(
                 id: id,
@@ -3505,6 +4968,8 @@ class $$ProfilesTableTableManager
                 proteinOverrideG: proteinOverrideG,
                 waterOverrideMl: waterOverrideMl,
                 caloriesOverride: caloriesOverride,
+                carbsOverrideG: carbsOverrideG,
+                fatOverrideG: fatOverrideG,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -4844,6 +6309,649 @@ typedef $$WaterLogsTableProcessedTableManager =
       WaterLogRow,
       PrefetchHooks Function()
     >;
+typedef $$MealLogsTableCreateCompanionBuilder = MealLogsCompanion Function({
+  Value<String> id,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  required String day,
+  required DateTime loggedAt,
+  required String slot,
+  required String description,
+  required int proteinG,
+  Value<int?> carbsG,
+  Value<int?> fatG,
+  Value<int?> kcal,
+  Value<int> rowid,
+});
+typedef $$MealLogsTableUpdateCompanionBuilder = MealLogsCompanion Function({
+  Value<String> id,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<String> day,
+  Value<DateTime> loggedAt,
+  Value<String> slot,
+  Value<String> description,
+  Value<int> proteinG,
+  Value<int?> carbsG,
+  Value<int?> fatG,
+  Value<int?> kcal,
+  Value<int> rowid,
+});
+
+class $$MealLogsTableFilterComposer
+    extends Composer<_$OjasDatabase, $MealLogsTable> {
+  $$MealLogsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get day => $composableBuilder(
+    column: $table.day,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get loggedAt => $composableBuilder(
+    column: $table.loggedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get slot => $composableBuilder(
+    column: $table.slot,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get proteinG => $composableBuilder(
+    column: $table.proteinG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get carbsG => $composableBuilder(
+    column: $table.carbsG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get fatG => $composableBuilder(
+    column: $table.fatG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get kcal => $composableBuilder(
+    column: $table.kcal,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MealLogsTableOrderingComposer
+    extends Composer<_$OjasDatabase, $MealLogsTable> {
+  $$MealLogsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get day => $composableBuilder(
+    column: $table.day,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get loggedAt => $composableBuilder(
+    column: $table.loggedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get slot => $composableBuilder(
+    column: $table.slot,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get proteinG => $composableBuilder(
+    column: $table.proteinG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get carbsG => $composableBuilder(
+    column: $table.carbsG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get fatG => $composableBuilder(
+    column: $table.fatG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get kcal => $composableBuilder(
+    column: $table.kcal,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MealLogsTableAnnotationComposer
+    extends Composer<_$OjasDatabase, $MealLogsTable> {
+  $$MealLogsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get day =>
+      $composableBuilder(column: $table.day, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get loggedAt =>
+      $composableBuilder(column: $table.loggedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get slot =>
+      $composableBuilder(column: $table.slot, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get proteinG =>
+      $composableBuilder(column: $table.proteinG, builder: (column) => column);
+
+  GeneratedColumn<int> get carbsG =>
+      $composableBuilder(column: $table.carbsG, builder: (column) => column);
+
+  GeneratedColumn<int> get fatG =>
+      $composableBuilder(column: $table.fatG, builder: (column) => column);
+
+  GeneratedColumn<int> get kcal =>
+      $composableBuilder(column: $table.kcal, builder: (column) => column);
+}
+
+class $$MealLogsTableTableManager
+    extends
+        RootTableManager<
+          _$OjasDatabase,
+          $MealLogsTable,
+          MealLogRow,
+          $$MealLogsTableFilterComposer,
+          $$MealLogsTableOrderingComposer,
+          $$MealLogsTableAnnotationComposer,
+          $$MealLogsTableCreateCompanionBuilder,
+          $$MealLogsTableUpdateCompanionBuilder,
+          (
+            MealLogRow,
+            BaseReferences<_$OjasDatabase, $MealLogsTable, MealLogRow>,
+          ),
+          MealLogRow,
+          PrefetchHooks Function()
+        > {
+  $$MealLogsTableTableManager(_$OjasDatabase db, $MealLogsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MealLogsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MealLogsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MealLogsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String> day = const Value.absent(),
+                Value<DateTime> loggedAt = const Value.absent(),
+                Value<String> slot = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<int> proteinG = const Value.absent(),
+                Value<int?> carbsG = const Value.absent(),
+                Value<int?> fatG = const Value.absent(),
+                Value<int?> kcal = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MealLogsCompanion(
+                id: id,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                day: day,
+                loggedAt: loggedAt,
+                slot: slot,
+                description: description,
+                proteinG: proteinG,
+                carbsG: carbsG,
+                fatG: fatG,
+                kcal: kcal,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                required String day,
+                required DateTime loggedAt,
+                required String slot,
+                required String description,
+                required int proteinG,
+                Value<int?> carbsG = const Value.absent(),
+                Value<int?> fatG = const Value.absent(),
+                Value<int?> kcal = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MealLogsCompanion.insert(
+                id: id,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                day: day,
+                loggedAt: loggedAt,
+                slot: slot,
+                description: description,
+                proteinG: proteinG,
+                carbsG: carbsG,
+                fatG: fatG,
+                kcal: kcal,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MealLogsTable, MealLogRow>(table),
+                  BaseReferences<_$OjasDatabase, $MealLogsTable, MealLogRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MealLogsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$OjasDatabase,
+      $MealLogsTable,
+      MealLogRow,
+      $$MealLogsTableFilterComposer,
+      $$MealLogsTableOrderingComposer,
+      $$MealLogsTableAnnotationComposer,
+      $$MealLogsTableCreateCompanionBuilder,
+      $$MealLogsTableUpdateCompanionBuilder,
+      (MealLogRow, BaseReferences<_$OjasDatabase, $MealLogsTable, MealLogRow>),
+      MealLogRow,
+      PrefetchHooks Function()
+    >;
+typedef $$SavedMealsTableCreateCompanionBuilder = SavedMealsCompanion Function({
+  Value<String> id,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  required String description,
+  Value<String?> slot,
+  required int proteinG,
+  Value<int?> carbsG,
+  Value<int?> fatG,
+  Value<int?> kcal,
+  Value<int> rowid,
+});
+typedef $$SavedMealsTableUpdateCompanionBuilder = SavedMealsCompanion Function({
+  Value<String> id,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<String> description,
+  Value<String?> slot,
+  Value<int> proteinG,
+  Value<int?> carbsG,
+  Value<int?> fatG,
+  Value<int?> kcal,
+  Value<int> rowid,
+});
+
+class $$SavedMealsTableFilterComposer
+    extends Composer<_$OjasDatabase, $SavedMealsTable> {
+  $$SavedMealsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get slot => $composableBuilder(
+    column: $table.slot,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get proteinG => $composableBuilder(
+    column: $table.proteinG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get carbsG => $composableBuilder(
+    column: $table.carbsG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get fatG => $composableBuilder(
+    column: $table.fatG,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get kcal => $composableBuilder(
+    column: $table.kcal,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SavedMealsTableOrderingComposer
+    extends Composer<_$OjasDatabase, $SavedMealsTable> {
+  $$SavedMealsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get slot => $composableBuilder(
+    column: $table.slot,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get proteinG => $composableBuilder(
+    column: $table.proteinG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get carbsG => $composableBuilder(
+    column: $table.carbsG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get fatG => $composableBuilder(
+    column: $table.fatG,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get kcal => $composableBuilder(
+    column: $table.kcal,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SavedMealsTableAnnotationComposer
+    extends Composer<_$OjasDatabase, $SavedMealsTable> {
+  $$SavedMealsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get slot =>
+      $composableBuilder(column: $table.slot, builder: (column) => column);
+
+  GeneratedColumn<int> get proteinG =>
+      $composableBuilder(column: $table.proteinG, builder: (column) => column);
+
+  GeneratedColumn<int> get carbsG =>
+      $composableBuilder(column: $table.carbsG, builder: (column) => column);
+
+  GeneratedColumn<int> get fatG =>
+      $composableBuilder(column: $table.fatG, builder: (column) => column);
+
+  GeneratedColumn<int> get kcal =>
+      $composableBuilder(column: $table.kcal, builder: (column) => column);
+}
+
+class $$SavedMealsTableTableManager
+    extends
+        RootTableManager<
+          _$OjasDatabase,
+          $SavedMealsTable,
+          SavedMealRow,
+          $$SavedMealsTableFilterComposer,
+          $$SavedMealsTableOrderingComposer,
+          $$SavedMealsTableAnnotationComposer,
+          $$SavedMealsTableCreateCompanionBuilder,
+          $$SavedMealsTableUpdateCompanionBuilder,
+          (
+            SavedMealRow,
+            BaseReferences<_$OjasDatabase, $SavedMealsTable, SavedMealRow>,
+          ),
+          SavedMealRow,
+          PrefetchHooks Function()
+        > {
+  $$SavedMealsTableTableManager(_$OjasDatabase db, $SavedMealsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SavedMealsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SavedMealsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SavedMealsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String?> slot = const Value.absent(),
+                Value<int> proteinG = const Value.absent(),
+                Value<int?> carbsG = const Value.absent(),
+                Value<int?> fatG = const Value.absent(),
+                Value<int?> kcal = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SavedMealsCompanion(
+                id: id,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                description: description,
+                slot: slot,
+                proteinG: proteinG,
+                carbsG: carbsG,
+                fatG: fatG,
+                kcal: kcal,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                required String description,
+                Value<String?> slot = const Value.absent(),
+                required int proteinG,
+                Value<int?> carbsG = const Value.absent(),
+                Value<int?> fatG = const Value.absent(),
+                Value<int?> kcal = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SavedMealsCompanion.insert(
+                id: id,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                description: description,
+                slot: slot,
+                proteinG: proteinG,
+                carbsG: carbsG,
+                fatG: fatG,
+                kcal: kcal,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SavedMealsTable, SavedMealRow>(table),
+                  BaseReferences<
+                    _$OjasDatabase,
+                    $SavedMealsTable,
+                    SavedMealRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SavedMealsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$OjasDatabase,
+      $SavedMealsTable,
+      SavedMealRow,
+      $$SavedMealsTableFilterComposer,
+      $$SavedMealsTableOrderingComposer,
+      $$SavedMealsTableAnnotationComposer,
+      $$SavedMealsTableCreateCompanionBuilder,
+      $$SavedMealsTableUpdateCompanionBuilder,
+      (
+        SavedMealRow,
+        BaseReferences<_$OjasDatabase, $SavedMealsTable, SavedMealRow>,
+      ),
+      SavedMealRow,
+      PrefetchHooks Function()
+    >;
 
 class $OjasDatabaseManager {
   final _$OjasDatabase _db;
@@ -4858,4 +6966,8 @@ class $OjasDatabaseManager {
       $$OccurrencesTableTableManager(_db, _db.occurrences);
   $$WaterLogsTableTableManager get waterLogs =>
       $$WaterLogsTableTableManager(_db, _db.waterLogs);
+  $$MealLogsTableTableManager get mealLogs =>
+      $$MealLogsTableTableManager(_db, _db.mealLogs);
+  $$SavedMealsTableTableManager get savedMeals =>
+      $$SavedMealsTableTableManager(_db, _db.savedMeals);
 }

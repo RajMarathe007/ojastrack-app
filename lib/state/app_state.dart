@@ -52,6 +52,8 @@ class AppState extends ChangeNotifier {
       proteinOverrideG: p.proteinOverrideG,
       waterOverrideMl: p.waterOverrideMl,
       caloriesOverride: p.caloriesOverride,
+      carbsOverrideG: p.carbsOverrideG,
+      fatOverrideG: p.fatOverrideG,
       workoutMinutes: workoutMinutes,
     );
   }

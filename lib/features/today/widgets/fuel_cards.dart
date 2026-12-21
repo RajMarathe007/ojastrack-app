@@ -9,6 +9,8 @@ import '../../../core/theme/theme.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/bits.dart';
 import '../../../core/widgets/glass_card.dart';
+import '../../fuel/fuel_screen.dart' show FuelScreen, FuelView;
+import '../../meals/meal_sheets.dart';
 import '../../shell/home_shell.dart' show HomeTab, HomeTabs;
 import '../data/today_controller.dart';
 import '../data/today_models.dart';
@@ -79,7 +81,10 @@ class _WaterCard extends StatelessWidget {
     return GlassCard(
       tint: KColors.water,
       padding: const EdgeInsets.all(14),
-      onTap: () => HomeTabs.go(context, HomeTab.fuel),
+      onTap: () {
+        FuelScreen.view.value = FuelView.water;
+        HomeTabs.go(context, HomeTab.fuel);
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -241,6 +246,10 @@ class _ProteinCard extends StatelessWidget {
     return GlassCard(
       tint: KColors.protein,
       padding: const EdgeInsets.all(14),
+      onTap: () {
+        FuelScreen.view.value = FuelView.meals;
+        HomeTabs.go(context, HomeTab.fuel);
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -266,8 +275,7 @@ class _ProteinCard extends StatelessWidget {
               label: 'Log meal',
               icon: Icons.add_rounded,
               color: KColors.protein,
-              onTap: () => showKSnack(context, 'Meal logging arrives in Phase 4',
-                  icon: Icons.restaurant_rounded),
+              onTap: () => showMealEntrySheet(context),
             ),
           ),
         ],

@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../domain/nutrition.dart';
 import '../domain/schedule_types.dart';
 import '../domain/settings.dart';
 import 'db/database.dart';
@@ -151,6 +152,74 @@ class WaterRepository {
 
   Future<void> restore(String id) => (_db.update(_db.waterLogs)..where((w) => w.id.equals(id)))
       .write(WaterLogsCompanion(deletedAt: const Value(null), updatedAt: Value(DateTime.now())));
+}
+
+class MealRepository {
+  MealRepository(this._db);
+
+  final OjasDatabase _db;
+
+  /// Meals on days from [fromDay] ("yyyy-mm-dd") onwards, oldest first.
+  Stream<List<MealLogRow>> watchSince(String fromDay) => (_db.select(_db.mealLogs)
+        ..where((m) => m.deletedAt.isNull() & m.day.isBiggerOrEqualValue(fromDay))
+        ..orderBy([(m) => OrderingTerm.asc(m.loggedAt)]))
+      .watch();
+
+  Stream<List<SavedMealRow>> watchSaved() => (_db.select(_db.savedMeals)
+        ..where((s) => s.deletedAt.isNull())
+        ..orderBy([(s) => OrderingTerm.asc(s.description)]))
+      .watch();
+
+  Future<String> add(String day, DateTime at, MealValues v) async {
+    final row = await _db.into(_db.mealLogs).insertReturning(MealLogsCompanion.insert(
+          day: day,
+          loggedAt: at,
+          slot: v.slot,
+          description: v.description,
+          proteinG: v.proteinG,
+          carbsG: Value(v.carbsG),
+          fatG: Value(v.fatG),
+          kcal: Value(v.kcal),
+        ));
+    return row.id;
+  }
+
+  Future<void> update(String id, String day, DateTime at, MealValues v) =>
+      (_db.update(_db.mealLogs)..where((m) => m.id.equals(id))).write(MealLogsCompanion(
+        day: Value(day),
+        loggedAt: Value(at),
+        slot: Value(v.slot),
+        description: Value(v.description),
+        proteinG: Value(v.proteinG),
+        carbsG: Value(v.carbsG),
+        fatG: Value(v.fatG),
+        kcal: Value(v.kcal),
+        updatedAt: Value(DateTime.now()),
+      ));
+
+  Future<void> remove(String id) => (_db.update(_db.mealLogs)..where((m) => m.id.equals(id)))
+      .write(MealLogsCompanion(deletedAt: Value(DateTime.now()), updatedAt: Value(DateTime.now())));
+
+  Future<void> restore(String id) => (_db.update(_db.mealLogs)..where((m) => m.id.equals(id)))
+      .write(MealLogsCompanion(deletedAt: const Value(null), updatedAt: Value(DateTime.now())));
+
+  Future<String> save(MealValues v) async {
+    final row = await _db.into(_db.savedMeals).insertReturning(SavedMealsCompanion.insert(
+          description: v.description,
+          slot: Value(v.slot),
+          proteinG: v.proteinG,
+          carbsG: Value(v.carbsG),
+          fatG: Value(v.fatG),
+          kcal: Value(v.kcal),
+        ));
+    return row.id;
+  }
+
+  Future<void> unsave(String id) => (_db.update(_db.savedMeals)..where((s) => s.id.equals(id)))
+      .write(SavedMealsCompanion(deletedAt: Value(DateTime.now()), updatedAt: Value(DateTime.now())));
+
+  Future<void> resave(String id) => (_db.update(_db.savedMeals)..where((s) => s.id.equals(id)))
+      .write(SavedMealsCompanion(deletedAt: const Value(null), updatedAt: Value(DateTime.now())));
 }
 
 /// Deletes everything on this device.

@@ -35,6 +35,8 @@ class Profiles extends Table with SyncColumns {
   IntColumn get proteinOverrideG => integer().nullable()();
   IntColumn get waterOverrideMl => integer().nullable()();
   IntColumn get caloriesOverride => integer().nullable()();
+  IntColumn get carbsOverrideG => integer().nullable()();
+  IntColumn get fatOverrideG => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -115,12 +117,48 @@ class WaterLogs extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Profiles, AppSettings, Activities, Occurrences, WaterLogs])
+/// One thing you ate: a meal slot, what you typed and its protein (plus
+/// optional carbs, fat and calories).
+@DataClassName('MealLogRow')
+class MealLogs extends Table with SyncColumns {
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  DateTimeColumn get loggedAt => dateTime()();
+
+  /// "Breakfast", "Lunch", ... or a name you typed.
+  TextColumn get slot => text().withLength(min: 1, max: 30)();
+  TextColumn get description => text().withLength(min: 1, max: 200)();
+  IntColumn get proteinG => integer()();
+  IntColumn get carbsG => integer().nullable()();
+  IntColumn get fatG => integer().nullable()();
+  IntColumn get kcal => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A meal you starred for one-tap logging.
+@DataClassName('SavedMealRow')
+class SavedMeals extends Table with SyncColumns {
+  TextColumn get description => text().withLength(min: 1, max: 200)();
+
+  /// The slot it is usually eaten in, if any.
+  TextColumn get slot => text().nullable()();
+  IntColumn get proteinG => integer()();
+  IntColumn get carbsG => integer().nullable()();
+  IntColumn get fatG => integer().nullable()();
+  IntColumn get kcal => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [Profiles, AppSettings, Activities, Occurrences, WaterLogs, MealLogs, SavedMeals])
 class OjasDatabase extends _$OjasDatabase {
   OjasDatabase([QueryExecutor? executor]) : super(executor ?? openOjasConnection());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -131,6 +169,13 @@ class OjasDatabase extends _$OjasDatabase {
             await m.createTable(activities);
             await m.createTable(occurrences);
             await m.createTable(waterLogs);
+          }
+          if (from < 3) {
+            // Phase 4: meals, saved meals and manual carb/fat targets.
+            await m.createTable(mealLogs);
+            await m.createTable(savedMeals);
+            await m.addColumn(profiles, profiles.carbsOverrideG);
+            await m.addColumn(profiles, profiles.fatOverrideG);
           }
         },
       );

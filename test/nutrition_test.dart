@@ -1,0 +1,208 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/domain/food_estimate.dart';
+import 'package:ojastrack/domain/nutrition.dart';
+import 'package:ojastrack/domain/profile_enums.dart';
+import 'package:ojastrack/domain/schedule_types.dart';
+import 'package:ojastrack/domain/targets.dart';
+
+var _n = 0;
+
+MealLogRow log(String text, int protein, DateTime at, {String slot = 'Lunch', int? kcal}) => MealLogRow(
+      id: 'm${_n++}',
+      createdAt: at,
+      updatedAt: at,
+      day: dateKey(at),
+      loggedAt: at,
+      slot: slot,
+      description: text,
+      proteinG: protein,
+      kcal: kcal,
+    );
+
+SavedMealRow saved(String text, int protein, {String? slot}) => SavedMealRow(
+      id: 's${_n++}',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      description: text,
+      slot: slot,
+      proteinG: protein,
+    );
+
+void main() {
+  group('estimateMeal', () {
+    String parts(String text) => estimateMeal(text)!.parts.map((p) => p.label).join(' + ');
+
+    test('counts pieces, slices and scoops', () {
+      final e = estimateMeal('3 eggs and 2 slices whole wheat toast')!;
+      expect(parts('3 eggs and 2 slices whole wheat toast'), '3× egg + 2× toast');
+      expect(e.proteinG, 26); // 3 × 6.3 + 2 × 3.3
+      expect(e.complete, isTrue);
+      expect(estimateMeal('2 scoops whey')!.proteinG, 47);
+    });
+
+    test('reads grams before or after the food, and serving words', () {
+      expect(parts('150g grilled chicken and rice'), '150 g chicken breast + 150 g rice');
+      expect(estimateMeal('150g grilled chicken')!.proteinG, 47); // 31 g per 100 g
+      expect(parts('rice 200g dal'), '200 g rice + 150 g dal');
+      expect(parts('fish curry 200 g with 2 rotis'), '200 g fish + 2× roti');
+      expect(parts('a bowl of curd'), '150 g curd');
+      expect(parts('half cup soya chunks'), '25 g soya chunks');
+    });
+
+    test('dishes are counted once, not as their parts', () {
+      expect(parts('chicken biryani'), '300 g biryani');
+      expect(parts('3 egg omelette'), '3× egg');
+      expect(parts('aloo paratha with curd'), '1× paratha + 150 g curd');
+      expect(parts('2 scoops whey in almond milk'), '2× whey + 250 g plant milk');
+    });
+
+    test('unknown text gives no estimate, or marks it incomplete', () {
+      expect(estimateMeal('cottage cheese'), isNull);
+      expect(estimateMeal(''), isNull);
+      final partial = estimateMeal('paneer and broccoli')!;
+      expect(partial.complete, isFalse);
+      expect(partial.proteinG, 18);
+      expect(estimateMeal('black coffee')!.proteinG, 0);
+    });
+  });
+
+  group('guessSlot', () {
+    test('follows the time of day', () {
+      expect(guessSlot(7 * 60 + 30), 'Breakfast');
+      expect(guessSlot(11 * 60 + 15), 'Snack');
+      expect(guessSlot(13 * 60), 'Lunch');
+      expect(guessSlot(17 * 60), 'Snack');
+      expect(guessSlot(20 * 60), 'Dinner');
+      expect(guessSlot(23 * 60 + 30), 'Snack');
+    });
+
+    test('late risers have breakfast later', () {
+      expect(guessSlot(11 * 60 + 15, wakeMin: 9 * 60), 'Breakfast');
+    });
+
+    test('after a workout, planned meals, and meals already eaten', () {
+      expect(guessSlot(19 * 60 + 30, workoutEndMin: 19 * 60), 'Post-workout');
+      expect(guessSlot(21 * 60 + 30, workoutEndMin: 19 * 60), 'Dinner'); // too long after
+      expect(guessSlot(16 * 60 + 20, plannedMeals: [('Protein shake', 16 * 60 + 30)]), 'Protein shake');
+      // Lunch logged at 1 PM: more food at 2:30 PM is a snack, more at 1:20 PM still lunch.
+      expect(guessSlot(14 * 60 + 30, lastLoggedMin: {'Lunch': 13 * 60}), 'Snack');
+      expect(guessSlot(13 * 60 + 20, lastLoggedMin: {'Lunch': 13 * 60}), 'Lunch');
+    });
+  });
+
+  group('totals and learning', () {
+    final now = DateTime(2026, 12, 21, 20);
+    DateTime daysAgo(int d, int hour) => DateTime(2026, 12, 21 - d, hour);
+
+    test('daily totals, summaries and the protein streak', () {
+      final logs = [
+        log('Oats', 40, daysAgo(0, 8), kcal: 400),
+        log('Chicken rice', 60, daysAgo(0, 13)),
+        log('Paneer', 30, daysAgo(1, 13)),
+        log('Paneer', 30, daysAgo(1, 20)),
+        log('Eggs', 120, daysAgo(2, 9)),
+        log('Eggs', 120, daysAgo(3, 9)),
+      ];
+      final byDay = nutritionByDay(logs);
+      expect(byDay[dateKey(now)]!.proteinG, 100);
+      expect(byDay[dateKey(now)]!.kcal, 400);
+      expect(byDay[dateKey(now)]!.entries, 2);
+
+      final days = [for (var i = 3; i >= 0; i--) DateTime(2026, 12, 21 - i)];
+      final s = summarizeNutrition(days, byDay, (_) => 100);
+      expect(s.hitDays, 3); // 120, 120, (60 missed), 100
+      expect(s.avgProteinG, 100); // 400 g over 4 days
+      expect(s.bestProteinG, 120);
+
+      int protein(DateTime d) => byDay[dateKey(d)]?.proteinG ?? 0;
+      expect(targetStreak(today: now, valueFor: protein, targetFor: (_) => 100), 1); // yesterday broke it
+      expect(targetStreak(today: now, valueFor: protein, targetFor: (_) => 60), 4);
+    });
+
+    test('groups a day by slot in eating order', () {
+      final logs = [
+        log('Toast', 8, daysAgo(0, 8), slot: 'Breakfast'),
+        log('Rice', 5, daysAgo(0, 13)),
+        log('Eggs', 12, DateTime(2026, 12, 21, 8, 5), slot: 'breakfast'),
+      ];
+      final groups = groupBySlot(logs);
+      expect(groups.map((g) => g.$1), ['Breakfast', 'Lunch']);
+      expect(groups.first.$2.map((l) => l.description), ['Toast', 'Eggs']);
+    });
+
+    test('suggestions favour saved meals, the slot and how often you eat them', () {
+      final logs = [
+        for (var d = 0; d < 4; d++) log('Rajma chawal', 21, daysAgo(d + 1, 13)),
+        log('Oats with whey', 38, daysAgo(1, 8), slot: 'Breakfast'),
+        log('Oats with whey', 35, daysAgo(0, 8), slot: 'Breakfast'),
+        log('Old meal', 10, daysAgo(90, 13)), // too old to learn from
+      ];
+      final saved_ = [saved('Whey shake', 24, slot: 'Post-workout')];
+      final lunch = learnedMeals(logs, saved_, now, slot: 'Lunch');
+      expect(lunch.first.values.description, 'Rajma chawal');
+      expect(lunch.any((m) => m.values.description == 'Old meal'), isFalse);
+
+      final breakfast = learnedMeals(logs, saved_, now, slot: 'Breakfast');
+      expect(breakfast.first.values.description, 'Oats with whey');
+      expect(breakfast.first.values.proteinG, 35); // the latest values
+
+      final search = learnedMeals(logs, saved_, now, query: 'whey');
+      expect(search.map((m) => m.values.description), containsAll(['Oats with whey', 'Whey shake']));
+      expect(search.firstWhere((m) => m.values.description == 'Whey shake').isSaved, isTrue);
+
+      expect(knownMeal('  rajma   CHAWAL ', logs, saved_)!.proteinG, 21);
+      expect(knownMeal('whey shake', logs, saved_)!.slot, 'Post-workout');
+      expect(knownMeal('something new', logs, saved_), isNull);
+
+      // A 30 g gap: the biggest meal that does not overshoot by more than 10 g.
+      expect(bestForGap(learnedMeals(logs, saved_, now, count: 10), 30)!.values.description, 'Oats with whey');
+      expect(bestForGap(learnedMeals(logs, saved_, now, count: 10), 15)!.values.description, 'Whey shake');
+      expect(bestForGap(learnedMeals(logs, saved_, now, count: 10), 5), isNull);
+    });
+  });
+
+  group('targets', () {
+    test('manual carbs and fat override the split; the rest stays auto', () {
+      final auto = TargetCalculator.compute(
+        weightKg: 70,
+        heightCm: 175,
+        age: 30,
+        sex: Sex.male,
+        goal: Goal.maintain,
+        activity: ActivityLevel.moderate,
+      );
+      final custom = TargetCalculator.compute(
+        weightKg: 70,
+        heightCm: 175,
+        age: 30,
+        sex: Sex.male,
+        goal: Goal.maintain,
+        activity: ActivityLevel.moderate,
+        fatOverrideG: 60,
+      );
+      expect(custom.fatG, 60);
+      expect(custom.fatIsCustom, isTrue);
+      expect(custom.carbsIsCustom, isFalse);
+      // Carbs fill what protein and the new fat leave.
+      expect(custom.carbsG, ((auto.caloriesKcal! - auto.proteinG * 4 - 60 * 9) / 4).round());
+
+      final noCalories = TargetCalculator.compute(
+        weightKg: 70,
+        goal: Goal.maintain,
+        activity: ActivityLevel.moderate,
+        carbsOverrideG: 250,
+      );
+      expect(noCalories.caloriesKcal, isNull);
+      expect(noCalories.carbsG, 250);
+      expect(noCalories.fatG, isNull);
+    });
+
+    test('protein factor sits within the goal range', () {
+      expect(TargetCalculator.proteinFactor(goal: Goal.buildMuscle, activity: ActivityLevel.sedentary), closeTo(1.6, 1e-9));
+      expect(TargetCalculator.proteinFactor(goal: Goal.buildMuscle, activity: ActivityLevel.athlete), closeTo(2.2, 1e-9));
+      expect(TargetCalculator.protein(weightKg: 160 * kgPerLb, goal: Goal.maintain, activity: ActivityLevel.light),
+          95); // 72.6 kg × 1.3 = 94.3 → 95
+    });
+  });
+}

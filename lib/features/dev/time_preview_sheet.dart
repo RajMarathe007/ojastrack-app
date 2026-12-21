@@ -5,11 +5,14 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/db/database.dart';
+import '../../domain/nutrition.dart';
 import '../../domain/profile_enums.dart';
 import '../../domain/schedule.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/settings.dart';
 import '../../state/app_state.dart';
+import '../meals/meal_sheets.dart';
+import '../meals/targets_sheet.dart';
 import '../plan/activity_editor.dart';
 import '../profile/profile_settings_screen.dart';
 import '../today/data/today_controller.dart';
@@ -36,8 +39,10 @@ double devInitialScroll() =>
 /// routine and some history (`?demo=empty`: profile only),
 /// `?pack=aurora` pick a theme, `?open=settings`
 /// open Profile & Settings, `?open=new` open the activity editor,
-/// `?open=item` open today's first missed item.
-/// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`.
+/// `?open=item` open today's first missed item, `?open=meal` the meal sheet,
+/// `?open=targets` the protein calculator.
+/// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`, and
+/// Fuel reads `?view=meals`.
 void applyDevUrlParams(
   AppState app,
   OjasClock clock,
@@ -68,6 +73,8 @@ void applyDevUrlParams(
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
       if (open == 'water' && ctx != null && ctx.mounted) showWaterEntrySheet(ctx);
+      if (open == 'meal' && ctx != null && ctx.mounted) showMealEntrySheet(ctx);
+      if (open == 'targets' && ctx != null && ctx.mounted) showNutritionTargetsSheet(ctx);
       if (open == 'item' && ctx != null && ctx.mounted) {
         // The first missed item, or else the first item of the day.
         final items = today.snapshot(clock.now).items;
@@ -136,6 +143,52 @@ Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool 
       await water.add(ml, day: day, minute: m);
       total += ml;
     }
+  }
+  await _seedMeals(today, now);
+}
+
+/// Three weeks of typical meals (some days short of the protein target) and
+/// a few saved meals.
+Future<void> _seedMeals(TodayController today, DateTime now) async {
+  MealValues meal(String slot, String text, int p, int c, int f, int kcal) =>
+      MealValues(slot: slot, description: text, proteinG: p, carbsG: c, fatG: f, kcal: kcal);
+  final menu = <(int, List<MealValues>)>[
+    (450, [
+      meal('Breakfast', 'Oats with milk and 1 scoop whey', 38, 45, 10, 420),
+      meal('Breakfast', '3 eggs and 2 slices whole wheat toast', 26, 28, 15, 370),
+      meal('Breakfast', '2 besan chilla with curd', 21, 50, 18, 430),
+    ]),
+    (790, [
+      meal('Lunch', '2 roti, dal and paneer sabzi', 33, 75, 30, 690),
+      meal('Lunch', '150g grilled chicken and rice', 51, 42, 6, 440),
+      meal('Lunch', 'Rajma chawal with curd', 21, 75, 8, 470),
+    ]),
+    (1000, [
+      meal('Snack', 'Greek yogurt + 10 almonds', 17, 8, 8, 180),
+      meal('Snack', 'Roasted chana and buttermilk', 12, 30, 5, 220),
+    ]),
+    (1155, [meal('Post-workout', 'Whey shake', 24, 3, 2, 120)]),
+    (1225, [
+      meal('Dinner', 'Chicken curry with 2 roti', 37, 40, 22, 520),
+      meal('Dinner', 'Paneer bhurji and 2 roti', 31, 38, 26, 510),
+      meal('Dinner', 'Dal khichdi with curd', 17, 60, 10, 390),
+    ]),
+  ];
+  final meals = today.meals;
+  final nowMin = now.hour * 60 + now.minute;
+  for (var d = 20; d >= 0; d--) {
+    final day = DateTime(now.year, now.month, now.day - d);
+    final training = const {1, 3, 5}.contains(day.weekday);
+    for (final (i, (minute, options)) in menu.indexed) {
+      if (d == 0 && minute > nowMin) break;
+      if (options.first.slot == 'Post-workout' && !training) continue;
+      if (d % 7 == 3 && i == 2) continue; // a skipped snack now and then
+      await meals.add(options[(d + i) % options.length], day: day, minute: minute + (d * 7) % 20);
+    }
+  }
+  for (final text in ['Oats with milk and 1 scoop whey', 'Whey shake', '150g grilled chicken and rice']) {
+    final v = menu.expand((m) => m.$2).firstWhere((m) => m.description == text);
+    await meals.save(v);
   }
 }
 

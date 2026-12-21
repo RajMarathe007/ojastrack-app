@@ -49,6 +49,9 @@ String fmtMins(int minutes) => fmtDuration(Duration(minutes: minutes));
 /// 1250 → "1,250 ml".
 String fmtMl(int ml) => '${_group(ml)} ml';
 
+/// 4050 → "4,050".
+String fmtInt(int n) => _group(n);
+
 /// 3000 → "3 L", 2500 → "2.5 L".
 String fmtLitres(int ml) {
   final l = ml / 1000;

@@ -224,6 +224,10 @@ class WeekBars extends StatelessWidget {
     required this.selected,
     required this.today,
     required this.onSelect,
+    this.color = KColors.water,
+    this.deepColor = KColors.waterDeep,
+    this.valueLabel = _litres,
+    this.describe = fmtMl,
   });
 
   final List<DateTime> days;
@@ -232,6 +236,16 @@ class WeekBars extends StatelessWidget {
   final DateTime selected;
   final DateTime today;
   final ValueChanged<DateTime> onSelect;
+  final Color color;
+  final Color deepColor;
+
+  /// Short label above each bar.
+  final String Function(int) valueLabel;
+
+  /// Spoken amount for screen readers.
+  final String Function(int) describe;
+
+  static String _litres(int ml) => (ml / 1000).toStringAsFixed(1);
 
   static const _barArea = 130.0;
 
@@ -248,7 +262,7 @@ class WeekBars extends StatelessWidget {
           Expanded(
             child: Semantics(
               button: true,
-              label: '${weekdayName(days[i])}: ${fmtMl(values[i])} of ${fmtMl(targets[i])}',
+              label: '${weekdayName(days[i])}: ${describe(values[i])} of ${describe(targets[i])}',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
@@ -256,6 +270,9 @@ class WeekBars extends StatelessWidget {
                   onSelect(days[i]);
                 },
                 child: _Bar(
+                  color: color,
+                  deepColor: deepColor,
+                  valueText: values[i] == 0 ? '–' : valueLabel(values[i]),
                   value: values[i],
                   target: targets[i],
                   top: top,
@@ -277,6 +294,9 @@ class WeekBars extends StatelessWidget {
 
 class _Bar extends StatelessWidget {
   const _Bar({
+    required this.color,
+    required this.deepColor,
+    required this.valueText,
     required this.value,
     required this.target,
     required this.top,
@@ -289,6 +309,9 @@ class _Bar extends StatelessWidget {
     required this.glow,
   });
 
+  final Color color;
+  final Color deepColor;
+  final String valueText;
   final int value;
   final int target;
   final double top;
@@ -308,9 +331,9 @@ class _Bar extends StatelessWidget {
     return Column(
       children: [
         Text(
-          value == 0 ? '–' : (value / 1000).toStringAsFixed(1),
+          valueText,
           style: context.text.labelSmall?.copyWith(
-            color: hit ? KColors.waterDeep : muted,
+            color: hit ? deepColor : muted,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -343,8 +366,8 @@ class _Bar extends StatelessWidget {
                       begin: Alignment.bottomCenter,
                       end: Alignment.topCenter,
                       colors: hit
-                          ? const [KColors.waterDeep, KColors.water]
-                          : [KColors.water.withValues(alpha: 0.35), KColors.water.withValues(alpha: 0.6)],
+                          ? [deepColor, color]
+                          : [color.withValues(alpha: 0.35), color.withValues(alpha: 0.6)],
                     ),
                   ),
                 ),
@@ -385,7 +408,14 @@ class MonthGrid extends StatelessWidget {
     required this.selected,
     required this.today,
     required this.onSelect,
+    this.color = KColors.water,
+    this.describe = fmtMl,
   });
+
+  final Color color;
+
+  /// Spoken amount for screen readers.
+  final String Function(int) describe;
 
   /// Any day in the month to show.
   final DateTime month;
@@ -432,6 +462,8 @@ class MonthGrid extends StatelessWidget {
                         if (n < 1 || n > daysInMonth) return const SizedBox.shrink();
                         final day = DateTime(month.year, month.month, n);
                         return _DayCell(
+                          color: color,
+                          describe: describe,
                           day: day,
                           ml: totals[dateKey(day)] ?? 0,
                           target: targetFor(day),
@@ -456,6 +488,8 @@ class MonthGrid extends StatelessWidget {
 
 class _DayCell extends StatelessWidget {
   const _DayCell({
+    required this.color,
+    required this.describe,
     required this.day,
     required this.ml,
     required this.target,
@@ -465,6 +499,8 @@ class _DayCell extends StatelessWidget {
     required this.onTap,
   });
 
+  final Color color;
+  final String Function(int) describe;
   final DateTime day;
   final int ml;
   final int target;
@@ -481,11 +517,11 @@ class _DayCell extends StatelessWidget {
     final fill = isFuture || ml == 0
         ? k.track
         : hit
-            ? KColors.water
-            : KColors.water.withValues(alpha: 0.12 + 0.5 * frac);
+            ? color
+            : color.withValues(alpha: 0.12 + 0.5 * frac);
     return Semantics(
       button: !isFuture,
-      label: '${fmtShortDate(day)}: ${fmtMl(ml)}',
+      label: '${fmtShortDate(day)}: ${describe(ml)}',
       child: GestureDetector(
         onTap: isFuture ? null : onTap,
         child: AnimatedContainer(
@@ -498,7 +534,7 @@ class _DayCell extends StatelessWidget {
               color: selected
                   ? k.glow
                   : isToday
-                      ? KColors.water
+                      ? color
                       : isFuture
                           ? k.track
                           : Colors.transparent,

@@ -1,0 +1,667 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/format.dart';
+import '../../core/theme/colors.dart';
+import '../../core/theme/theme.dart';
+import '../../core/theme/tokens.dart';
+import '../../core/time/ojas_clock.dart';
+import '../../core/widgets/bits.dart';
+import '../../core/widgets/glass_sheet.dart';
+import '../../data/db/database.dart';
+import '../../domain/food_estimate.dart';
+import '../../domain/nutrition.dart';
+import '../../domain/schedule_types.dart';
+import '../today/data/today_controller.dart';
+import 'meal_controller.dart';
+
+/// Icon for a meal slot.
+IconData slotIcon(String slot) => switch (slot.toLowerCase()) {
+      'breakfast' => Icons.free_breakfast_rounded,
+      'lunch' => Icons.lunch_dining_rounded,
+      'dinner' => Icons.dinner_dining_rounded,
+      'snack' => Icons.cookie_rounded,
+      'post-workout' || 'pre-workout' => Icons.bolt_rounded,
+      final s when s.contains('shake') => Icons.local_drink_rounded,
+      _ => Icons.restaurant_rounded,
+    };
+
+/// "32 g protein · 45 g carbs · 380 kcal", leaving out what was not logged.
+String macroLine(MealValues v) => [
+      '${v.proteinG} g protein',
+      if (v.carbsG != null) '${v.carbsG} g carbs',
+      if (v.fatG != null) '${v.fatG} g fat',
+      if (v.kcal != null) '${v.kcal} kcal',
+    ].join(' · ');
+
+/// Logs a meal on [day] (today by default), edits [entry], or starts from [prefill].
+Future<void> showMealEntrySheet(
+  BuildContext context, {
+  DateTime? day,
+  MealLogRow? entry,
+  MealValues? prefill,
+}) =>
+    showGlassSheet<void>(
+      context,
+      tall: true,
+      tint: KColors.protein,
+      builder: (_) => _MealEntrySheet(day: day, entry: entry, prefill: prefill),
+    );
+
+/// Logs [v] now in one tap, with undo.
+Future<void> quickLogMeal(BuildContext context, MealValues v) async {
+  HapticFeedback.lightImpact();
+  final today = TodayScope.of(context);
+  final slot = today.guessSlotNow();
+  final id = await today.addMeal(v.withSlot(slot));
+  if (!context.mounted) return;
+  showKSnack(context, '+${v.proteinG} g protein · $slot',
+      icon: slotIcon(slot), onAction: () => today.removeMeal(id));
+}
+
+enum _Source { none, known, estimate }
+
+class _MealEntrySheet extends StatefulWidget {
+  const _MealEntrySheet({this.day, this.entry, this.prefill});
+
+  final DateTime? day;
+  final MealLogRow? entry;
+  final MealValues? prefill;
+
+  @override
+  State<_MealEntrySheet> createState() => _MealEntrySheetState();
+}
+
+class _MealEntrySheetState extends State<_MealEntrySheet> {
+  final _desc = TextEditingController();
+  final _protein = TextEditingController();
+  final _carbs = TextEditingController();
+  final _fat = TextEditingController();
+  final _kcal = TextEditingController();
+
+  late String _slot;
+  late DateTime _day;
+  late bool _isToday;
+
+  /// Null means "now" (only for today).
+  int? _minute;
+
+  /// Filled in from your history or the estimate until you type a number.
+  bool _proteinAuto = true;
+  bool _macrosAuto = true;
+  bool _showMacros = false;
+  bool _saveMeal = false;
+  String? _wasSavedId;
+
+  var _source = _Source.none;
+  MealValues? _known;
+  MealEstimate? _estimate;
+
+  @override
+  void initState() {
+    super.initState();
+    final meals = MealScope.of(context);
+    final e = widget.entry;
+    _day = e != null ? parseDateKey(e.day) : dayOf(widget.day ?? meals.today);
+    _isToday = _day == meals.today;
+    _minute = e != null
+        ? e.loggedAt.hour * 60 + e.loggedAt.minute
+        : _isToday
+            ? null
+            : 13 * 60;
+    final v = e != null ? MealValues.ofLog(e) : widget.prefill;
+    _slot = v?.slot ?? (_isToday ? TodayScope.of(context).guessSlotNow() : 'Lunch');
+    if (v != null) {
+      _desc.text = v.description;
+      _fill(v);
+      _proteinAuto = widget.prefill != null && e == null;
+      _macrosAuto = _proteinAuto;
+      _wasSavedId = meals.savedFor(v.description)?.id;
+      _saveMeal = _wasSavedId != null;
+    }
+    _showMacros = _carbs.text.isNotEmpty || _fat.text.isNotEmpty || _kcal.text.isNotEmpty;
+    _desc.addListener(_onText);
+    _lookUp();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_desc, _protein, _carbs, _fat, _kcal]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _fill(MealValues v) {
+    _protein.text = '${v.proteinG}';
+    _carbs.text = v.carbsG?.toString() ?? '';
+    _fat.text = v.fatG?.toString() ?? '';
+    _kcal.text = v.kcal?.toString() ?? '';
+  }
+
+  void _lookUp() {
+    final text = _desc.text;
+    _known = MealScope.of(context).known(text);
+    _estimate = _known == null ? estimateMeal(text) : null;
+    _source = _known != null
+        ? _Source.known
+        : _estimate != null
+            ? _Source.estimate
+            : _Source.none;
+  }
+
+  void _onText() {
+    setState(_lookUp);
+    _applyAuto();
+  }
+
+  /// Copies the remembered or estimated values into the fields you have not typed in.
+  void _applyAuto() {
+    final k = _known;
+    final e = _estimate;
+    setState(() {
+      if (_proteinAuto) {
+        _protein.text = k != null ? '${k.proteinG}' : e != null ? '${e.proteinG}' : '';
+      }
+      if (_macrosAuto) {
+        final t = e?.total;
+        _carbs.text = k != null ? (k.carbsG?.toString() ?? '') : t != null ? '${t.carbs.round()}' : '';
+        _fat.text = k != null ? (k.fatG?.toString() ?? '') : t != null ? '${t.fat.round()}' : '';
+        _kcal.text = k != null ? (k.kcal?.toString() ?? '') : t != null ? '${t.kcal.round()}' : '';
+      }
+    });
+  }
+
+  void _useSuggestion(MealSuggestion s) {
+    HapticFeedback.selectionClick();
+    _proteinAuto = true;
+    _macrosAuto = true;
+    _desc.text = s.values.description;
+    _desc.selection = TextSelection.collapsed(offset: _desc.text.length);
+    if (s.isSaved) _saveMeal = true;
+    _lookUp();
+    setState(() => _fill(_known ?? s.values));
+  }
+
+  int? _int(TextEditingController c) => int.tryParse(c.text.trim());
+
+  MealValues get _values => MealValues(
+        slot: _slot,
+        description: _desc.text.trim(),
+        proteinG: (_int(_protein) ?? 0).clamp(0, 999),
+        carbsG: _int(_carbs),
+        fatG: _int(_fat),
+        kcal: _int(_kcal),
+      );
+
+  Future<void> _pickSlot(String slot) async {
+    HapticFeedback.selectionClick();
+    setState(() => _slot = slot);
+  }
+
+  Future<void> _customSlot() async {
+    final c = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Meal name'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          maxLength: 30,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'e.g. Pre-workout, Brunch'),
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, c.text), child: const Text('Use')),
+        ],
+      ),
+    );
+    c.dispose();
+    final n = name?.trim() ?? '';
+    if (n.isNotEmpty) setState(() => _slot = n);
+  }
+
+  Future<void> _save() async {
+    final v = _values;
+    if (v.description.isEmpty) return;
+    HapticFeedback.mediumImpact();
+    final meals = MealScope.of(context);
+    final today = TodayScope.of(context);
+    final e = widget.entry;
+    String? id;
+    if (e != null) {
+      await meals.update(e, v, minute: _minute!);
+    } else if (_isToday && _minute == null) {
+      // Logging "now" goes through Today, which also ticks off the planned meal.
+      id = await today.addMeal(v);
+    } else {
+      id = await meals.add(v, day: _day, minute: _minute);
+    }
+    if (_saveMeal) {
+      await meals.save(v);
+    } else if (_wasSavedId != null) {
+      await meals.unsave(_wasSavedId!);
+    }
+    if (!mounted) return;
+    if (e != null) {
+      showKSnack(context, 'Meal updated', icon: slotIcon(v.slot));
+    } else {
+      showKSnack(
+        context,
+        '+${v.proteinG} g protein · ${v.slot}${_isToday ? '' : ' on ${fmtShortDate(_day)}'}',
+        icon: slotIcon(v.slot),
+        onAction: () => meals.remove(id!),
+      );
+    }
+    Navigator.pop(context);
+  }
+
+  Future<void> _delete() async {
+    final meals = MealScope.of(context);
+    final e = widget.entry!;
+    await meals.remove(e.id);
+    if (!mounted) return;
+    showKSnack(context, 'Removed "${e.description}"',
+        icon: Icons.delete_outline_rounded, onAction: () => meals.restore(e.id));
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final meals = MealScope.of(context);
+    final isEdit = widget.entry != null;
+    final title = isEdit
+        ? 'Edit meal'
+        : _isToday
+            ? 'Log a meal'
+            : 'Log a meal · ${fmtShortDate(_day)}';
+    final text = _desc.text.trim();
+    final slots = [...meals.slots];
+    if (!slots.any((s) => s.toLowerCase() == _slot.toLowerCase())) slots.add(_slot);
+    final suggestions = [
+      for (final s in meals.suggestions(slot: _slot, query: text, count: 5))
+        if (normalizeMeal(s.values.description) != normalizeMeal(text)) s,
+    ].take(text.isEmpty ? 4 : 3).toList();
+    final v = _values;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SheetHandle(),
+          const SizedBox(height: 14),
+          Text(title, style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final s in slots)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: _SlotChip(
+                      label: s,
+                      selected: s.toLowerCase() == _slot.toLowerCase(),
+                      onTap: () => _pickSlot(s),
+                    ),
+                  ),
+                _SlotChip(label: 'Other', icon: Icons.edit_rounded, selected: false, onTap: _customSlot),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _desc,
+            autofocus: !isEdit && widget.prefill == null,
+            minLines: 1,
+            maxLines: 3,
+            maxLength: 200,
+            textCapitalization: TextCapitalization.sentences,
+            style: context.text.titleMedium,
+            decoration: InputDecoration(
+              labelText: 'What did you eat?',
+              hintText: 'e.g. 3 eggs and 2 slices whole wheat toast',
+              counterText: '',
+              filled: true,
+              fillColor: k.track,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+              suffixIcon: text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => _desc.clear(),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _AutoHint(
+            source: _source,
+            known: _known,
+            estimate: _estimate,
+            proteinAuto: _proteinAuto,
+            hasText: text.isNotEmpty,
+            onUse: () {
+              HapticFeedback.selectionClick();
+              _proteinAuto = true;
+              _macrosAuto = true;
+              _applyAuto();
+            },
+          ),
+          if (suggestions.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(text.isEmpty ? 'Your usual ${_slot.toLowerCase()}' : 'Matching meals',
+                style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+            const SizedBox(height: 6),
+            for (final s in suggestions) _SuggestionRow(s, onTap: () => _useSuggestion(s)),
+          ],
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Protein', style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                    Text(_proteinAuto && v.proteinG > 0 ? 'Filled in for you · edit any time' : 'Grams in this meal',
+                        style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+                  ],
+                ),
+              ),
+              _Round(Icons.remove_rounded, () => _bump(_protein, -1)),
+              SizedBox(
+                width: 86,
+                child: TextField(
+                  controller: _protein,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
+                  textAlign: TextAlign.center,
+                  style: numberStyle(context, 34),
+                  decoration: const InputDecoration(border: InputBorder.none, hintText: '0', suffixText: 'g'),
+                  onChanged: (_) => setState(() => _proteinAuto = false),
+                ),
+              ),
+              _Round(Icons.add_rounded, () => _bump(_protein, 1)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          if (!_showMacros)
+            TextButton.icon(
+              onPressed: () => setState(() => _showMacros = true),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('Carbs, fat & calories (optional)'),
+            )
+          else
+            Row(
+              children: [
+                for (final (label, c, suffix) in [
+                  ('Carbs', _carbs, 'g'),
+                  ('Fat', _fat, 'g'),
+                  ('Calories', _kcal, 'kcal'),
+                ]) ...[
+                  Expanded(
+                    child: TextField(
+                      controller: c,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(4)],
+                      decoration: InputDecoration(
+                        labelText: label,
+                        suffixText: suffix,
+                        isDense: true,
+                        filled: true,
+                        fillColor: k.track,
+                        border:
+                            OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                      ),
+                      onChanged: (_) => setState(() => _macrosAuto = false),
+                    ),
+                  ),
+                  if (c != _kcal) const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          const SizedBox(height: 8),
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () async {
+              final now = ClockScope.of(context).now;
+              final m = _minute ?? now.hour * 60 + now.minute;
+              final t = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay(hour: m ~/ 60, minute: m % 60),
+              );
+              if (t != null) setState(() => _minute = t.hour * 60 + t.minute);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+              child: Row(
+                children: [
+                  const IconBubble(icon: Icons.schedule_rounded, color: KColors.protein, size: 36),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text('When', style: context.text.titleSmall)),
+                  Text(_minute == null ? 'Now' : fmtMinutes(_minute!),
+                      style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                  Icon(Icons.chevron_right_rounded, color: k.inkMuted),
+                ],
+              ),
+            ),
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => setState(() => _saveMeal = !_saveMeal),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+              child: Row(
+                children: [
+                  IconBubble(
+                    icon: _saveMeal ? Icons.star_rounded : Icons.star_outline_rounded,
+                    color: KColors.protein,
+                    size: 36,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Save to my meals', style: context.text.titleSmall),
+                        Text('Log it again in one tap',
+                            style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: _saveMeal,
+                    activeThumbColor: KColors.protein,
+                    onChanged: (on) => setState(() => _saveMeal = on),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (isEdit)
+                PillButton(
+                  label: 'Delete',
+                  icon: Icons.delete_outline_rounded,
+                  color: KColors.danger,
+                  onTap: _delete,
+                ),
+              const Spacer(),
+              AnimatedOpacity(
+                duration: const Duration(milliseconds: 200),
+                opacity: v.description.isEmpty ? 0.45 : 1,
+                child: PillButton(
+                  label: isEdit ? 'Save' : 'Log ${v.proteinG} g',
+                  icon: Icons.check_rounded,
+                  color: KColors.protein,
+                  filled: true,
+                  onTap: _save,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _bump(TextEditingController c, int delta) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      c.text = '${((int.tryParse(c.text) ?? 0) + delta).clamp(0, 999)}';
+      _proteinAuto = false;
+    });
+  }
+}
+
+class _SlotChip extends StatelessWidget {
+  const _SlotChip({required this.label, required this.selected, required this.onTap, this.icon});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: selected ? KColors.protein : KColors.protein.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon ?? slotIcon(label), size: 16, color: selected ? Colors.white : KColors.protein),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: context.text.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : context.k.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+/// Where the protein number came from, with the estimate's breakdown.
+class _AutoHint extends StatelessWidget {
+  const _AutoHint({
+    required this.source,
+    required this.known,
+    required this.estimate,
+    required this.proteinAuto,
+    required this.hasText,
+    required this.onUse,
+  });
+
+  final _Source source;
+  final MealValues? known;
+  final MealEstimate? estimate;
+  final bool proteinAuto;
+  final bool hasText;
+  final VoidCallback onUse;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    if (!hasText) return const SizedBox.shrink();
+    final (String text, bool canUse) = switch (source) {
+      _Source.known => ('You logged this before: ${macroLine(known!)}', true),
+      _Source.estimate => (
+          'Estimate: ${estimate!.parts.map((p) => '${p.label} ${p.macros.protein.round()} g').join(' + ')}'
+              ' ≈ ${estimate!.proteinG} g protein'
+              '${estimate!.complete ? '' : ' · some foods not recognised, adjust if needed'}',
+          true,
+        ),
+      _Source.none => ('Not in the food list. Enter the protein from the label or your best guess.', false),
+    };
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: Container(
+        key: ValueKey(text),
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
+        decoration: BoxDecoration(
+          color: KColors.protein.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Icon(source == _Source.none ? Icons.info_outline_rounded : Icons.auto_awesome_rounded,
+                size: 16, color: KColors.protein),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, style: context.text.bodySmall?.copyWith(color: k.ink))),
+            if (canUse && !proteinAuto)
+              TextButton(onPressed: onUse, child: const Text('Use')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SuggestionRow extends StatelessWidget {
+  const _SuggestionRow(this.s, {required this.onTap});
+
+  final MealSuggestion s;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+          child: Row(
+            children: [
+              Icon(s.isSaved ? Icons.star_rounded : Icons.history_rounded, size: 18, color: KColors.protein),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(s.values.description,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodyMedium),
+              ),
+              Text('${s.values.proteinG} g', style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ),
+      );
+}
+
+class _Round extends StatelessWidget {
+  const _Round(this.icon, this.onTap);
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: context.k.track,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Padding(padding: const EdgeInsets.all(9), child: Icon(icon, size: 18, color: context.k.ink)),
+        ),
+      );
+}
