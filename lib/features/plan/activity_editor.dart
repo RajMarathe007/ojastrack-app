@@ -461,7 +461,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 250),
                 child: _repeat == RepeatKind.days
-                    ? _DayToggles(
+                    ? DayToggles(
                         key: const ValueKey('days'),
                         mask: _mask,
                         color: color,
@@ -646,8 +646,8 @@ class _TimeBox extends StatelessWidget {
 }
 
 /// Seven round day toggles, Monday first.
-class _DayToggles extends StatelessWidget {
-  const _DayToggles({super.key, required this.mask, required this.color, required this.onChanged});
+class DayToggles extends StatelessWidget {
+  const DayToggles({super.key, required this.mask, required this.color, required this.onChanged});
 
   final int mask;
   final Color color;

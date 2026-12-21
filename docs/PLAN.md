@@ -41,7 +41,7 @@ Daily=127, Weekdays=31, Weekends=96, Only Monday=1, Mon & Thu=9.
 | Scheduler | `activities` (title, category, icon, note, start, duration, repeat days/once, days_mask, once_day, active), `occurrences` (activity, day, status pending/done/missed/moved, new start, moved_to_day). No occurrence row means "as planned"; a past item that is not done counts as missed. |
 | Diet | `meal_logs` (day, time, slot, text, protein g, optional carbs, fat, kcal), `saved_meals` (text, usual slot, values). Slots are text: Breakfast, Lunch, Snack, Dinner, Post-workout, or any name you type. |
 | Targets | On the profile: auto from weight, goal and activity, with optional manual protein, calories, carbs and fat. Weekly = daily × 7, monthly = daily × 30. |
-| Workout | `workout_plans` (day mask), `plan_exercises`, `workout_sessions`, `set_logs` |
+| Workout | `workout_plans` (name, icon, link to its activity: the plan's days and time live on a scheduler activity, so it shows in Plan and Today), `plan_exercises` (name, kind weight × reps / reps / time, sets, reps, kg, seconds, rest), `workout_sessions` (day, plan, activity, title, start, end, feel), `set_logs` (session, exercise, position, set, reps, kg, seconds, rest, done). A session lays out its sets when it starts; sets not done are dropped when it finishes. |
 | Water | `water_logs` (day, time, ml). The base target lives on the profile (auto 35 ml/kg or custom); each day's target adds the training bonus for that day's planned workouts. |
 | Alerts | `reminders` |
 
@@ -102,10 +102,24 @@ Five tabs: Today · Plan · Fuel (water, meals & protein) · Train · Progress, 
 - **Calculator:** weight in kg or lb, goal and activity (plus height, age and sex for calories) give protein, calories, carbs and fat, shown per day, week (×7) and month (×30). Any target can be set by hand.
 - **Roll-ups:** per meal and per slot, today against targets, the last 7 and 30 days (totals, daily average, target-hit count), a protein streak, and a month calendar that fills by how close each day got.
 
+## Signature features (added in Phase 5)
+
+- **Workouts live in your day:** a workout's days and time are a normal activity, so it shows on Today, Plan and the Week Loom. Saving a workout takes over the days of a plain "Strength training" slot (that slot keeps any other days), and a workout with no days stays as a plan you can start any time.
+- **Training splits:** Home bodyweight, Full body, Push · Pull · Legs, Upper / Lower and a six-day PPL, with exercises, sets, reps and rest filled in. The one that fits your activity level is marked "For you", and picking one replaces the starter workout at the same time of day.
+- **Progressive overload:** every session lays out its sets from last time. Hit every set at the top weight and the next session adds 2.5 kg (1–2 kg for small lifts); bodyweight moves add a rep and holds add time. Fall short and the weight stays. Each exercise says why ("+2.5 kg: you hit 3 × 8 at 60 kg last time"), and the Train tab counts how many are ready to go up.
+- **Fast set logging:** each row shows last time next to today's target; tap to tick, tap the numbers to change them (later sets that matched follow along), swipe a set away, add sets or exercises mid-workout. Records (best estimated 1RM, most reps or longest hold) get a star as you lift them.
+- **Rest timer:** ticking a set starts a ring countdown with the next set named, −15 / +15 / Skip, a 3-2-1 vibration and a sound at the end, then a "Go" panel.
+- **Summary:** time, sets, kg moved and records, a feel rating, "next time, go up" for each exercise, and a one-tap post-workout meal from your usual ones while it still counts.
+- **Train tab:** a hero card that changes through the day (today's workout with targets, live, done, rest day with what's next, or a starter), the week's dots, muscle balance against the 10–20 sets a week that build muscle (with a tip that knows what's coming up), your workouts and recent sessions.
+- **Joined up:** finishing a workout ticks it off on Today, the Day Score counts an unplanned workout, the nudges say "Time for Push day" / "Push day in progress", the (+) sheet's workout tile follows what's on, and a meal soon after is filed as Post-workout.
+- **Exercise library:** about 70 exercises with muscle, kind and sensible defaults, found from how you type them ("db bench", "ohp", "rope pushdown"); any name you type works too.
+
+Rest-timer alerts while the app is in the background come with the alert engine (Phase 6).
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
-`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets`, `?tab=plan|fuel`, `?view=meals` (Fuel), `?scroll=900` (Fuel), `?step=0..4` (onboarding).
+`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train`, `?view=meals` (Fuel), `?scroll=900` (Fuel, Train), `?step=0..4` (onboarding). The demo writes a few hundred rows, so give its first load about half a minute.
 
 ## Repository layout
 
@@ -114,7 +128,7 @@ One repository, [github.com/RajMarathe007/ojastrack-app](https://github.com/RajM
 Branches: `master` holds the code and its history, and all work happens there. `main` holds only a README that points to `master`. To clone the code, run `git clone -b master https://github.com/RajMarathe007/ojastrack-app.git`.
 
 ```
-lib/       app code: core/, data/, domain/, features/{today,plan,fuel,water,profile,shell,common,dev}
+lib/       app code: core/, data/, domain/, features/{today,plan,fuel,water,train,profile,shell,common,dev}
 test/      unit and widget tests (import the app as package:ojastrack/...)
 android/   Android project (application id com.ojastrack.app)
 web/       Chrome preview (includes sqlite3.wasm and drift_worker.js)
@@ -133,7 +147,7 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 2 ✅ | Scheduler + Today screen | Day-rule activities, complete/missed/reschedule — usable daily from here |
 | 3 ✅ | Water tracker | Target, quick-add, daily progress |
 | 4 ✅ | Meals, protein, calculator | Per-meal/daily/weekly/monthly totals, saved meals |
-| 5 | Workouts + rest timer | Plans, set logging, sessions |
+| 5 ✅ | Workouts + rest timer | Plans, set logging, sessions |
 | 6 | Alert engine | Exact-day alerts, actions, snooze, quiet hours |
 | 7 | Progress dashboard + streaks | Charts, heatmap, history |
 | 8 | Go backend | Auth, `/sync`, `/export`, account delete, deployed for free |

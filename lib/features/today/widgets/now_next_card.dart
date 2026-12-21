@@ -55,7 +55,11 @@ class _Now extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.k;
     final clock = ClockScope.of(context);
+    final ctrl = TodayScope.of(context);
     final color = item.category.color;
+    // A workout being logged right now: carry on with it rather than tick it.
+    final live = ctrl.training.active;
+    final resume = live != null && live.activityId == item.id && ctrl.openWorkout != null;
     return GlassCard(
       tint: color,
       padding: const EdgeInsets.all(18),
@@ -137,21 +141,29 @@ class _Now extends StatelessWidget {
                       ),
               ),
               const SizedBox(width: 8),
-              PillButton(
-                label: 'Done',
-                icon: Icons.check_rounded,
-                color: color,
-                filled: true,
-                onTap: () {
-                  HapticFeedback.mediumImpact();
-                  final ctrl = TodayScope.of(context);
-                  final before = ctrl.outcomeToday(item.id);
-                  ctrl.markDone(item);
-                  showKSnack(context, '"${item.title}" done',
-                      icon: Icons.check_circle_rounded,
-                      onAction: () => ctrl.restoreOutcome(item.id, before));
-                },
-              ),
+              if (resume)
+                PillButton(
+                  label: 'Resume',
+                  icon: Icons.play_arrow_rounded,
+                  color: color,
+                  filled: true,
+                  onTap: () => ctrl.openWorkout?.call(context, item.id),
+                )
+              else
+                PillButton(
+                  label: 'Done',
+                  icon: Icons.check_rounded,
+                  color: color,
+                  filled: true,
+                  onTap: () {
+                    HapticFeedback.mediumImpact();
+                    final before = ctrl.outcomeToday(item.id);
+                    ctrl.markDone(item);
+                    showKSnack(context, '"${item.title}" done',
+                        icon: Icons.check_circle_rounded,
+                        onAction: () => ctrl.restoreOutcome(item.id, before));
+                  },
+                ),
             ],
           ),
         ],

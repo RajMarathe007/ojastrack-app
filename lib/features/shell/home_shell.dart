@@ -10,6 +10,7 @@ import '../dev/time_preview_sheet.dart' show kShowTimePreview;
 import '../fuel/fuel_screen.dart';
 import '../plan/plan_screen.dart';
 import '../today/today_screen.dart';
+import '../train/train_screen.dart';
 import 'quick_add.dart';
 
 class _Tab {
@@ -25,24 +26,7 @@ const _tabs = [
   _Tab(Icons.blur_circular_rounded, 'Today', KColors.routine, TodayScreen()),
   _Tab(Icons.calendar_month_rounded, 'Plan', KColors.focus, PlanScreen()),
   _Tab(Icons.restaurant_rounded, 'Fuel', KColors.protein, FuelScreen()),
-
-  _Tab(
-    Icons.fitness_center_rounded,
-    'Train',
-    KColors.workout,
-    ComingSoonScreen(
-      title: 'Train',
-      phase: 'Phase 5',
-      icon: Icons.fitness_center_rounded,
-      color: KColors.workout,
-      points: [
-        'Workout plans on specific days (Push on Monday, Pull on Tuesday…)',
-        'Log exercises, sets, reps, weight and duration',
-        'Rest timer with alerts',
-        'Session history',
-      ],
-    ),
-  ),
+  _Tab(Icons.fitness_center_rounded, 'Train', KColors.workout, TrainScreen()),
   _Tab(
     Icons.insights_rounded,
     'Progress',

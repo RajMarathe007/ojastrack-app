@@ -9,6 +9,7 @@ import 'package:ojastrack/domain/nutrition.dart';
 import 'package:ojastrack/domain/profile_enums.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/features/meals/meal_controller.dart';
+import 'package:ojastrack/features/train/training_controller.dart';
 import 'package:ojastrack/features/today/data/today_controller.dart';
 import 'package:ojastrack/features/today/data/today_models.dart';
 import 'package:ojastrack/features/water/water_controller.dart';
@@ -40,6 +41,7 @@ void main() {
   late OjasClock clock;
   late WaterController water;
   late MealController meals;
+  late TrainingController training;
   late TodayController ctrl;
   late DateTime today;
 
@@ -52,13 +54,15 @@ void main() {
     clock = OjasClock();
     water = WaterController(db, clock);
     meals = MealController(db, clock);
-    ctrl = TodayController(db, clock, water, meals);
+    training = TrainingController(db, clock);
+    ctrl = TodayController(db, clock, water, meals, training);
     today = dayOf(clock.now);
-    await until(ctrl, () => ctrl.loaded && water.loaded && meals.loaded);
+    await until(ctrl, () => ctrl.loaded && water.loaded && meals.loaded && training.loaded);
   });
 
   tearDown(() async {
     ctrl.dispose();
+    training.dispose();
     meals.dispose();
     water.dispose();
     clock.dispose();

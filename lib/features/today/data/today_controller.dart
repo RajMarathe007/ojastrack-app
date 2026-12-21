@@ -13,16 +13,19 @@ import '../../../domain/profile_enums.dart';
 import '../../../domain/schedule.dart' as rules;
 import '../../../domain/schedule.dart' show PlannedItem;
 import '../../../domain/schedule_types.dart';
+import '../../../domain/training.dart';
 import '../../meals/meal_controller.dart';
+import '../../train/training_controller.dart';
 import '../../water/water_controller.dart';
 import 'today_models.dart';
 
-/// Live schedule, outcomes, water and meals for today, from the local database.
+/// Live schedule, outcomes, water, meals and workouts for today, from the local database.
 ///
 /// Also serves other days (the Plan tab and tomorrow's preview), and turns
 /// today's numbers, the schedule and the sun into nudges.
 class TodayController extends ChangeNotifier {
-  TodayController(OjasDatabase db, this._clock, this.water, this.meals) : schedule = ScheduleRepository(db) {
+  TodayController(OjasDatabase db, this._clock, this.water, this.meals, this.training)
+      : schedule = ScheduleRepository(db) {
     _day = dayOf(_clock.minutes.value);
     _activitySub = schedule.watchActivities().listen((rows) {
       activities = rows;
@@ -38,6 +41,7 @@ class TodayController extends ChangeNotifier {
     });
     water.addListener(notifyListeners);
     meals.addListener(notifyListeners);
+    training.addListener(notifyListeners);
     _clock.minutes.addListener(_onMinute);
   }
 
@@ -45,6 +49,11 @@ class TodayController extends ChangeNotifier {
   final ScheduleRepository schedule;
   final WaterController water;
   final MealController meals;
+  final TrainingController training;
+
+  /// Opens a workout (starting it if needed) for a planned activity; set by
+  /// the app so nudges can open the workout screen.
+  void Function(BuildContext context, String? activityId)? openWorkout;
 
   late final StreamSubscription<List<ActivityRow>> _activitySub;
   late final StreamSubscription<List<OccurrenceRow>> _occurrenceSub;
@@ -119,9 +128,12 @@ class TodayController extends ChangeNotifier {
   String guessSlotNow() {
     final now = _clock.now;
     final nowMin = now.hour * 60 + now.minute;
+    // Planned workouts count once their time has passed (one ticked off
+    // early has no time to go by); logged sessions by when they ended.
     final workoutEnds = [
       for (final p in _todayPlan)
-        if (p.activity.category == KCategory.workout && (p.isDone || p.endMin <= nowMin)) p.endMin,
+        if (p.activity.category == KCategory.workout && p.endMin <= nowMin) p.endMin,
+      for (final s in training.finishedOn(_day)) s.endedAt!.hour * 60 + s.endedAt!.minute,
     ];
     return guessSlot(
       nowMin,
@@ -158,6 +170,38 @@ class TodayController extends ChangeNotifier {
   }
 
   Future<void> removeMeal(String id) => meals.remove(id);
+
+  /// Starts a workout now: the plan scheduled by [activityId], another
+  /// [plan], or an empty workout. Returns the session id (the live one if a
+  /// workout is already in progress).
+  Future<String> startWorkout({String? activityId, WorkoutPlanRow? plan}) {
+    final p = plan ?? (activityId == null ? null : training.planForActivity(activityId));
+    var link = activityId;
+    final own = p?.activityId;
+    if (link == null && own != null && _todayPlan.any((x) => x.activity.id == own)) link = own;
+    return training.start(plan: p, activityId: link, title: p?.name ?? activityById(activityId ?? '')?.title);
+  }
+
+  /// Ends a workout and ticks off the workout in today's plan it belongs to:
+  /// its own, the same plan, or the one closest in time.
+  Future<void> finishWorkout(String sessionId) async {
+    final s = training.sessionById(sessionId);
+    await training.finish(sessionId);
+    if (s == null || s.day != todayKey) return;
+    final open = _todayPlan.where((p) => p.activity.category == KCategory.workout && !p.isDone).toList();
+    if (open.isEmpty) return;
+    final startMin = s.startedAt.hour * 60 + s.startedAt.minute;
+    int rank(PlannedItem p) => p.activity.id == s.activityId
+        ? 0
+        : s.planId != null && training.planForActivity(p.activity.id)?.id == s.planId
+            ? 1
+            : 2;
+    open.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      return r != 0 ? r : (a.startMin - startMin).abs().compareTo((b.startMin - startMin).abs());
+    });
+    await markDone(itemOf(open.first));
+  }
 
   PlannedItem? _planned(TimelineItem item) =>
       _todayPlan.where((p) => p.activity.id == item.id).firstOrNull;
@@ -275,11 +319,21 @@ class TodayController extends ChangeNotifier {
     DrinkWindow window = DrinkWindow.standard,
   }) {
     final nowMin = now.hour * 60 + now.minute;
+    // A workout in progress shows as live on its planned item.
+    final live = training.active;
+    final liveId = live == null
+        ? null
+        : _todayPlan
+            .where((p) => p.activity.id == live.activityId)
+            .followedBy(_todayPlan.where((p) => p.activity.category == KCategory.workout && !p.isDone))
+            .firstOrNull
+            ?.activity
+            .id;
     final views = [
       for (final p in _todayPlan)
         ItemView(
           itemOf(p, proteinG: p.activity.category == KCategory.meal ? meals.proteinInSlot(p.activity.title) : 0),
-          statusOf(p, nowMin),
+          p.activity.id == liveId && !p.isDone ? ItemStatus.now : statusOf(p, nowMin),
         ),
     ];
 
@@ -291,6 +345,7 @@ class TodayController extends ChangeNotifier {
           proteinG: meals.todayProteinG,
           proteinTargetG: proteinTargetG,
           proteinTracked: meals.isTracking,
+          trainedToday: training.finishedOn(_day).isNotEmpty,
           streakDays: streakDays,
           nudges: nudges,
         );
@@ -389,34 +444,12 @@ class TodayController extends ChangeNotifier {
         ),
     });
 
-    final w = s.workout;
-    if (w != null) {
-      out.add(switch (w.status) {
-        ItemStatus.upcoming => Nudge(
-            icon: Icons.fitness_center_rounded,
-            color: KColors.workout,
-            title: '${w.item.title} at ${fmtMinutes(w.item.startMin)}',
-            body: 'Eat some carbs 1–2 h before and keep water close.',
-          ),
-        ItemStatus.now => const Nudge(
-            icon: Icons.fitness_center_rounded,
-            color: KColors.workout,
-            title: 'Workout in progress',
-            body: 'Tick it off when you finish. You have got this.',
-          ),
-        ItemStatus.done => const Nudge(
-            icon: Icons.fitness_center_rounded,
-            color: KColors.workout,
-            title: 'Workout done',
-            body: 'Have a protein-rich meal within the hour.',
-          ),
-        ItemStatus.missed => const Nudge(
-            icon: Icons.fitness_center_rounded,
-            color: KColors.workout,
-            title: 'Workout missed',
-            body: 'Tap it in the timeline to move it to tomorrow.',
-          ),
-      });
+    // A workout in progress or due now goes first.
+    final workout = _workoutNudges(s, now);
+    if (training.active != null || s.workout?.status == ItemStatus.now) {
+      out.insertAll(0, workout);
+    } else {
+      out.addAll(workout);
     }
 
     if (s.total > 0) {
@@ -435,6 +468,107 @@ class TodayController extends ChangeNotifier {
             ));
     }
     return out;
+  }
+
+  /// Workouts: a live one to resume, today's to start (with what is ready to
+  /// go up), or a finished one with its numbers and a post-workout meal.
+  List<Nudge> _workoutNudges(TodaySnapshot s, DateTime now) {
+    const icon = Icons.fitness_center_rounded, color = KColors.workout;
+    final open = openWorkout;
+    void Function(BuildContext)? opener(String? activityId) => open == null ? null : (ctx) => open(ctx, activityId);
+
+    final live = training.active;
+    if (live != null) {
+      final sets = training.setsOf(live.id);
+      final done = sets.where((x) => x.done).length;
+      return [
+        Nudge(
+          icon: icon,
+          color: color,
+          title: '${live.title} in progress',
+          body: '$done of ${sets.length} sets done · started ${fmtTime(live.startedAt)}.',
+          actionLabel: 'Resume',
+          onOpen: opener(live.activityId),
+        ),
+      ];
+    }
+
+    final finished = training.finishedOn(_day).lastOrNull;
+    if (finished != null) {
+      final sum = training.summaryOf(finished);
+      final stats = [
+        fmtDuration(sum.duration),
+        if (sum.volume > 0) '${fmtVolume(sum.volume)} moved',
+        if (sum.records.isNotEmpty) '${sum.records.length} PR${sum.records.length == 1 ? '' : 's'}',
+      ].join(' · ');
+      // Refuel within two hours, unless a meal was logged since.
+      final end = finished.endedAt!;
+      final ateSince = meals.logsOn(_day).any((m) => !m.loggedAt.isBefore(end));
+      final soon = now.difference(end).inMinutes < 120;
+      final pick = !soon || ateSince ? null : meals.suggestions(slot: 'Post-workout', count: 1).firstOrNull;
+      return [
+        Nudge(
+          icon: Icons.emoji_events_rounded,
+          color: color,
+          title: '${finished.title} done',
+          body: pick == null
+              ? '$stats.${soon && !ateSince ? ' Have a protein-rich meal within the hour.' : ''}'
+              : '$stats. Refuel: ${pick.values.description} (${pick.values.proteinG} g).',
+          actionLabel: pick == null ? null : 'Log it',
+          onAction: pick == null ? null : () => addMeal(pick.values.withSlot('Post-workout')),
+        ),
+      ];
+    }
+
+    final w = s.workout;
+    if (w == null) return const [];
+    final plan = training.planForActivity(w.item.id);
+    final exercises = plan == null ? const [] : training.exercisesOf(plan.id);
+    final ready = [
+      for (final e in exercises)
+        if (training.progressionFor(e.name, e.kind, target: e, before: now).up) e,
+    ];
+    final first = exercises.firstOrNull;
+    final firstUp = first == null ? null : training.progressionFor(first.name, first.kind, target: first, before: now);
+    return [
+      switch (w.status) {
+        ItemStatus.upcoming => Nudge(
+            icon: icon,
+            color: color,
+            title: '${w.item.title} at ${fmtMinutes(w.item.startMin)}',
+            body: plan == null || exercises.isEmpty
+                ? 'Eat some carbs 1–2 h before and keep water close.'
+                : '${exercises.length} exercises, about ${estimateMinutes(training.draftsOf(plan.id))} min'
+                    '${ready.isEmpty ? '' : '. ${ready.length} ready to go up'}. Have some carbs 1–2 h before.',
+            actionLabel: w.item.startMin - s.nowMin <= 30 ? 'Start' : null,
+            onOpen: w.item.startMin - s.nowMin <= 30 ? opener(w.item.id) : null,
+          ),
+        ItemStatus.now => Nudge(
+            icon: icon,
+            color: color,
+            title: 'Time for ${w.item.title}',
+            body: first == null
+                ? 'Start it to log your sets, with a rest timer between them.'
+                : 'First up: ${first.name}, ${first.sets} × ${firstUp!.target.describe(first.kind)}.',
+            actionLabel: 'Start',
+            onOpen: opener(w.item.id),
+          ),
+        ItemStatus.done => const Nudge(
+            icon: icon,
+            color: color,
+            title: 'Workout done',
+            body: 'Have a protein-rich meal within the hour.',
+          ),
+        ItemStatus.missed => Nudge(
+            icon: icon,
+            color: color,
+            title: 'Workout missed',
+            body: 'Train now, or move it to tomorrow from the timeline.',
+            actionLabel: 'Start',
+            onOpen: opener(w.item.id),
+          ),
+      },
+    ];
   }
 
   /// Protein: what to aim for at the next meal, a gap to close in the evening
@@ -504,6 +638,7 @@ class TodayController extends ChangeNotifier {
     _occurrenceSub.cancel();
     water.removeListener(notifyListeners);
     meals.removeListener(notifyListeners);
+    training.removeListener(notifyListeners);
     super.dispose();
   }
 }

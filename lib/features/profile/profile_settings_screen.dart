@@ -207,7 +207,7 @@ class ProfileSettingsScreen extends StatelessWidget {
           onPressed: () => showLicensePage(
             context: context,
             applicationName: 'OjasTrack',
-            applicationVersion: '1.0.0 · Phase 4',
+            applicationVersion: '1.0.0 · Phase 5',
           ),
           child: Text('OjasTrack 1.0.0 · Licenses', style: TextStyle(color: k.inkMuted)),
         ),

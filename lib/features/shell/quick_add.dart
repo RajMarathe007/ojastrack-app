@@ -6,10 +6,13 @@ import '../../core/theme/colors.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
+import '../../domain/schedule_types.dart';
 import '../meals/meal_controller.dart';
 import '../meals/meal_sheets.dart';
 import '../plan/activity_editor.dart';
 import '../today/data/today_controller.dart';
+import '../train/session_screen.dart';
+import '../train/training_controller.dart';
 import '../water/water_controller.dart';
 import '../water/water_sheets.dart';
 
@@ -84,6 +87,21 @@ class _QuickAddSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.k;
     final ctrl = TodayScope.of(context);
+
+    final training = TrainingScope.of(context);
+    final live = training.active;
+    final todayWorkout = [
+      for (final p in ctrl.planOn(ctrl.day))
+        if (p.activity.category == KCategory.workout && !p.isDone) p,
+    ].firstOrNull;
+    final todayPlan = todayWorkout == null ? null : training.planForActivity(todayWorkout.activity.id);
+    final workoutHint = live != null
+        ? 'Resume ${live.title}'
+        : todayPlan != null
+            ? '${todayPlan.name} is ready'
+            : todayWorkout != null
+                ? todayWorkout.activity.title
+                : 'Pick a workout';
 
     void comingSoon(String what, String phase, IconData icon) {
       showKSnack(context, '$what arrives in $phase', icon: icon);
@@ -170,8 +188,12 @@ class _QuickAddSheet extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: _Tile(Icons.fitness_center_rounded, 'Start workout', 'Push day is ready',
-                      KColors.workout, () => comingSoon('Workouts', 'Phase 5', Icons.fitness_center_rounded)),
+                  child: _Tile(Icons.fitness_center_rounded, live != null ? 'Workout live' : 'Start workout',
+                      workoutHint, KColors.workout, () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    openWorkout(nav.context, activityId: todayWorkout?.activity.id);
+                  }),
                 ),
                 const SizedBox(width: 10),
                 Expanded(

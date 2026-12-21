@@ -10,6 +10,8 @@ import '../../domain/profile_enums.dart';
 import '../../domain/schedule.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/settings.dart';
+import '../../domain/training.dart';
+import '../../domain/training_types.dart';
 import '../../state/app_state.dart';
 import '../meals/meal_sheets.dart';
 import '../meals/targets_sheet.dart';
@@ -18,6 +20,9 @@ import '../profile/profile_settings_screen.dart';
 import '../today/data/today_controller.dart';
 import '../today/data/today_models.dart';
 import '../today/widgets/item_sheet.dart';
+import '../train/session_screen.dart';
+import '../train/train_sheets.dart';
+import '../train/workout_editor.dart';
 import '../water/water_sheets.dart';
 
 import '../../core/format.dart';
@@ -40,7 +45,10 @@ double devInitialScroll() =>
 /// `?pack=aurora` pick a theme, `?open=settings`
 /// open Profile & Settings, `?open=new` open the activity editor,
 /// `?open=item` open today's first missed item, `?open=meal` the meal sheet,
-/// `?open=targets` the protein calculator.
+/// `?open=targets` the protein calculator, `?open=workout` today's workout
+/// (with `&done=3` ticking off its first three sets), `?open=summary` the
+/// last workout's summary, `?open=editor` the first workout plan,
+/// `?open=split` the training splits.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`, and
 /// Fuel reads `?view=meals`.
 void applyDevUrlParams(
@@ -75,6 +83,28 @@ void applyDevUrlParams(
       if (open == 'water' && ctx != null && ctx.mounted) showWaterEntrySheet(ctx);
       if (open == 'meal' && ctx != null && ctx.mounted) showMealEntrySheet(ctx);
       if (open == 'targets' && ctx != null && ctx.mounted) showNutritionTargetsSheet(ctx);
+      if (open == 'split' && ctx != null && ctx.mounted) showSplitPicker(ctx);
+      final training = today.training;
+      if (open == 'editor' && ctx != null && ctx.mounted && training.plans.isNotEmpty) {
+        openWorkoutEditor(ctx, plan: training.plans.first);
+      }
+      if (open == 'summary' && training.finished.isNotEmpty) {
+        navigator.currentState?.push(WorkoutSummaryScreen.route(training.finished.first.id));
+      }
+      if (open == 'workout') {
+        final item = today.snapshot(clock.now).workout;
+        final id = await today.startWorkout(activityId: item?.item.id);
+        final n = int.tryParse(q['done'] ?? '') ?? 0;
+        if (n > 0) {
+          // An empty workout has no sets to tick.
+          await _until(training, () => training.setsOf(id).isNotEmpty)
+              .timeout(const Duration(seconds: 3), onTimeout: () {});
+          for (final s in [for (final e in training.exercisesIn(id)) ...e.sets].take(n)) {
+            await training.toggleSet(s);
+          }
+        }
+        navigator.currentState?.push(SessionScreen.route(id));
+      }
       if (open == 'item' && ctx != null && ctx.mounted) {
         // The first missed item, or else the first item of the day.
         final items = today.snapshot(clock.now).items;
@@ -145,6 +175,72 @@ Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool 
     }
   }
   await _seedMeals(today, now);
+  await _seedTraining(today, now);
+}
+
+/// A Push · Pull · Legs week in place of the starter workout, and three
+/// weeks of sessions that get a little stronger every week.
+Future<void> _seedTraining(TodayController today, DateTime now) async {
+  final training = today.training;
+  await _until(training, () => training.loaded);
+  await training.applySplit(splitTemplates.firstWhere((t) => t.id == 'ppl3'), activities: today.activities);
+  await _until(training, () => training.plans.length == 3 && training.exercisesOf(training.plans.last.id).length > 4);
+  final created = DateTime(now.year, now.month, now.day - 22);
+  for (final p in training.plans) {
+    await today.schedule.update(p.activityId!, ActivitiesCompanion(createdAt: Value(created)));
+  }
+  const base = <String, double>{
+    'Bench press': 55, 'Overhead press': 35, 'Incline dumbbell press': 18, 'Lateral raise': 8,
+    'Triceps pushdown': 25, 'Deadlift': 90, 'Seated cable row': 45, 'Face pull': 15, 'Bicep curl': 10,
+    'Back squat': 70, 'Romanian deadlift': 60, 'Leg press': 120, 'Leg curl': 35, 'Calf raise': 60,
+  };
+  final byDay = {1: 'Push day', 3: 'Pull day', 5: 'Leg day'};
+  for (var d = 21; d >= 1; d--) {
+    final day = DateTime(now.year, now.month, now.day - d);
+    final plan = training.plans.where((p) => p.name == byDay[day.weekday]).firstOrNull;
+    if (plan == null || d == 12) continue; // one missed Wednesday
+    final week = (21 - d) ~/ 7; // 0, 1, 2: a little stronger each week
+    final start = day.add(Duration(minutes: 18 * 60 + 5 + d % 4));
+    final sets = <SetLogsCompanion>[];
+    var at = start;
+    for (final (i, e) in training.exercisesOf(plan.id).indexed) {
+      final info = ExerciseDraft.forName(e.name);
+      for (var n = 0; n < e.sets; n++) {
+        at = at.add(Duration(seconds: 40 + e.restSec));
+        final short = week == 2 && e.name == 'Overhead press' && n == 2; // one tough set
+        sets.add(SetLogsCompanion.insert(
+          sessionId: '',
+          exercise: e.name,
+          kind: e.kind,
+          position: i,
+          setIndex: n,
+          reps: Value(switch (e.kind) {
+            ExerciseKind.timed => null,
+            ExerciseKind.bodyweight => (e.reps ?? 8) - 2 + week - (n == 2 && week < 2 ? 1 : 0),
+            ExerciseKind.weighted => (e.reps ?? 8) - (short ? 2 : 0),
+          }),
+          weightKg: Value(e.kind == ExerciseKind.weighted ? (base[e.name] ?? 20) + week * info.stepKg : null),
+          seconds: Value(e.kind == ExerciseKind.timed ? (e.seconds ?? 45) - 5 + week * 5 : null),
+          restSec: e.restSec,
+          done: const Value(true),
+          doneAt: Value(at),
+        ));
+      }
+    }
+    await training.repo.startSession(
+      WorkoutSessionsCompanion.insert(
+        day: dateKey(day),
+        planId: Value(plan.id),
+        activityId: Value(plan.activityId),
+        title: plan.name,
+        startedAt: start,
+        endedAt: Value(at.add(const Duration(minutes: 2))),
+        feel: Value(3 + (d % 3)),
+      ),
+      sets,
+    );
+    await today.schedule.setOutcome(plan.activityId!, dateKey(day), status: OccurrenceStatus.done);
+  }
 }
 
 /// Three weeks of typical meals (some days short of the protein target) and

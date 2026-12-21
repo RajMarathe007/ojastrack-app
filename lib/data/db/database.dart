@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../domain/profile_enums.dart';
 import '../../domain/schedule_types.dart';
+import '../../domain/training_types.dart';
 import 'connection.dart';
 
 part 'database.g.dart';
@@ -153,12 +154,106 @@ class SavedMeals extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
-@DriftDatabase(tables: [Profiles, AppSettings, Activities, Occurrences, WaterLogs, MealLogs, SavedMeals])
+/// A workout you repeat, such as "Push day". Its days and time come from the
+/// activity in your plan that schedules it; without one it is "any day".
+@DataClassName('WorkoutPlanRow')
+class WorkoutPlans extends Table with SyncColumns {
+  TextColumn get name => text().withLength(min: 1, max: 40)();
+
+  /// The scheduled activity (category workout) that sets its days and time.
+  TextColumn get activityId => text().nullable()();
+  TextColumn get iconKey => text().nullable()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One exercise in a workout plan, with its targets.
+@DataClassName('PlanExerciseRow')
+class PlanExercises extends Table with SyncColumns {
+  TextColumn get planId => text().references(WorkoutPlans, #id)();
+  IntColumn get position => integer()();
+  TextColumn get name => text().withLength(min: 1, max: 60)();
+  TextColumn get kind => textEnum<ExerciseKind>()();
+  IntColumn get sets => integer()();
+
+  /// Target reps (weighted and bodyweight exercises).
+  IntColumn get reps => integer().nullable()();
+
+  /// Starting weight; later sessions build on what you lifted last time.
+  RealColumn get weightKg => real().nullable()();
+
+  /// Target time in seconds (timed exercises).
+  IntColumn get seconds => integer().nullable()();
+
+  /// Rest after each set, in seconds.
+  IntColumn get restSec => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One workout you did (or are doing: [endedAt] is null while it is live).
+@DataClassName('SessionRow')
+class WorkoutSessions extends Table with SyncColumns {
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  TextColumn get planId => text().nullable()();
+
+  /// The activity in your plan that this workout ticked off, if any.
+  TextColumn get activityId => text().nullable()();
+  TextColumn get title => text().withLength(min: 1, max: 40)();
+  DateTimeColumn get startedAt => dateTime()();
+  DateTimeColumn get endedAt => dateTime().nullable()();
+
+  /// How it felt, 1 (rough) to 5 (great).
+  IntColumn get feel => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One set in a session. Sets are created when the workout starts, filled in
+/// as you go and marked [done]; sets left undone are dropped at the finish.
+@DataClassName('SetLogRow')
+class SetLogs extends Table with SyncColumns {
+  TextColumn get sessionId => text().references(WorkoutSessions, #id)();
+  TextColumn get exercise => text().withLength(min: 1, max: 60)();
+  TextColumn get kind => textEnum<ExerciseKind>()();
+
+  /// The exercise's place in the session, then the set's place within it.
+  IntColumn get position => integer()();
+  IntColumn get setIndex => integer()();
+  IntColumn get reps => integer().nullable()();
+  RealColumn get weightKg => real().nullable()();
+  IntColumn get seconds => integer().nullable()();
+  IntColumn get restSec => integer()();
+  BoolColumn get done => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get doneAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [
+  Profiles,
+  AppSettings,
+  Activities,
+  Occurrences,
+  WaterLogs,
+  MealLogs,
+  SavedMeals,
+  WorkoutPlans,
+  PlanExercises,
+  WorkoutSessions,
+  SetLogs,
+])
 class OjasDatabase extends _$OjasDatabase {
   OjasDatabase([QueryExecutor? executor]) : super(executor ?? openOjasConnection());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -176,6 +271,13 @@ class OjasDatabase extends _$OjasDatabase {
             await m.createTable(savedMeals);
             await m.addColumn(profiles, profiles.carbsOverrideG);
             await m.addColumn(profiles, profiles.fatOverrideG);
+          }
+          if (from < 4) {
+            // Phase 5: workout plans, sessions and sets.
+            await m.createTable(workoutPlans);
+            await m.createTable(planExercises);
+            await m.createTable(workoutSessions);
+            await m.createTable(setLogs);
           }
         },
       );

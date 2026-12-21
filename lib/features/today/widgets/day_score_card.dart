@@ -32,7 +32,7 @@ class DayScoreCard extends StatelessWidget {
     final k = context.k;
     final workout = snap.workout;
     final workoutLabel = switch (workout?.status) {
-      null => 'Rest day',
+      null => snap.trainedToday ? 'Done' : 'Rest day',
       ItemStatus.done => 'Done',
       ItemStatus.now => 'Live',
       ItemStatus.missed => 'Missed',

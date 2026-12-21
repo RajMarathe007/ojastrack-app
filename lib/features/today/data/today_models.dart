@@ -107,6 +107,7 @@ class Nudge {
     required this.body,
     this.actionLabel,
     this.onAction,
+    this.onOpen,
   });
 
   final IconData icon;
@@ -115,6 +116,9 @@ class Nudge {
   final String body;
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// An action that opens a screen (such as starting a workout).
+  final void Function(BuildContext context)? onOpen;
 }
 
 /// Today's sun times, used for light-based nudges.
@@ -138,6 +142,7 @@ class TodaySnapshot {
     required this.streakDays,
     required this.nudges,
     this.proteinTracked = false,
+    this.trainedToday = false,
   });
 
   final int nowMin;
@@ -151,6 +156,9 @@ class TodaySnapshot {
 
   /// False until meal logging exists; the protein ring then stays out of the score.
   final bool proteinTracked;
+
+  /// A workout was finished today, planned or not.
+  final bool trainedToday;
 
   ItemView? get current => items.where((v) => v.status == ItemStatus.now).firstOrNull;
   ItemView? get next => items.where((v) => v.status == ItemStatus.upcoming).firstOrNull;
@@ -183,7 +191,10 @@ class TodaySnapshot {
       if (total > 0) activityFrac,
       waterFrac,
       if (proteinTracked) proteinFrac,
-      if (workout != null) workoutFrac,
+      if (workout != null)
+        workoutFrac
+      else if (trainedToday)
+        1.0, // an extra session on a rest day counts in full
     ];
     return (rings.fold<double>(0, (a, b) => a + b) / rings.length * 100).round();
   }

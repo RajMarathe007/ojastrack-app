@@ -123,7 +123,11 @@ class _NudgeCard extends StatelessWidget {
               filled: true,
               onTap: () {
                 HapticFeedback.selectionClick();
-                nudge.onAction?.call();
+                if (nudge.onOpen != null) {
+                  nudge.onOpen!(context);
+                } else {
+                  nudge.onAction?.call();
+                }
               },
             ),
           ],

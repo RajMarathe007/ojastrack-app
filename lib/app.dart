@@ -11,6 +11,8 @@ import 'features/profile/onboarding_screen.dart';
 import 'features/profile/profile_inputs.dart';
 import 'features/shell/home_shell.dart';
 import 'features/today/data/today_controller.dart';
+import 'features/train/session_screen.dart' show openWorkout;
+import 'features/train/training_controller.dart';
 import 'features/water/water_controller.dart';
 import 'state/app_state.dart';
 
@@ -29,7 +31,9 @@ class _OjasAppState extends State<OjasApp> {
   late final _app = AppState(widget.database ?? OjasDatabase());
   late final _water = WaterController(_app.db, _clock);
   late final _meals = MealController(_app.db, _clock);
-  late final _today = TodayController(_app.db, _clock, _water, _meals);
+  late final _training = TrainingController(_app.db, _clock);
+  late final _today = TodayController(_app.db, _clock, _water, _meals, _training)
+    ..openWorkout = (context, activityId) => openWorkout(context, activityId: activityId);
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
@@ -49,6 +53,7 @@ class _OjasAppState extends State<OjasApp> {
   void dispose() {
     _clock.dispose();
     _today.dispose();
+    _training.dispose();
     _meals.dispose();
     _water.dispose();
     _app.dispose();
@@ -56,38 +61,41 @@ class _OjasAppState extends State<OjasApp> {
   }
 
   @override
-  Widget build(BuildContext context) => ClockScope(
-    clock: _clock,
-    child: AppScope(
-      state: _app,
-      child: WaterScope(
-        controller: _water,
-        child: MealScope(
-          controller: _meals,
-          child: TodayScope(
-            controller: _today,
-            child: ListenableBuilder(
-              listenable: _app,
-              // The theme follows the sun (or the chosen pack) and blends between looks.
-              builder: (context, _) => ValueListenableBuilder(
-                valueListenable: _clock.phase,
-                builder: (context, phase, _) => MaterialApp(
-                  navigatorKey: _navigator,
-                  title: 'OjasTrack',
-                  debugShowCheckedModeBanner: false,
-                  theme: ojasTheme(_app.settings.pack, phase),
-                  themeAnimationDuration: const Duration(milliseconds: 1200),
-                  themeAnimationCurve: Curves.easeInOut,
-                  builder: (context, child) => PhonePreviewFrame(child: child!),
-                  home: const _Root(),
-                ),
-              ),
+  Widget build(BuildContext context) {
+    // The theme follows the sun (or the chosen pack) and blends between looks.
+    final app = ListenableBuilder(
+      listenable: _app,
+      builder: (context, _) => ValueListenableBuilder(
+        valueListenable: _clock.phase,
+        builder: (context, phase, _) => MaterialApp(
+          navigatorKey: _navigator,
+          title: 'OjasTrack',
+          debugShowCheckedModeBanner: false,
+          theme: ojasTheme(_app.settings.pack, phase),
+          themeAnimationDuration: const Duration(milliseconds: 1200),
+          themeAnimationCurve: Curves.easeInOut,
+          builder: (context, child) => PhonePreviewFrame(child: child!),
+          home: const _Root(),
+        ),
+      ),
+    );
+    return ClockScope(
+      clock: _clock,
+      child: AppScope(
+        state: _app,
+        child: WaterScope(
+          controller: _water,
+          child: MealScope(
+            controller: _meals,
+            child: TrainingScope(
+              controller: _training,
+              child: TodayScope(controller: _today, child: app),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Splash while the database opens, then onboarding or the app.

@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../domain/nutrition.dart';
 import '../domain/schedule_types.dart';
 import '../domain/settings.dart';
+import '../domain/training.dart';
 import 'db/database.dart';
 
 class ProfileRepository {
@@ -220,6 +221,141 @@ class MealRepository {
 
   Future<void> resave(String id) => (_db.update(_db.savedMeals)..where((s) => s.id.equals(id)))
       .write(SavedMealsCompanion(deletedAt: const Value(null), updatedAt: Value(DateTime.now())));
+}
+
+/// Workout plans with their exercises, and the sessions and sets you log.
+class TrainingRepository {
+  TrainingRepository(this._db);
+
+  final OjasDatabase _db;
+
+  Stream<List<WorkoutPlanRow>> watchPlans() => (_db.select(_db.workoutPlans)
+        ..where((p) => p.deletedAt.isNull())
+        ..orderBy([(p) => OrderingTerm.asc(p.position), (p) => OrderingTerm.asc(p.createdAt)]))
+      .watch();
+
+  Stream<List<PlanExerciseRow>> watchPlanExercises() => (_db.select(_db.planExercises)
+        ..where((e) => e.deletedAt.isNull())
+        ..orderBy([(e) => OrderingTerm.asc(e.position)]))
+      .watch();
+
+  /// Sessions from [fromDay] ("yyyy-mm-dd") onwards, oldest first.
+  Stream<List<SessionRow>> watchSessions(String fromDay) => (_db.select(_db.workoutSessions)
+        ..where((s) => s.deletedAt.isNull() & s.day.isBiggerOrEqualValue(fromDay))
+        ..orderBy([(s) => OrderingTerm.asc(s.startedAt)]))
+      .watch();
+
+  /// Every set you have logged (records compare against all of them).
+  Stream<List<SetLogRow>> watchSets() => (_db.select(_db.setLogs)
+        ..where((s) => s.deletedAt.isNull())
+        ..orderBy([(s) => OrderingTerm.asc(s.position), (s) => OrderingTerm.asc(s.setIndex)]))
+      .watch();
+
+  DateTime get _now => DateTime.now();
+
+  /// Creates or updates a plan and replaces its exercises with [exercises]
+  /// (kept ones by id, removed ones soft-deleted). Returns the plan id.
+  Future<String> savePlan({
+    String? id,
+    required String name,
+    required String? activityId,
+    String? iconKey,
+    int? position,
+    required List<ExerciseDraft> exercises,
+  }) =>
+      _db.transaction(() async {
+        final now = _now;
+        final String planId;
+        if (id == null) {
+          planId = (await _db.into(_db.workoutPlans).insertReturning(WorkoutPlansCompanion.insert(
+            name: name,
+            activityId: Value(activityId),
+            iconKey: Value(iconKey),
+            position: Value(position ?? 0),
+          )))
+              .id;
+        } else {
+          planId = id;
+          await (_db.update(_db.workoutPlans)..where((p) => p.id.equals(id))).write(WorkoutPlansCompanion(
+            name: Value(name),
+            activityId: Value(activityId),
+            iconKey: Value(iconKey),
+            updatedAt: Value(now),
+          ));
+        }
+        final keep = {for (final e in exercises) if (e.id != null) e.id!};
+        await (_db.update(_db.planExercises)
+              ..where((e) => e.planId.equals(planId) & e.deletedAt.isNull() & e.id.isNotIn(keep)))
+            .write(PlanExercisesCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+        for (final (i, e) in exercises.indexed) {
+          final values = PlanExercisesCompanion(
+            planId: Value(planId),
+            position: Value(i),
+            name: Value(e.name),
+            kind: Value(e.kind),
+            sets: Value(e.sets),
+            reps: Value(e.reps),
+            weightKg: Value(e.weightKg),
+            seconds: Value(e.seconds),
+            restSec: Value(e.restSec),
+            updatedAt: Value(now),
+          );
+          if (e.id == null) {
+            await _db.into(_db.planExercises).insert(values);
+          } else {
+            await (_db.update(_db.planExercises)..where((x) => x.id.equals(e.id!))).write(values);
+          }
+        }
+        return planId;
+      });
+
+  /// Soft-deletes a plan and its exercises.
+  Future<void> deletePlan(String id) => _db.transaction(() async {
+        final gone = WorkoutPlansCompanion(deletedAt: Value(_now), updatedAt: Value(_now));
+        await (_db.update(_db.workoutPlans)..where((p) => p.id.equals(id))).write(gone);
+        await (_db.update(_db.planExercises)..where((e) => e.planId.equals(id)))
+            .write(PlanExercisesCompanion(deletedAt: Value(_now), updatedAt: Value(_now)));
+      });
+
+  /// Starts a session with its sets laid out (not done yet).
+  Future<String> startSession(WorkoutSessionsCompanion session, List<SetLogsCompanion> sets) =>
+      _db.transaction(() async {
+        final id = (await _db.into(_db.workoutSessions).insertReturning(session)).id;
+        await _db.batch((b) => b.insertAll(_db.setLogs, [for (final s in sets) s.copyWith(sessionId: Value(id))]));
+        return id;
+      });
+
+  Future<String> addSet(SetLogsCompanion set) async => (await _db.into(_db.setLogs).insertReturning(set)).id;
+
+  Future<void> addSets(List<SetLogsCompanion> sets) => _db.batch((b) => b.insertAll(_db.setLogs, sets));
+
+  Future<void> updateSet(String id, SetLogsCompanion changes) =>
+      (_db.update(_db.setLogs)..where((s) => s.id.equals(id))).write(changes.copyWith(updatedAt: Value(_now)));
+
+  Future<void> removeSets(List<String> ids) => (_db.update(_db.setLogs)..where((s) => s.id.isIn(ids)))
+      .write(SetLogsCompanion(deletedAt: Value(_now), updatedAt: Value(_now)));
+
+  Future<void> restoreSets(List<String> ids) => (_db.update(_db.setLogs)..where((s) => s.id.isIn(ids)))
+      .write(SetLogsCompanion(deletedAt: const Value(null), updatedAt: Value(_now)));
+
+  /// Ends a session; sets that were never done are dropped.
+  Future<void> finishSession(String id, DateTime endedAt) => _db.transaction(() async {
+        await (_db.update(_db.workoutSessions)..where((s) => s.id.equals(id)))
+            .write(WorkoutSessionsCompanion(endedAt: Value(endedAt), updatedAt: Value(_now)));
+        await (_db.update(_db.setLogs)
+              ..where((s) => s.sessionId.equals(id) & s.done.equals(false) & s.deletedAt.isNull()))
+            .write(SetLogsCompanion(deletedAt: Value(_now), updatedAt: Value(_now)));
+      });
+
+  Future<void> updateSession(String id, WorkoutSessionsCompanion changes) =>
+      (_db.update(_db.workoutSessions)..where((s) => s.id.equals(id))).write(changes.copyWith(updatedAt: Value(_now)));
+
+  /// Soft-deletes a session; its sets stay linked so [restoreSession] brings it all back.
+  Future<void> removeSession(String id) =>
+      updateSession(id, WorkoutSessionsCompanion(deletedAt: Value(_now)));
+
+  Future<void> restoreSession(String id) =>
+      updateSession(id, const WorkoutSessionsCompanion(deletedAt: Value(null)));
 }
 
 /// Deletes everything on this device.

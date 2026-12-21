@@ -10,6 +10,8 @@ import '../../../core/widgets/glass_sheet.dart';
 import '../../../domain/schedule.dart';
 import '../../../domain/schedule_types.dart';
 import '../../plan/activity_editor.dart';
+import '../../train/session_screen.dart';
+import '../../train/training_controller.dart';
 import '../data/today_controller.dart';
 import '../data/today_models.dart';
 
@@ -130,6 +132,29 @@ class _ItemSheet extends StatelessWidget {
             const SizedBox(height: 6),
             Text('Moved from ${fmtMinutes(item.movedFrom!)} today',
                 style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+          ],
+          if (item.category == KCategory.workout && status != ItemStatus.done) ...[
+            const SizedBox(height: 18),
+            Builder(builder: (context) {
+              final training = TrainingScope.of(context);
+              final plan = training.planForActivity(item.id);
+              final live = training.active;
+              return _BigAction(
+                icon: Icons.play_arrow_rounded,
+                label: live != null
+                    ? 'Resume ${live.title}'
+                    : plan == null
+                        ? 'Start workout'
+                        : 'Start ${plan.name} · ${training.exercisesOf(plan.id).length} exercises',
+                color: KColors.workout,
+                filled: true,
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  openWorkout(nav.context, activityId: item.id);
+                },
+              );
+            }),
           ],
           const SizedBox(height: 18),
           Row(
