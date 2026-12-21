@@ -57,7 +57,7 @@ class KSettings {
   final ThemePack pack;
   final SkyPlace place;
 
-  /// Quiet hours for alerts (used from Phase 6).
+  /// Quiet hours for alerts (used from Phase 7).
   final int quietStartMin;
   final int quietEndMin;
 

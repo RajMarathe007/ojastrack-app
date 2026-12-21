@@ -54,6 +54,11 @@ Thumbs.db
 .env
 *.env.local
 
-# Go server build output (Phase 8)
+# Go server build output (Phase 9)
 /server/bin/
 /server/tmp/
+
+# Personal files (learning roadmap, notes): kept on this machine only.
+# Only the folder's README is committed.
+/private/*
+!/private/README.md

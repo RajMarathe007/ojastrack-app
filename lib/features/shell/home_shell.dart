@@ -33,7 +33,7 @@ const _tabs = [
     KColors.water,
     ComingSoonScreen(
       title: 'Progress',
-      phase: 'Phase 7',
+      phase: 'Phase 8',
       icon: Icons.insights_rounded,
       color: KColors.water,
       points: [

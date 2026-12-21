@@ -10,7 +10,7 @@ Requirements: [../daily_activity_workout_hydration_diet_requirements.md](../dail
 | Frontend | Flutter (Dart), Material 3 with a custom design system |
 | Local storage | SQLite via Drift — the phone holds the real data; works fully offline |
 | Alerts | Local exact alarms on the phone (flutter_local_notifications + workmanager); no server needed |
-| Backend | Go API (`net/http`, sqlc + pgx, goose migrations, JWT) — backup, sync, export, account delete |
+| Backend | Go API with Gin + GORM and JWT — backup, sync, export, account delete. Written by hand as the final project of the Go roadmap (Module 10), with code review |
 | Server DB / hosting | PostgreSQL on Neon free tier; Go API on Render free tier (sleeps when idle — fine for background sync) |
 | Units | kg / ml |
 | Calories | Optional height, age and sex in the profile; without them only the protein target is calculated |
@@ -42,6 +42,7 @@ Daily=127, Weekdays=31, Weekends=96, Only Monday=1, Mon & Thu=9.
 | Diet | `meal_logs` (day, time, slot, text, protein g, optional carbs, fat, kcal), `saved_meals` (text, usual slot, values). Slots are text: Breakfast, Lunch, Snack, Dinner, Post-workout, or any name you type. |
 | Targets | On the profile: auto from weight, goal and activity, with optional manual protein, calories, carbs and fat. Weekly = daily × 7, monthly = daily × 30. |
 | Workout | `workout_plans` (name, icon, link to its activity: the plan's days and time live on a scheduler activity, so it shows in Plan and Today), `plan_exercises` (name, kind weight × reps / reps / time, sets, reps, kg, seconds, rest), `workout_sessions` (day, plan, activity, title, start, end, feel), `set_logs` (session, exercise, position, set, reps, kg, seconds, rest, done). A session lays out its sets when it starts; sets not done are dropped when it finishes. |
+| Prep | `prep_tracks` (name, icon, colour, order, status active / up next / done, target date), `prep_modules` (track, order, title), `prep_lessons` (module, order, title, kind lesson / project / assessment / milestone, ticks for learned, practised, notes and interview Q&A, done at, revision step, next revision, notes text), `prep_cards` (lesson, question, answer, last result, times missed), `focus_sessions` (day, lesson, mode learn / practise / revise, start, end, planned minutes), `practice_logs` (day, lesson, title or link, difficulty), `prep_scores` (day, track, module, kind, title, score, max, notes). The daily study target lives on the profile. |
 | Water | `water_logs` (day, time, ml). The base target lives on the profile (auto 35 ml/kg or custom); each day's target adds the training bonus for that day's planned workouts. |
 | Alerts | `reminders` |
 
@@ -62,7 +63,7 @@ Totals, averages, target-hit counts and streaks are calculated from the logs wit
 - **Visuals:** animated liquid water bottle, rings merging into a Day Score orb, monthly consistency heatmap, haptics, swipe-to-complete, confetti on milestones.
 - **Android:** Material You colors from the wallpaper (or a chosen accent); home-screen widget with rings, "+250 ml" and "check off next task".
 
-Five tabs: Today · Plan · Fuel (water, meals & protein) · Train · Progress, plus a global quick-add (+) button.
+Six tabs: Today · Plan · Fuel (water, meals & protein) · Train · Prep (study & interview prep) · Progress, plus a global quick-add (+) button. The bar shows icons, with a label only on the selected tab.
 
 ## Signature features (added in Phase 1)
 
@@ -114,7 +115,58 @@ Five tabs: Today · Plan · Fuel (water, meals & protein) · Train · Progress, 
 - **Joined up:** finishing a workout ticks it off on Today, the Day Score counts an unplanned workout, the nudges say "Time for Push day" / "Push day in progress", the (+) sheet's workout tile follows what's on, and a meal soon after is filed as Post-workout.
 - **Exercise library:** about 70 exercises with muscle, kind and sensible defaults, found from how you type them ("db bench", "ohp", "rope pushdown"); any name you type works too.
 
-Rest-timer alerts while the app is in the background come with the alert engine (Phase 6).
+Rest-timer alerts while the app is in the background come with the alert engine (Phase 7).
+
+## Phase 6 plan: Study & interview prep
+
+Built around your own plan, kept in the git-ignored `private/` folder: the Go roadmap and progress in your learning handoff (the newest, so it leads), the hands-on tasks from the roadmap document, and the interview Q&A in your master notes. You keep learning with your AI tutor; OjasTrack holds the roadmap, the time, the progress and the recall. Everything lives in a new **Prep** tab.
+
+### Your Go roadmap, built in
+- A **Go backend** track with Modules 1–10 and the LinkedIn milestone, as in the handoff. Setting it up takes one tap: pick the lesson you're on (Module 2 · Lesson 4, Maps) and everything before it is ticked.
+- The `.docx` tasks become projects in the matching modules: student records CLI with JSON (Module 2 practical project), Logger interface with file and console versions plus mocks (3), concurrent downloader (5), Book CRUD API tested with Postman (8), author–book relationship with GORM (9), and the final project (10): OjasTrack's own Go backend, Phase 9.
+- Topics the `.docx` has and the handoff doesn't are added where they fit: generics (Module 3), reflection and Effective Go idioms (6), file I/O and table-driven tests (7).
+- Each lesson follows your cycle, Understanding → Coding → Practice → Recall → Interview readiness, as four ticks: **Learned · Practised · Notes saved · Interview Q&A**. A lesson is done once it's learned and practised; partial ticks show where you left off ("Lesson 3: practice pending").
+- Module assessments and projects are items of their own, with a score or a GitHub link.
+
+### Import any roadmap
+- A Markdown checklist (`## Module` headings with `- [x]` / `- [ ]` lines, the same format as the handoff's roadmap) becomes a track, with ticked lines already done. Paste it or pick a `.md` file. This is how new topics come in: ask your AI tutor for a roadmap in that format and import it.
+- Importing again updates titles and adds new lessons without losing progress.
+
+### Your notes become revision cards
+- Import the master notes file (again whenever it grows). Each lesson's notes attach to that lesson and read well on the phone (headings, code, tables), and every interview question with its answer becomes a card: about 50 from today's file.
+- Recall: read the question, answer it in your head, reveal, and mark **Got it / Shaky / Missed**.
+
+### Smart revision
+- A finished lesson comes back after 1, 3, 7, 21 and 45 days. A revision is that lesson's cards (or its notes if it has none) and takes a couple of minutes. Mostly "Got it" moves the lesson to the next step; "Missed" brings it back sooner, and those cards come first next time.
+- Today shows "4 cards due · 3 min"; the Prep tab lists everything due.
+
+### Focus timer and study time
+- 25/5 or 50/10 blocks (or your own) on the current lesson, as Learn, Practise or Revise. It runs live like a workout (ring, pause, +5 min, skip the break, a vibration and sound at the end) and logs the minutes.
+- A daily target from your 1–2 hours (90 min to start), weekly hours, a study streak, and a study block in your plan (for example weekdays 9–10:30 PM) that is ticked off once you've studied that long. Its title follows along: "Study · Go: Maps".
+- Pace and finish date: from your real pace the app forecasts when the roadmap is done (about 90 lessons and projects are left, roughly seven months at three a week) and, with a target date, says whether you're ahead or behind.
+
+### Working with your AI tutor
+- **Copy next-lesson prompt:** a ready message on the clipboard with the lesson to teach, your teaching structure (concept, mental model, syntax and examples, deep dive, common mistakes, hands-on practice, interview prep, NOTES TO SAVE with answers), what's done and what's next. Paste it into the chat to start the lesson.
+- **Copy progress:** the Completed / Current / Upcoming list, ready to paste into a conversation or the handoff file.
+
+### Practice, scores and projects
+- Practice log: coding exercises and problems per lesson, with difficulty and a link, counted per week.
+- Scores: module assessments, quizzes, mock interviews and online assessments (score out of max, notes, weak lessons, which then come back for revision sooner), with a trend line per track.
+- Projects with status and a GitHub link.
+
+### After Go: more topics
+- Tracks run in order: active, up next, done. When Go finishes (or whenever you choose) the next one starts and the study block's title follows.
+- Ready-made tracks to queue, all editable, or import your own: DSA in Go (patterns and about 100 problems), SQL & PostgreSQL, System design, Docker & Kubernetes, Redis & Kafka, Microservices & gRPC, Behavioral & resume (STAR stories).
+- LinkedIn milestone: when a track is done, a journey summary (hours, lessons, projects, scores) to write your post from.
+
+### Joined up
+- A Study ring in the Day Score on study days; nudges ("Next: Maps, start a 50-min block", "4 cards due", "Slices practice is still open"); a live focus session on Today; Start focus and Revise on the (+) sheet; a demo with a few weeks of study for the Chrome preview.
+- Background alerts for the focus timer and due revisions come with the alert engine (Phase 7).
+
+### Build order
+1. Tracks, modules and lessons, the built-in Go roadmap, Markdown import and the Prep tab.
+2. Focus timer, study time and target, the study block in your plan, Today and the Day Score.
+3. Notes and card import, revision, practice and scores, the tutor prompts, and the ready-made tracks.
 
 ## Debug-only preview tools
 
@@ -134,7 +186,8 @@ android/   Android project (application id com.ojastrack.app)
 web/       Chrome preview (includes sqlite3.wasm and drift_worker.js)
 assets/    bundled fonts
 docs/      plan, design, API contract
-server/    Go API, added in Phase 8 (cmd/api, internal/{auth,sync,export}, db/migrations, db/queries)
+private/   personal files, git-ignored (only its README is committed)
+server/    Go API (Gin + GORM), added in Phase 9 (cmd/api, internal/{auth,sync,export}, migrations)
 daily_activity_workout_hydration_diet_requirements.md   the requirements
 ```
 
@@ -148,10 +201,11 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 3 ✅ | Water tracker | Target, quick-add, daily progress |
 | 4 ✅ | Meals, protein, calculator | Per-meal/daily/weekly/monthly totals, saved meals |
 | 5 ✅ | Workouts + rest timer | Plans, set logging, sessions |
-| 6 | Alert engine | Exact-day alerts, actions, snooze, quiet hours |
-| 7 | Progress dashboard + streaks | Charts, heatmap, history |
-| 8 | Go backend | Auth, `/sync`, `/export`, account delete, deployed for free |
-| 9 | Polish, tests, release APK | Final installable app + home-screen widget |
+| 6 | Study & interview prep | Your Go roadmap with progress, focus timer, revision cards from your notes, scores and projects, more tracks after Go |
+| 7 | Alert engine | Exact-day alerts, actions, snooze, quiet hours (activities, water, protein, focus timer, revisions) |
+| 8 | Progress dashboard + streaks | Charts, heatmap, history |
+| 9 | Go backend (your final Go project) | Written by you in Gin + GORM, with code review: auth, `/sync`, `/export`, account delete, deployed for free |
+| 10 | Polish, tests, release APK | Final installable app + home-screen widget |
 
 Out of scope for now: a full food database or online nutrition lookup (the built-in table covers common foods offline), social features, server push.
 

@@ -198,7 +198,7 @@ class _QuickAddSheet extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _Tile(Icons.alarm_add_rounded, 'Set reminder', 'Alerts & quiet hours',
-                      KColors.focus, () => comingSoon('Reminders', 'Phase 6', Icons.alarm_add_rounded)),
+                      KColors.focus, () => comingSoon('Reminders', 'Phase 7', Icons.alarm_add_rounded)),
                 ),
               ],
             ),
