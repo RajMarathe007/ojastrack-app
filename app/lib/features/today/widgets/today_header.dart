@@ -67,7 +67,9 @@ class TodayHeader extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          '${fmtDate(now)} · ${snap.doneCount} of ${snap.total} done',
+          snap.total == 0
+              ? '${fmtDate(now)} · nothing planned'
+              : '${fmtDate(now)} · ${snap.doneCount} of ${snap.total} done',
           style: context.text.bodyMedium?.copyWith(color: k.inkMuted),
         ),
         if (clock.isPreviewing) ...[

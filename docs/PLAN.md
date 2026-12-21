@@ -37,12 +37,12 @@ Daily=127, Weekdays=31, Weekends=96, Only Monday=1, Mon & Thu=9.
 
 | Area | Tables |
 |---|---|
-| Profile / settings | `user_profile`, `settings` (quiet hours, theme) |
-| Scheduler | `activities` (title, category, start time, duration, rule_type, days_mask, one_time_date, active), `activity_occurrences` (date, status, rescheduled_to) |
+| Profile / settings | `profiles`, `app_settings` (quiet hours, theme, city) |
+| Scheduler | `activities` (title, category, icon, note, start, duration, repeat days/once, days_mask, once_day, active), `occurrences` (activity, day, status pending/done/missed/moved, new start, moved_to_day). No occurrence row means "as planned"; a past item that is not done counts as missed. |
 | Diet | `meal_slots`, `meal_entries` (date, slot, text, protein g, carbs, fats, kcal), `saved_meals` |
 | Targets | `nutrition_targets` (protein, carbs, fats, kcal, effective date, auto/manual) |
 | Workout | `workout_plans` (day mask), `plan_exercises`, `workout_sessions`, `set_logs` |
-| Water | `water_settings`, `water_logs` |
+| Water | `water_logs` (Phase 2), `water_settings` |
 | Alerts | `reminders` |
 
 Totals, averages, target-hit counts and streaks are calculated from the logs with SQL, not stored.
@@ -72,10 +72,21 @@ Five tabs: Today · Plan · Nutrition · Workout · Progress, plus a global quic
 - **Adaptive targets:** water target rises automatically on training days (~500 ml per hour of workout).
 - **Light nudges:** morning-light reminder after sunrise; golden-hour suggestion before sunset.
 
+## Signature features (added in Phase 2)
+
+- **Week Loom:** the next seven days side by side as vertical strips of time, with every activity as a colored thread; today shows a "now" line and done/missed shading. Tap a day to open its plan.
+- **Smart entry:** typing a title ("Morning walk", "Deep work", "Protein shake") sets the category, icon and duration automatically; anything picked by hand is never overwritten.
+- **Clash check:** the editor warns when an activity overlaps another on a shared day (including one-time items) and offers the nearest clash-free time in one tap.
+- **Starter routine:** an empty schedule offers a routine built from the profile's wake-up time, bedtime and activity level (workout days scale with activity).
+- **Missed → moved:** past items that were not done turn into "missed" automatically; one tap moves them to the next free slot today (ending at bedtime), another time, tomorrow or any day. Moving to another day creates a one-time copy there.
+- **Undo everywhere:** done, missed, moves, water and deletes can be undone from the snackbar.
+- **Real streak:** consecutive days with at least 80% of the plan done; days with nothing planned don't break it, and history ignores activities created later.
+- **Fair Day Score:** rest days leave the workout ring out; protein joins once meal logging exists (Phase 4).
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
-`?time=18:20`, `?demo=1` (sample profile), `?pack=aurora|amoled|paper|livingSky`, `?open=settings`, `?step=0..4` (onboarding).
+`?time=18:20`, `?demo=1` (sample profile, starter routine and ten days of history), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item`, `?tab=plan`, `?step=0..4` (onboarding).
 
 ## Repository layout
 
@@ -91,7 +102,7 @@ In debug/profile builds (hidden in release): the clock button on Today, and URL 
 |---|---|---|
 | 0 ✅ | Setup, repo, design system, Today-screen mockup | App opens on the phone with the navigation shell |
 | 1 ✅ | Local database, onboarding, profile and settings, bundled fonts, Living Sky, theme packs | Data survives restarts |
-| 2 | Scheduler + Today screen | Day-rule activities, complete/missed/reschedule — usable daily from here |
+| 2 ✅ | Scheduler + Today screen | Day-rule activities, complete/missed/reschedule — usable daily from here |
 | 3 | Water tracker | Target, quick-add, daily progress |
 | 4 | Meals, protein, calculator | Per-meal/daily/weekly/monthly totals, saved meals |
 | 5 | Workouts + rest timer | Plans, set logging, sessions |

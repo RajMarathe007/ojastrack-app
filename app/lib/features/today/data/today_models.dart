@@ -1,25 +1,64 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/colors.dart';
+import '../../../domain/schedule_types.dart';
 
-enum KCategory {
-  routine('Routine', Icons.self_improvement_rounded, KColors.routine),
-  focus('Focus', Icons.psychology_rounded, KColors.focus),
-  meal('Meal', Icons.restaurant_rounded, KColors.protein),
-  water('Hydration', Icons.water_drop_rounded, KColors.water),
-  workout('Workout', Icons.fitness_center_rounded, KColors.workout);
+export '../../../domain/schedule_types.dart' show KCategory;
 
-  const KCategory(this.label, this.icon, this.color);
+/// Each category keeps its color and icon everywhere in the app.
+extension KCategoryStyle on KCategory {
+  Color get color => switch (this) {
+        KCategory.routine => KColors.routine,
+        KCategory.focus => KColors.focus,
+        KCategory.meal => KColors.protein,
+        KCategory.water => KColors.water,
+        KCategory.workout => KColors.workout,
+      };
 
-  final String label;
-  final IconData icon;
-  final Color color;
+  IconData get icon => switch (this) {
+        KCategory.routine => Icons.self_improvement_rounded,
+        KCategory.focus => Icons.psychology_rounded,
+        KCategory.meal => Icons.restaurant_rounded,
+        KCategory.water => Icons.water_drop_rounded,
+        KCategory.workout => Icons.fitness_center_rounded,
+      };
 }
+
+/// Icons an activity can use, by key (stored in the database).
+const activityIcons = <String, IconData>{
+  'wake': Icons.wb_twilight,
+  'sun': Icons.wb_sunny_rounded,
+  'stretch': Icons.self_improvement_rounded,
+  'yoga': Icons.sports_gymnastics_rounded,
+  'walk': Icons.directions_walk_rounded,
+  'run': Icons.directions_run_rounded,
+  'gym': Icons.fitness_center_rounded,
+  'meal': Icons.restaurant_rounded,
+  'coffee': Icons.coffee_rounded,
+  'cook': Icons.soup_kitchen_rounded,
+  'water': Icons.water_drop_rounded,
+  'read': Icons.menu_book_rounded,
+  'work': Icons.laptop_mac_rounded,
+  'focus': Icons.psychology_rounded,
+  'study': Icons.school_rounded,
+  'meditate': Icons.spa_rounded,
+  'journal': Icons.edit_note_rounded,
+  'music': Icons.music_note_rounded,
+  'meds': Icons.medication_rounded,
+  'shower': Icons.shower_rounded,
+  'family': Icons.family_restroom_rounded,
+  'call': Icons.call_rounded,
+  'clean': Icons.cleaning_services_rounded,
+  'commute': Icons.directions_car_rounded,
+  'winddown': Icons.nights_stay_rounded,
+  'sleep': Icons.bedtime_rounded,
+};
 
 enum ItemStatus { upcoming, now, done, missed }
 
+/// One activity on one day, as the Today screen shows it.
 class TimelineItem {
-  TimelineItem({
+  const TimelineItem({
     required this.id,
     required this.title,
     required this.startMin,
@@ -28,20 +67,25 @@ class TimelineItem {
     this.subtitle,
     this.icon,
     this.proteinG = 0,
+    this.movedFrom,
   });
 
+  /// The activity id.
   final String id;
   final String title;
   final String? subtitle;
 
-  /// Minutes since midnight.
-  int startMin;
+  /// Minutes since midnight (after any reschedule today).
+  final int startMin;
   final int durationMin;
   final KCategory category;
   final IconData? icon;
 
-  /// Planned protein for meal items.
+  /// Logged protein for meal items (filled in by meal logging).
   final int proteinG;
+
+  /// The planned start, when the item was moved to a new time today.
+  final int? movedFrom;
 
   int get endMin => startMin + durationMin;
   IconData get displayIcon => icon ?? category.icon;
@@ -93,6 +137,7 @@ class TodaySnapshot {
     required this.proteinTargetG,
     required this.streakDays,
     required this.nudges,
+    this.proteinTracked = false,
   });
 
   final int nowMin;
@@ -103,6 +148,9 @@ class TodaySnapshot {
   final int proteinTargetG;
   final int streakDays;
   final List<Nudge> nudges;
+
+  /// False until meal logging exists; the protein ring then stays out of the score.
+  final bool proteinTracked;
 
   ItemView? get current => items.where((v) => v.status == ItemStatus.now).firstOrNull;
   ItemView? get next => items.where((v) => v.status == ItemStatus.upcoming).firstOrNull;
@@ -128,7 +176,15 @@ class TodaySnapshot {
         _ => 0,
       };
 
-  /// 0–100: the average of the four rings.
-  int get score =>
-      ((activityFrac + waterFrac + proteinFrac + workoutFrac) / 4 * 100).round();
+  /// 0–100: the average of the rings that apply today. Rest days leave the
+  /// workout ring out, and an empty schedule leaves the activity ring out.
+  int get score {
+    final rings = [
+      if (total > 0) activityFrac,
+      waterFrac,
+      if (proteinTracked) proteinFrac,
+      if (workout != null) workoutFrac,
+    ];
+    return (rings.fold<double>(0, (a, b) => a + b) / rings.length * 100).round();
+  }
 }

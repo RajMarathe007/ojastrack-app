@@ -24,16 +24,20 @@ class OjasApp extends StatefulWidget {
 
 class _OjasAppState extends State<OjasApp> {
   final _clock = OjasClock();
-  final _today = TodayController();
   late final _app = AppState(widget.database ?? OjasDatabase());
+  late final _today = TodayController(_app.db, _clock);
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
-    // Living Sky follows the saved city.
-    _app.addListener(() => _clock.setPlace(_app.settings.place));
-    applyDevUrlParams(_app, _clock, _navigator);
+    _app.addListener(() {
+      // Living Sky follows the saved city; free slots end at bedtime.
+      _clock.setPlace(_app.settings.place);
+      final sleep = _app.profile?.sleepMin ?? 22 * 60;
+      _today.dayEndMin = sleep < 12 * 60 ? 24 * 60 - 1 : sleep;
+    });
+    applyDevUrlParams(_app, _clock, _navigator, _today);
   }
 
   @override

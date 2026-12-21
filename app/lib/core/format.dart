@@ -31,6 +31,10 @@ String fmtCountdown(Duration d) {
   return h > 0 ? '$h:$m:$s' : '$m:$s';
 }
 
+/// "Tue 22 Dec"
+String fmtShortDate(DateTime d) =>
+    '${weekdayName(d).substring(0, 3)} ${d.day} ${_months[d.month - 1].substring(0, 3)}';
+
 /// "1h 12m", "45m".
 String fmtDuration(Duration d) {
   final h = d.inHours;
@@ -38,6 +42,9 @@ String fmtDuration(Duration d) {
   if (h == 0) return '${m}m';
   return m == 0 ? '${h}h' : '${h}h ${m}m';
 }
+
+/// Minutes → "1h 30m", "45m".
+String fmtMins(int minutes) => fmtDuration(Duration(minutes: minutes));
 
 /// 1250 → "1,250 ml".
 String fmtMl(int ml) => '${_group(ml)} ml';

@@ -6,6 +6,7 @@ import '../../core/theme/colors.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
+import '../plan/activity_editor.dart';
 import '../today/data/today_controller.dart';
 
 /// The round gradient (+) button next to the navigation bar.
@@ -112,12 +113,14 @@ class _QuickAddSheet extends StatelessWidget {
                       child: PillButton(
                         label: '+$ml',
                         color: KColors.water,
-                        onTap: () {
+                        onTap: () async {
                           HapticFeedback.lightImpact();
-                          ctrl.addWater(ml);
+                          final nav = Navigator.of(context);
+                          final id = await ctrl.addWater(ml);
+                          if (!context.mounted) return;
                           showKSnack(context, '${fmtMl(ml)} of water logged',
-                              icon: Icons.water_drop_rounded);
-                          Navigator.pop(context);
+                              icon: Icons.water_drop_rounded, onAction: () => ctrl.removeWater(id));
+                          nav.pop();
                         },
                       ),
                     ),
@@ -134,7 +137,11 @@ class _QuickAddSheet extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _Tile(Icons.event_available_rounded, 'Add activity', 'Daily, weekdays, custom',
-                      KColors.routine, () => comingSoon('Scheduling', 'Phase 2', Icons.event_available_rounded)),
+                      KColors.routine, () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    showActivityEditor(nav.context);
+                  }),
                 ),
               ],
             ),

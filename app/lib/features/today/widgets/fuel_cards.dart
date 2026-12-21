@@ -60,13 +60,18 @@ class _WaterCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ctrl = TodayScope.of(context);
-    void add(int ml) {
+    Future<void> add(int ml) async {
       HapticFeedback.lightImpact();
       final before = snap.waterMl;
-      ctrl.addWater(ml);
-      if (before < snap.waterTargetMl && before + ml >= snap.waterTargetMl) {
-        showKSnack(context, 'Hydration goal reached!', icon: Icons.celebration_rounded);
-      }
+      final id = await ctrl.addWater(ml);
+      if (!context.mounted) return;
+      final reached = before < snap.waterTargetMl && before + ml >= snap.waterTargetMl;
+      showKSnack(
+        context,
+        reached ? 'Hydration goal reached!' : '+${fmtMl(ml)} · ${fmtMl(before + ml)} today',
+        icon: reached ? Icons.celebration_rounded : Icons.water_drop_rounded,
+        onAction: () => ctrl.removeWater(id),
+      );
     }
 
     return GlassCard(

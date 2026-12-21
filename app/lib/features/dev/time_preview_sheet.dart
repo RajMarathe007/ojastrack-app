@@ -1,12 +1,20 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/db/database.dart';
 import '../../domain/profile_enums.dart';
+import '../../domain/schedule.dart';
+import '../../domain/schedule_types.dart';
 import '../../domain/settings.dart';
 import '../../state/app_state.dart';
+import '../plan/activity_editor.dart';
 import '../profile/profile_settings_screen.dart';
+import '../today/data/today_controller.dart';
+import '../today/data/today_models.dart';
+import '../today/widgets/item_sheet.dart';
 
 import '../../core/format.dart';
 import '../../core/theme/theme.dart';
@@ -19,13 +27,17 @@ import '../../core/widgets/glass_card.dart';
 const kShowTimePreview = !kReleaseMode;
 
 /// Debug-only URL parameters for the Chrome preview:
-/// `?time=18:20` preview a time, `?demo=1` create a sample profile,
-/// `?pack=aurora` pick a theme, `?open=settings` open Profile & Settings.
-/// Onboarding also reads `?step=3`.
+/// `?time=18:20` preview a time, `?demo=1` create a sample profile with a
+/// routine and some history (`?demo=empty`: profile only),
+/// `?pack=aurora` pick a theme, `?open=settings`
+/// open Profile & Settings, `?open=new` open the activity editor,
+/// `?open=item` open today's first missed item.
+/// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`.
 void applyDevUrlParams(
   AppState app,
   OjasClock clock,
   GlobalKey<NavigatorState> navigator,
+  TodayController today,
 ) {
   if (!kShowTimePreview) return;
   final q = Uri.base.queryParameters;
@@ -37,29 +49,86 @@ void applyDevUrlParams(
 
   var done = false;
   Future<void> onLoaded() async {
-    if (done || !app.loaded) return;
+    if (done || !app.loaded || !today.loaded) return;
     done = true;
     app.removeListener(onLoaded);
-    if (q['demo'] == '1' && app.needsOnboarding) {
-      await app.createProfile(ProfilesCompanion.insert(
-        name: 'Raj',
-        weightKg: 72,
-        heightCm: const Value(175),
-        birthYear: Value(DateTime.now().year - 29),
-        sex: const Value(Sex.male),
-        goal: Goal.buildMuscle,
-        activityLevel: ActivityLevel.moderate,
-      ));
-    }
+    today.removeListener(onLoaded);
+    if (q['demo'] != null) await _seedDemo(app, today, clock.now, withRoutine: q['demo'] != 'empty');
     final pack = ThemePack.values.where((p) => p.name == q['pack']).firstOrNull;
     if (pack != null) await app.setThemePack(pack);
-    if (q['open'] == 'settings') {
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      navigator.currentState?.push(ProfileSettingsScreen.route());
+    final open = q['open'];
+    if (open != null) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (open == 'settings') navigator.currentState?.push(ProfileSettingsScreen.route());
+      final ctx = navigator.currentState?.overlay?.context;
+      if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
+      if (open == 'item' && ctx != null && ctx.mounted) {
+        // The first missed item, or else the first item of the day.
+        final items = today.snapshot(clock.now).items;
+        final view = items.where((v) => v.status == ItemStatus.missed).firstOrNull ?? items.firstOrNull;
+        if (view != null) showItemSheet(ctx, view);
+      }
     }
   }
 
   app.addListener(onLoaded);
+  today.addListener(onLoaded);
+}
+
+/// A sample profile, plus the starter routine and ten days of history
+/// unless [withRoutine] is false (`?demo=empty`).
+Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool withRoutine = true}) async {
+  if (app.needsOnboarding) {
+    await app.createProfile(ProfilesCompanion.insert(
+      name: 'Raj',
+      weightKg: 72,
+      heightCm: const Value(175),
+      birthYear: Value(now.year - 29),
+      sex: const Value(Sex.male),
+      goal: Goal.buildMuscle,
+      activityLevel: ActivityLevel.moderate,
+    ));
+  }
+  if (!withRoutine || today.hasActivities) return;
+  final created = DateTime(now.year, now.month, now.day - 10);
+  await today.schedule.addAll([
+    for (final a in starterRoutine(wakeMin: 390, sleepMin: 1350, activity: ActivityLevel.moderate))
+      a.copyWith(createdAt: Value(created), updatedAt: Value(created)),
+  ]);
+  await _until(today, () => today.hasActivities);
+
+  // Five good days in a row, then a weaker one before that.
+  for (var i = 1; i <= 9; i++) {
+    final day = DateTime(now.year, now.month, now.day - i);
+    final plan = today.planOn(day);
+    final skip = i == 6 ? plan.length ~/ 2 : (i.isEven ? 1 : 0);
+    for (final p in plan.skip(skip)) {
+      await today.schedule.setOutcome(p.activity.id, dateKey(day), status: OccurrenceStatus.done);
+    }
+  }
+  // Today: everything that has ended is done, except one item left to miss.
+  final nowMin = now.hour * 60 + now.minute;
+  final past = today.planOn(now).where((p) => p.endMin <= nowMin).toList();
+  for (final (i, p) in past.indexed) {
+    if (i == 1) continue;
+    await today.schedule.setOutcome(p.activity.id, today.todayKey, status: OccurrenceStatus.done);
+  }
+  for (var m = 390; m <= nowMin; m += 120) {
+    await today.addWater(m == 390 ? 500 : 250);
+  }
+}
+
+/// Completes once [test] passes, checking whenever [l] notifies.
+Future<void> _until(Listenable l, bool Function() test) async {
+  if (test()) return;
+  final done = Completer<void>();
+  void check() {
+    if (test() && !done.isCompleted) done.complete();
+  }
+
+  l.addListener(check);
+  await done.future;
+  l.removeListener(check);
 }
 
 void showTimePreviewSheet(BuildContext context) => showModalBottomSheet<void>(

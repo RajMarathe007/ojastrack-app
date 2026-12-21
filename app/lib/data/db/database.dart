@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/profile_enums.dart';
+import '../../domain/schedule_types.dart';
 import 'connection.dart';
 
 part 'database.g.dart';
@@ -49,15 +50,88 @@ class AppSettings extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Profiles, AppSettings])
+/// Something you plan to do: a time, a duration and a day rule.
+@DataClassName('ActivityRow')
+class Activities extends Table with SyncColumns {
+  TextColumn get title => text().withLength(min: 1, max: 60)();
+  TextColumn get category => textEnum<KCategory>()();
+
+  /// Key into the activity icon set; null uses the category icon.
+  TextColumn get iconKey => text().nullable()();
+  TextColumn get note => text().nullable()();
+
+  /// Minutes since midnight.
+  IntColumn get startMin => integer()();
+  IntColumn get durationMin => integer()();
+
+  TextColumn get repeat => textEnum<RepeatKind>()();
+
+  /// Weekday bits (see DayMask) when [repeat] is "days".
+  IntColumn get daysMask => integer().withDefault(const Constant(DayMask.everyDay))();
+
+  /// "yyyy-mm-dd" when [repeat] is "once".
+  TextColumn get onceDay => text().nullable()();
+
+  /// Paused activities stay saved but do not appear in your day.
+  BoolColumn get active => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// What happened to an activity on a given day. No row means "as planned".
+@DataClassName('OccurrenceRow')
+class Occurrences extends Table with SyncColumns {
+  TextColumn get activityId => text().references(Activities, #id)();
+
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  TextColumn get status => textEnum<OccurrenceStatus>()();
+
+  /// New start time when moved within the same day.
+  IntColumn get startMin => integer().nullable()();
+
+  /// Target day when moved to another day.
+  TextColumn get movedToDay => text().nullable()();
+  DateTimeColumn get completedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {activityId, day},
+      ];
+}
+
+@DataClassName('WaterLogRow')
+class WaterLogs extends Table with SyncColumns {
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  DateTimeColumn get loggedAt => dateTime()();
+  IntColumn get ml => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DriftDatabase(tables: [Profiles, AppSettings, Activities, Occurrences, WaterLogs])
 class OjasDatabase extends _$OjasDatabase {
   OjasDatabase([QueryExecutor? executor]) : super(executor ?? openOjasConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) => m.createAll(),
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            // Phase 2: scheduling and water logging.
+            await m.createTable(activities);
+            await m.createTable(occurrences);
+            await m.createTable(waterLogs);
+          }
+        },
       );
 }

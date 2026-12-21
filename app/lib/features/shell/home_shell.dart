@@ -6,6 +6,8 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/glass_card.dart';
 import '../common/coming_soon_screen.dart';
+import '../dev/time_preview_sheet.dart' show kShowTimePreview;
+import '../plan/plan_screen.dart';
 import '../today/today_screen.dart';
 import 'quick_add.dart';
 
@@ -20,18 +22,7 @@ class _Tab {
 
 const _tabs = [
   _Tab(Icons.blur_circular_rounded, 'Today', KColors.routine, TodayScreen()),
-  _Tab(Icons.calendar_month_rounded, 'Plan', KColors.focus, ComingSoonScreen(
-    title: 'Plan',
-    phase: 'Phase 2',
-    icon: Icons.calendar_month_rounded,
-    color: KColors.focus,
-    points: [
-      'Create activities with a start time, duration and category',
-      'Daily, specific weekdays, Weekdays / Weekends presets, or one-time',
-      'Week view of your whole routine',
-      'Reschedule missed items to a free slot or another day',
-    ],
-  )),
+  _Tab(Icons.calendar_month_rounded, 'Plan', KColors.focus, PlanScreen()),
   _Tab(Icons.restaurant_rounded, 'Fuel', KColors.protein, ComingSoonScreen(
     title: 'Fuel',
     phase: 'Phases 3–4',
@@ -80,7 +71,10 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _index = 0;
+  /// Debug builds can open a tab from the URL: `?tab=plan`.
+  int _index = kShowTimePreview
+      ? _tabs.indexWhere((t) => t.label.toLowerCase() == Uri.base.queryParameters['tab']).clamp(0, _tabs.length - 1)
+      : 0;
 
   @override
   Widget build(BuildContext context) {

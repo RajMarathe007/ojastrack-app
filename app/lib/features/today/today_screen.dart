@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/time/day_phase.dart';
 import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/motion.dart';
+import '../../domain/schedule_types.dart';
 import '../../state/app_state.dart';
+import '../plan/starter_card.dart';
 import 'data/today_controller.dart';
 import 'data/today_models.dart';
 import 'widgets/day_score_card.dart';
@@ -15,7 +17,10 @@ import 'widgets/timeline_card.dart';
 import 'widgets/today_header.dart';
 import 'widgets/tomorrow_card.dart';
 
-enum _Section { header, sky, nowNext, score, nudges, fuel, timeline, tomorrow }
+enum _Section { header, starter, sky, nowNext, score, nudges, fuel, timeline, tomorrow }
+
+/// Before anything is planned: offer a starter routine first.
+const _emptyLayout = [_Section.header, _Section.starter, _Section.sky, _Section.nudges, _Section.fuel];
 
 /// The order of the Today screen changes with the sun, so what matters
 /// most right now is always at the top.
@@ -67,7 +72,10 @@ class TodayScreen extends StatelessWidget {
             ),
           );
           final phase = clock.phaseAt(now);
-          final sections = _layoutFor(phase);
+          final sections = ctrl.loaded && !ctrl.hasActivities ? _emptyLayout : _layoutFor(phase);
+          final tomorrow = [
+            for (final p in ctrl.planOn(dayOf(now).add(const Duration(days: 1)))) TodayController.itemOf(p),
+          ];
           final top = MediaQuery.paddingOf(context).top;
 
           Widget build(_Section s) => switch (s) {
@@ -78,12 +86,26 @@ class TodayScreen extends StatelessWidget {
                     wakeMin: profile.wakeMin,
                     sleepMin: profile.sleepMin,
                   ),
-                _Section.nowNext => NowNextCard(snap: snap),
+                _Section.starter => const StarterRoutineCard(),
+                _Section.nowNext => NowNextCard(snap: snap, tomorrowFirst: tomorrow.firstOrNull),
                 _Section.score => DayScoreCard(snap: snap, isReview: phase == DayPhase.night),
                 _Section.nudges => NudgeCarousel(nudges: snap.nudges),
                 _Section.fuel => FuelRow(snap: snap),
                 _Section.timeline => TimelineCard(snap: snap),
-                _Section.tomorrow => TomorrowCard(now: now),
+                _Section.tomorrow => TomorrowCard(
+                    now: now,
+                    items: tomorrow,
+                    wakeMin: profile.wakeMin,
+                    sleepMin: profile.sleepMin,
+                    proteinTargetG: targets.proteinG,
+                    waterTargetMl: app
+                        .targets(
+                          workoutMinutes: tomorrow
+                              .where((i) => i.category == KCategory.workout)
+                              .fold(0, (sum, i) => sum + i.durationMin),
+                        )!
+                        .waterMl,
+                  ),
               };
 
           return ListView(

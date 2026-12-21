@@ -16,9 +16,12 @@ DateTime _onDay(DateTime day, int minuteOfDay) =>
 
 /// Live card: what is happening now (with countdown) and what comes next.
 class NowNextCard extends StatelessWidget {
-  const NowNextCard({super.key, required this.snap});
+  const NowNextCard({super.key, required this.snap, this.tomorrowFirst});
 
   final TodaySnapshot snap;
+
+  /// Tomorrow's first item, shown once today is over.
+  final TimelineItem? tomorrowFirst;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +34,12 @@ class NowNextCard extends StatelessWidget {
         child: SizeTransition(sizeFactor: anim, alignment: Alignment.topCenter, child: child),
       ),
       child: current == null
-          ? _FreeTime(key: ValueKey('free-${snap.next?.item.id}'), next: snap.next?.item)
+          ? _FreeTime(
+              key: ValueKey('free-${snap.next?.item.id}'),
+              next: snap.next?.item,
+              emptyDay: snap.total == 0,
+              tomorrowFirst: tomorrowFirst,
+            )
           : _Now(key: ValueKey('now-${current.item.id}'), item: current.item, next: snap.next?.item),
     );
   }
@@ -136,8 +144,12 @@ class _Now extends StatelessWidget {
                 filled: true,
                 onTap: () {
                   HapticFeedback.mediumImpact();
-                  TodayScope.of(context).markDone(item);
-                  showKSnack(context, '"${item.title}" done', icon: Icons.check_circle_rounded);
+                  final ctrl = TodayScope.of(context);
+                  final before = ctrl.outcomeToday(item.id);
+                  ctrl.markDone(item);
+                  showKSnack(context, '"${item.title}" done',
+                      icon: Icons.check_circle_rounded,
+                      onAction: () => ctrl.restoreOutcome(item.id, before));
                 },
               ),
             ],
@@ -149,9 +161,11 @@ class _Now extends StatelessWidget {
 }
 
 class _FreeTime extends StatelessWidget {
-  const _FreeTime({super.key, required this.next});
+  const _FreeTime({super.key, required this.next, required this.emptyDay, this.tomorrowFirst});
 
   final TimelineItem? next;
+  final bool emptyDay;
+  final TimelineItem? tomorrowFirst;
 
   @override
   Widget build(BuildContext context) {
@@ -169,10 +183,15 @@ class _FreeTime extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('All done for today',
+                  Text(emptyDay ? 'A free day' : 'Nothing left today',
                       style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                  Text('Rest well. Tomorrow starts at 6:00 AM.',
-                      style: context.text.bodyMedium?.copyWith(color: k.inkMuted)),
+                  Text(
+                    tomorrowFirst == null
+                        ? 'Rest well.'
+                        : 'Tomorrow starts with ${tomorrowFirst!.title.toLowerCase()} '
+                            'at ${fmtMinutes(tomorrowFirst!.startMin)}.',
+                    style: context.text.bodyMedium?.copyWith(color: k.inkMuted),
+                  ),
                 ],
               ),
             ),

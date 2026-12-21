@@ -120,7 +120,13 @@ class SheetHandle extends StatelessWidget {
       );
 }
 
-void showKSnack(BuildContext context, String message, {IconData? icon}) {
+void showKSnack(
+  BuildContext context,
+  String message, {
+  IconData? icon,
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
   final messenger = ScaffoldMessenger.of(context);
   final color = Theme.of(context).snackBarTheme.contentTextStyle?.color;
   messenger
@@ -128,7 +134,11 @@ void showKSnack(BuildContext context, String message, {IconData? icon}) {
     ..showSnackBar(
       SnackBar(
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-        duration: const Duration(milliseconds: 2200),
+        duration: Duration(milliseconds: onAction == null ? 2200 : 4000),
+        persist: false,
+        action: onAction == null
+            ? null
+            : SnackBarAction(label: actionLabel ?? 'Undo', onPressed: onAction),
         content: Row(
           children: [
             if (icon != null) ...[

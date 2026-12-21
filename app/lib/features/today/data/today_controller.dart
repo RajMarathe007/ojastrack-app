@@ -1,80 +1,214 @@
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/format.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/time/ojas_clock.dart';
+import '../../../data/db/database.dart';
+import '../../../data/repositories.dart';
+import '../../../domain/profile_enums.dart';
+import '../../../domain/schedule.dart' as rules;
+import '../../../domain/schedule.dart' show PlannedItem;
+import '../../../domain/schedule_types.dart';
 import 'today_models.dart';
 
-/// Holds today's state.
+/// Live schedule, outcomes and water for today, from the local database.
 ///
-/// MOCK: the schedule is a sample day that reacts to the clock so the design
-/// can be reviewed. Targets already come from the real profile; Phase 2
-/// replaces the schedule with activities stored in the database.
+/// Also serves other days (the Plan tab and tomorrow's preview), and turns
+/// today's numbers, the schedule and the sun into nudges.
 class TodayController extends ChangeNotifier {
-  TodayController() : items = _sampleDay();
+  TodayController(OjasDatabase db, this._clock)
+      : schedule = ScheduleRepository(db),
+        water = WaterRepository(db) {
+    _day = dayOf(_clock.minutes.value);
+    _activitySub = schedule.watchActivities().listen((rows) {
+      activities = rows;
+      _activitiesLoaded = true;
+      _changed();
+    });
+    // Enough history for the streak; future days are always included.
+    final since = dateKey(_day.subtract(const Duration(days: 130)));
+    _occurrenceSub = schedule.watchOccurrences(since).listen((rows) {
+      occurrences = rows;
+      _occurrencesLoaded = true;
+      _changed();
+    });
+    _watchWater();
+    _clock.minutes.addListener(_onMinute);
+  }
 
-  final List<TimelineItem> items;
-  final int streakDays = 12;
+  final OjasClock _clock;
+  final ScheduleRepository schedule;
+  final WaterRepository water;
+
+  late final StreamSubscription<List<ActivityRow>> _activitySub;
+  late final StreamSubscription<List<OccurrenceRow>> _occurrenceSub;
+  StreamSubscription<List<WaterLogRow>>? _waterSub;
+  bool _activitiesLoaded = false;
+  bool _occurrencesLoaded = false;
+
+  late DateTime _day;
+  List<ActivityRow> activities = const [];
+  List<OccurrenceRow> occurrences = const [];
+  List<WaterLogRow> waterLogs = const [];
+  List<PlannedItem> _todayPlan = const [];
+  int streakDays = 0;
+
+  /// Free slots are looked for before this minute (follows your bedtime).
+  int dayEndMin = 22 * 60;
+
+  bool get loaded => _activitiesLoaded && _occurrencesLoaded;
+  DateTime get day => _day;
+  String get todayKey => dateKey(_day);
+  int get waterTodayMl => waterLogs.fold(0, (sum, w) => sum + w.ml);
+  bool get hasActivities => activities.isNotEmpty;
 
   /// Minutes of training planned today (drives the water bonus).
-  int get plannedWorkoutMinutes => items
-      .where((i) => i.category == KCategory.workout)
-      .fold(0, (sum, i) => sum + i.durationMin);
+  int get plannedWorkoutMinutes => _todayPlan
+      .where((p) => p.activity.category == KCategory.workout)
+      .fold(0, (sum, p) => sum + p.activity.durationMin);
 
-  /// Done / not-done choices the user made, by item id.
-  final Map<String, bool> _doneOverride = {};
-  int _manualWaterMl = 0;
+  ActivityRow? activityById(String id) => activities.where((a) => a.id == id).firstOrNull;
 
-  /// Sample items that were skipped, so the "missed" state is visible.
-  static const _sampleMissed = {'hydrate', 'read'};
+  /// The plan for any day, with what happened on it.
+  List<PlannedItem> planOn(DateTime day) => rules.planFor(day, activities, occurrences);
 
-  void addWater(int ml) {
-    _manualWaterMl += ml;
+  void _watchWater() {
+    _waterSub?.cancel();
+    _waterSub = water.watchDay(todayKey).listen((rows) {
+      waterLogs = rows;
+      notifyListeners();
+    });
+  }
+
+  void _onMinute() {
+    final d = dayOf(_clock.minutes.value);
+    if (d == _day) return;
+    _day = d; // Midnight: a new day begins.
+    waterLogs = const [];
+    _watchWater();
+    _changed();
+  }
+
+  void _changed() {
+    _todayPlan = rules.planFor(_day, activities, occurrences);
+    streakDays = rules.computeStreak(today: _day, activities: activities, occurrences: occurrences);
     notifyListeners();
   }
 
-  void toggleDone(TimelineItem item, int nowMin) {
-    _doneOverride[item.id] = _statusOf(item, nowMin) != ItemStatus.done;
-    notifyListeners();
-  }
+  // ---- Actions ----
 
-  void markDone(TimelineItem item) {
-    _doneOverride[item.id] = true;
-    notifyListeners();
-  }
+  /// Logs water; returns the entry id so it can be undone.
+  Future<String> addWater(int ml) => water.add(todayKey, ml);
 
-  void reschedule(TimelineItem item, int startMin) {
-    item.startMin = startMin;
-    _doneOverride.remove(item.id);
-    notifyListeners();
-  }
+  Future<void> removeWater(String id) => water.remove(id);
 
-  /// First 15-minute-aligned gap of [durationMin] after [fromMin], before 10 PM.
-  int? findFreeSlot(int fromMin, int durationMin, {String? excludeId}) {
-    var t = ((fromMin + 14) ~/ 15) * 15;
-    while (t + durationMin <= 22 * 60) {
-      final start = t;
-      final clash = items.any((i) =>
-          i.id != excludeId && start < i.endMin && i.startMin < start + durationMin);
-      if (!clash) return t;
-      t += 15;
+  PlannedItem? _planned(TimelineItem item) =>
+      _todayPlan.where((p) => p.activity.id == item.id).firstOrNull;
+
+  /// A start time moved within today, kept when marking done or missed.
+  int? _movedStart(TimelineItem item) => _planned(item)?.occurrence?.startMin;
+
+  Future<void> toggleDone(TimelineItem item) async {
+    final p = _planned(item);
+    if (p == null) return;
+    if (p.isDone) {
+      final moved = p.occurrence?.startMin;
+      if (moved != null) {
+        await schedule.setOutcome(item.id, todayKey, status: OccurrenceStatus.pending, startMin: moved);
+      } else {
+        await schedule.clearOutcome(item.id, todayKey);
+      }
+    } else {
+      await markDone(item);
     }
-    return null;
   }
 
-  ItemStatus _statusOf(TimelineItem it, int nowMin) {
-    final override = _doneOverride[it.id];
-    if (override == true) return ItemStatus.done;
-    if (nowMin < it.startMin) return ItemStatus.upcoming;
-    if (nowMin < it.endMin) return ItemStatus.now;
-    if (override == false || _sampleMissed.contains(it.id)) return ItemStatus.missed;
-    return ItemStatus.done; // Sample data: past items count as done.
+  Future<void> markDone(TimelineItem item) => schedule.setOutcome(item.id, todayKey,
+      status: OccurrenceStatus.done, startMin: _movedStart(item));
+
+  Future<void> markMissed(TimelineItem item) => schedule.setOutcome(item.id, todayKey,
+      status: OccurrenceStatus.missed, startMin: _movedStart(item));
+
+  /// Undo any outcome or time change for today.
+  Future<void> resetToday(TimelineItem item) => schedule.clearOutcome(item.id, todayKey);
+
+  /// Today's recorded outcome for an activity, if any (used for undo).
+  OccurrenceRow? outcomeToday(String activityId) =>
+      _todayPlan.where((p) => p.activity.id == activityId).firstOrNull?.occurrence;
+
+  /// Puts back an outcome captured with [outcomeToday].
+  Future<void> restoreOutcome(String activityId, OccurrenceRow? previous) => previous == null
+      ? schedule.clearOutcome(activityId, todayKey)
+      : schedule.setOutcome(activityId, todayKey,
+          status: previous.status, startMin: previous.startMin, movedToDay: previous.movedToDay);
+
+  /// Moves the item to [startMin] later today.
+  Future<void> reschedule(TimelineItem item, int startMin) => schedule.setOutcome(item.id, todayKey,
+      status: OccurrenceStatus.pending, startMin: startMin);
+
+  /// Moves today's item to another day as a one-time activity.
+  Future<void> moveToDay(TimelineItem item, DateTime day, int startMin) async {
+    final a = activityById(item.id);
+    if (a == null) return;
+    await schedule.moveToDay(a, todayKey, dateKey(day), startMin);
   }
 
-  /// Sample water log: 500 ml on waking, then 250 ml every two hours.
-  int _sampleWater(int nowMin) =>
-      nowMin < 375 ? 0 : math.min(2500, 500 + ((nowMin - 375) ~/ 120) * 250);
+  Future<String> addActivity(ActivitiesCompanion a) => schedule.add(a);
+
+  Future<void> updateActivity(String id, ActivitiesCompanion changes) => schedule.update(id, changes);
+
+  Future<void> deleteActivity(String id) => schedule.delete(id);
+
+  /// Fills an empty schedule with a routine built from your rhythm.
+  Future<void> addStarterRoutine({
+    required int wakeMin,
+    required int sleepMin,
+    required ActivityLevel activity,
+  }) =>
+      schedule.addAll(rules.starterRoutine(wakeMin: wakeMin, sleepMin: sleepMin, activity: activity));
+
+  /// First free 15-minute-aligned slot today after [fromMin].
+  int? findFreeSlot(int fromMin, int durationMin, {String? excludeId}) => rules.findFreeSlot(
+        [
+          for (final p in _todayPlan)
+            if (p.activity.id != excludeId) (p.startMin, p.endMin),
+        ],
+        fromMin,
+        durationMin,
+        dayEndMin: dayEndMin,
+      );
+
+  // ---- Snapshot ----
+
+  static ItemStatus statusOf(PlannedItem p, int nowMin) {
+    switch (p.occurrence?.status) {
+      case OccurrenceStatus.done:
+        return ItemStatus.done;
+      case OccurrenceStatus.missed:
+        return ItemStatus.missed;
+      default:
+        if (nowMin < p.startMin) return ItemStatus.upcoming;
+        if (nowMin < p.endMin) return ItemStatus.now;
+        return ItemStatus.missed; // Its time passed and it was not done.
+    }
+  }
+
+  static TimelineItem itemOf(PlannedItem p) {
+    final a = p.activity;
+    final moved = p.occurrence?.startMin;
+    return TimelineItem(
+      id: a.id,
+      title: a.title,
+      subtitle: a.note,
+      startMin: p.startMin,
+      durationMin: a.durationMin,
+      category: a.category,
+      icon: activityIcons[a.iconKey],
+      movedFrom: moved != null && moved != a.startMin ? a.startMin : null,
+    );
+  }
 
   TodaySnapshot snapshot(
     DateTime now, {
@@ -84,19 +218,14 @@ class TodayController extends ChangeNotifier {
     SkyInfo? sky,
   }) {
     final nowMin = now.hour * 60 + now.minute;
-    final sorted = [...items]..sort((a, b) => a.startMin.compareTo(b.startMin));
-    final views = [for (final it in sorted) ItemView(it, _statusOf(it, nowMin))];
-    final protein = views
-        .where((v) => v.item.category == KCategory.meal && v.status == ItemStatus.done)
-        .fold<int>(0, (sum, v) => sum + v.item.proteinG);
-    final water = _sampleWater(nowMin) + _manualWaterMl;
+    final views = [for (final p in _todayPlan) ItemView(itemOf(p), statusOf(p, nowMin))];
 
     TodaySnapshot build(List<Nudge> nudges) => TodaySnapshot(
           nowMin: nowMin,
           items: views,
-          waterMl: water,
+          waterMl: waterTodayMl,
           waterTargetMl: waterTargetMl,
-          proteinG: protein,
+          proteinG: 0,
           proteinTargetG: proteinTargetG,
           streakDays: streakDays,
           nudges: nudges,
@@ -150,38 +279,25 @@ class TodayController extends ChangeNotifier {
       out.add(Nudge(
         icon: Icons.update_rounded,
         color: KColors.danger,
-        title: 'Missed: ${m.title}',
+        title: missed.length == 1 ? 'Missed: ${m.title}' : '${missed.length} missed · ${m.title}',
         body: slot == null
-            ? 'No free slot left today. Move it to tomorrow?'
+            ? 'No free slot left today. Move it to tomorrow from the timeline.'
             : 'You have a free slot at ${fmtMinutes(slot)}. Move it there?',
         actionLabel: slot == null ? null : 'Move',
         onAction: slot == null ? null : () => reschedule(m, slot),
       ));
     }
 
-    final meals = s.upcomingMeals;
-    if (s.proteinLeft <= 0) {
-      out.add(Nudge(
-        icon: Icons.emoji_events_rounded,
-        color: KColors.protein,
-        title: 'Protein target hit',
-        body: '${s.proteinG} g today. Great fuel for recovery.',
-      ));
-    } else if (meals.isNotEmpty) {
-      final aim = (s.proteinLeft / meals.length).round();
-      final next = meals.first.item;
+    final meals = s.items.where((v) => v.item.category == KCategory.meal).toList();
+    final nextMeal = s.upcomingMeals.firstOrNull?.item;
+    if (meals.isNotEmpty && nextMeal != null) {
+      final aim = (s.proteinTargetG / meals.length).round();
       out.add(Nudge(
         icon: Icons.restaurant_rounded,
         color: KColors.protein,
-        title: '${s.proteinG} / ${s.proteinTargetG} g protein',
-        body: 'Aim for about $aim g at ${next.title.toLowerCase()} (${fmtMinutes(next.startMin)}).',
-      ));
-    } else {
-      out.add(Nudge(
-        icon: Icons.restaurant_rounded,
-        color: KColors.protein,
-        title: '${s.proteinLeft} g protein short',
-        body: 'A whey shake or a bowl of curd closes the gap.',
+        title: 'About $aim g protein per meal',
+        body: '${s.proteinTargetG} g over ${meals.length} meals. Next: '
+            '${nextMeal.title.toLowerCase()} at ${fmtMinutes(nextMeal.startMin)}.',
       ));
     }
 
@@ -220,66 +336,55 @@ class TodayController extends ChangeNotifier {
             icon: Icons.fitness_center_rounded,
             color: KColors.workout,
             title: '${w.item.title} at ${fmtMinutes(w.item.startMin)}',
-            body: 'Eat some carbs 1–2 h before. Your rest timer is ready.',
+            body: 'Eat some carbs 1–2 h before and keep water close.',
           ),
         ItemStatus.now => const Nudge(
             icon: Icons.fitness_center_rounded,
             color: KColors.workout,
             title: 'Workout in progress',
-            body: 'Log your sets as you go. You have got this.',
+            body: 'Tick it off when you finish. You have got this.',
           ),
         ItemStatus.done => const Nudge(
             icon: Icons.fitness_center_rounded,
             color: KColors.workout,
             title: 'Workout done',
-            body: 'Log a protein-rich meal within the hour.',
+            body: 'Have a protein-rich meal within the hour.',
           ),
         ItemStatus.missed => const Nudge(
             icon: Icons.fitness_center_rounded,
             color: KColors.workout,
             title: 'Workout missed',
-            body: 'Move it to tomorrow morning?',
+            body: 'Tap it in the timeline to move it to tomorrow.',
           ),
       });
     }
 
-    out.add(Nudge(
-      icon: Icons.local_fire_department_rounded,
-      color: KColors.streak,
-      title: '$streakDays-day streak',
-      body: 'Finish 80% of today to keep it going.',
-    ));
+    if (s.total > 0) {
+      out.add(s.streakDays > 0
+          ? Nudge(
+              icon: Icons.local_fire_department_rounded,
+              color: KColors.streak,
+              title: '${s.streakDays}-day streak',
+              body: 'Finish 80% of today to keep it going.',
+            )
+          : const Nudge(
+              icon: Icons.local_fire_department_rounded,
+              color: KColors.streak,
+              title: 'Start a streak today',
+              body: 'Finish 80% of your plan and day one is yours.',
+            ));
+    }
     return out;
   }
 
-  static List<TimelineItem> _sampleDay() => [
-        TimelineItem(id: 'wake', title: 'Wake up & hydrate', startMin: 360, durationMin: 15,
-            category: KCategory.routine, subtitle: '500 ml water', icon: Icons.wb_twilight),
-        TimelineItem(id: 'stretch', title: 'Mobility & stretch', startMin: 380, durationMin: 20,
-            category: KCategory.routine),
-        TimelineItem(id: 'breakfast', title: 'Breakfast', startMin: 450, durationMin: 20,
-            category: KCategory.meal, subtitle: '3 eggs, 2 slices whole wheat toast', proteinG: 32),
-        TimelineItem(id: 'deepwork', title: 'Deep work', startMin: 570, durationMin: 120,
-            category: KCategory.focus, subtitle: 'Phone on Do Not Disturb'),
-        TimelineItem(id: 'hydrate', title: 'Hydration check', startMin: 690, durationMin: 5,
-            category: KCategory.water, subtitle: 'Drink 500 ml'),
-        TimelineItem(id: 'lunch', title: 'Lunch', startMin: 780, durationMin: 30,
-            category: KCategory.meal, subtitle: '150 g grilled chicken & rice', proteinG: 38),
-        TimelineItem(id: 'read', title: 'Read 20 pages', startMin: 870, durationMin: 30,
-            category: KCategory.focus, icon: Icons.menu_book_rounded),
-        TimelineItem(id: 'snack', title: 'Snack', startMin: 975, durationMin: 15,
-            category: KCategory.meal, subtitle: 'Greek yogurt & almonds', proteinG: 18),
-        TimelineItem(id: 'workout', title: 'Push day', startMin: 1050, durationMin: 60,
-            category: KCategory.workout, subtitle: 'Chest & triceps · 5 exercises'),
-        TimelineItem(id: 'postworkout', title: 'Post-workout', startMin: 1125, durationMin: 15,
-            category: KCategory.meal, subtitle: 'Whey shake & banana', proteinG: 28),
-        TimelineItem(id: 'dinner', title: 'Dinner', startMin: 1230, durationMin: 30,
-            category: KCategory.meal, subtitle: 'Paneer bhurji & 2 rotis', proteinG: 26),
-        TimelineItem(id: 'winddown', title: 'Wind down', startMin: 1320, durationMin: 30,
-            category: KCategory.routine, subtitle: 'No screens', icon: Icons.spa_rounded),
-        TimelineItem(id: 'sleep', title: 'Lights out', startMin: 1350, durationMin: 15,
-            category: KCategory.routine, icon: Icons.bedtime_rounded),
-      ];
+  @override
+  void dispose() {
+    _clock.minutes.removeListener(_onMinute);
+    _activitySub.cancel();
+    _occurrenceSub.cancel();
+    _waterSub?.cancel();
+    super.dispose();
+  }
 }
 
 class TodayScope extends InheritedNotifier<TodayController> {

@@ -9,6 +9,7 @@ import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/motion.dart';
 import '../data/today_controller.dart';
 import '../data/today_models.dart';
+import 'item_sheet.dart';
 
 /// The day's schedule as a vertical timeline. Swipe right or tap to complete.
 class TimelineCard extends StatelessWidget {
@@ -39,7 +40,7 @@ class TimelineCard extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.only(left: 6, top: 2, bottom: 12),
-            child: Text('Swipe right to complete · tap to toggle',
+            child: Text('Swipe right to complete · left to move · tap for more',
                 style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
           ),
           for (final (i, v) in items.indexed)
@@ -80,12 +81,18 @@ class _TimelineRow extends StatelessWidget {
 
     void toggle() {
       HapticFeedback.mediumImpact();
-      ctrl.toggleDone(item, nowMin);
+      final before = ctrl.outcomeToday(item.id);
+      ctrl.toggleDone(item);
+      if (!isDone) {
+        showKSnack(context, '"${item.title}" done',
+            icon: Icons.check_circle_rounded, onAction: () => ctrl.restoreOutcome(item.id, before));
+      }
     }
 
     final meta = [
-      '${item.durationMin} min',
+      fmtMins(item.durationMin),
       if (item.proteinG > 0) '${item.proteinG} g protein',
+      if (item.movedFrom != null) 'moved from ${fmtMinutes(item.movedFrom!)}',
       item.subtitle ?? item.category.label,
     ].join(' · ');
 
@@ -94,7 +101,7 @@ class _TimelineRow extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: toggle,
+        onTap: () => showItemSheet(context, view),
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Row(
@@ -128,15 +135,7 @@ class _TimelineRow extends StatelessWidget {
                 PillButton(
                   label: 'Move',
                   color: KColors.danger,
-                  onTap: () {
-                    final slot = ctrl.findFreeSlot(nowMin, item.durationMin, excludeId: item.id);
-                    if (slot == null) {
-                      showKSnack(context, 'No free slot left today', icon: Icons.event_busy_rounded);
-                    } else {
-                      ctrl.reschedule(item, slot);
-                      showKSnack(context, 'Moved to ${fmtMinutes(slot)}', icon: Icons.update_rounded);
-                    }
-                  },
+                  onTap: () => moveToFreeSlot(context, item),
                 ),
               ],
             ],
@@ -195,12 +194,35 @@ class _TimelineRow extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 6),
               child: Dismissible(
                 key: ValueKey('swipe-${item.id}'),
-                direction: DismissDirection.startToEnd,
-                dismissThresholds: const {DismissDirection.startToEnd: 0.3},
-                confirmDismiss: (_) async {
-                  toggle();
+                dismissThresholds: const {
+                  DismissDirection.startToEnd: 0.3,
+                  DismissDirection.endToStart: 0.3,
+                },
+                confirmDismiss: (direction) async {
+                  if (direction == DismissDirection.startToEnd) {
+                    toggle();
+                  } else {
+                    HapticFeedback.selectionClick();
+                    showItemSheet(context, view);
+                  }
                   return false;
                 },
+                secondaryBackground: Container(
+                  decoration: BoxDecoration(
+                    color: KColors.focus.withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 16),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Text('Move', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                      SizedBox(width: 6),
+                      Icon(Icons.update_rounded, color: Colors.white),
+                    ],
+                  ),
+                ),
                 background: Container(
                   decoration: BoxDecoration(
                     color: (isDone ? k.inkMuted : KColors.success).withValues(alpha: 0.85),
