@@ -15,7 +15,7 @@ Requirements: [../daily_activity_workout_hydration_diet_requirements.md](../dail
 | Units | kg / ml |
 | Calories | Optional height, age and sex in the profile; without them only the protein target is calculated |
 | State | Flutter built-ins (`InheritedNotifier` + `ChangeNotifier` + Drift streams) instead of Riverpod: fewer dependencies, enough for one user |
-| Fonts | Inter + Outfit bundled in `app/assets/fonts` (SIL OFL); never downloaded at runtime |
+| Fonts | Inter + Outfit bundled in `assets/fonts` (SIL OFL); never downloaded at runtime |
 
 ## Architecture
 
@@ -99,10 +99,17 @@ In debug/profile builds (hidden in release): the clock button on Today, and URL 
 
 ## Repository layout
 
+One repository, [github.com/RajMarathe007/ojastrack-app](https://github.com/RajMarathe007/ojastrack-app). The Flutter app sits at the root, so a fresh clone runs with `flutter pub get` and `flutter run`.
+
 ```
-/app     Flutter app (lib/features/{today,plan,nutrition,workout,water,progress,settings}, lib/data, lib/core)
-/server  Go API (cmd/api, internal/{auth,sync,export}, db/migrations, db/queries)
-/docs    plan, design, API contract
+lib/       app code: core/, data/, domain/, features/{today,plan,fuel,water,profile,shell,common,dev}
+test/      unit and widget tests (import the app as package:ojastrack/...)
+android/   Android project (application id com.ojastrack.app)
+web/       Chrome preview (includes sqlite3.wasm and drift_worker.js)
+assets/    bundled fonts
+docs/      plan, design, API contract
+server/    Go API, added in Phase 8 (cmd/api, internal/{auth,sync,export}, db/migrations, db/queries)
+daily_activity_workout_hydration_diet_requirements.md   the requirements
 ```
 
 ## Phases
