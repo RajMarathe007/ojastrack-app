@@ -17,8 +17,10 @@ import '../../domain/prep_library.dart';
 import '../../domain/prep_types.dart';
 import '../../domain/schedule_types.dart';
 import '../train/train_widgets.dart' show InfoChip;
+import 'focus_screen.dart';
 import 'prep_controller.dart';
 import 'prep_widgets.dart';
+import 'revision_screen.dart';
 import 'track_screen.dart';
 
 /// Opens a text file (such as a Markdown roadmap or notes) and returns its text.
@@ -696,6 +698,37 @@ class _LessonBody extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
+              if (prep.live == null)
+                PillButton(
+                  label: 'Start focus',
+                  icon: Icons.timer_rounded,
+                  color: KColors.study,
+                  filled: true,
+                  onTap: () {
+                    final nav = Navigator.of(context)..pop();
+                    openFocus(nav.context, lesson: l);
+                  },
+                ),
+              if (l.doneAt != null && l.kind == LessonKind.lesson)
+                PillButton(
+                  label: 'Revise now',
+                  icon: Icons.replay_rounded,
+                  color: KColors.study,
+                  onTap: () {
+                    final nav = Navigator.of(context)..pop();
+                    openRevision(nav.context, lessons: [l]);
+                  },
+                ),
+              if (l.notes != null || cards > 0)
+                PillButton(
+                  label: cards > 0 ? 'Notes & Q&A' : 'Notes',
+                  icon: Icons.sticky_note_2_rounded,
+                  color: KColors.study,
+                  onTap: () {
+                    final nav = Navigator.of(context)..pop();
+                    nav.push(LessonNotesScreen.route(l.id));
+                  },
+                ),
               PillButton(
                 label: 'Copy lesson prompt',
                 icon: Icons.auto_awesome_rounded,

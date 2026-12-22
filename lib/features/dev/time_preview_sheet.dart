@@ -21,6 +21,8 @@ import '../meals/targets_sheet.dart';
 import '../plan/activity_editor.dart';
 import '../prep/focus_screen.dart';
 import '../prep/prep_controller.dart';
+import '../prep/prep_log_sheets.dart';
+import '../prep/revision_screen.dart';
 import '../prep/prep_sheets.dart';
 import '../prep/track_screen.dart';
 import '../profile/profile_settings_screen.dart';
@@ -59,7 +61,9 @@ double devInitialScroll() =>
 /// `?open=lesson` its current lesson, `?open=library` the track library,
 /// `?open=setup` the Go roadmap setup, `?open=import` the roadmap import,
 /// `?open=start` the focus sheet, `?open=focus` a focus block (started
-/// now), `?open=log` the study time log.
+/// now), `?open=log` the study time log, `?open=revise` today's revision,
+/// `?open=notes` a lesson's notes and Q&A, `?open=importnotes` the notes
+/// import, `?open=practice` / `?open=score` their logs.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`, and
 /// Fuel reads `?view=meals`.
 void applyDevUrlParams(
@@ -106,6 +110,12 @@ void applyDevUrlParams(
       if (open == 'lesson' && lesson != null && ctx != null && ctx.mounted) showLessonSheet(ctx, lesson.id);
       if (open == 'start' && ctx != null && ctx.mounted) showFocusStart(ctx, lesson: lesson);
       if (open == 'log' && ctx != null && ctx.mounted) showLogStudySheet(ctx);
+      if (open == 'revise' && ctx != null && ctx.mounted) openRevision(ctx);
+      if (open == 'importnotes' && track != null && ctx != null && ctx.mounted) showNotesImport(ctx, track.id);
+      if (open == 'practice' && ctx != null && ctx.mounted) showPracticeSheet(ctx);
+      if (open == 'score' && ctx != null && ctx.mounted) showScoreSheet(ctx);
+      final withCards = [for (final t in prep.tracks) ...prep.itemsOf(t.id)].where((l) => prep.cardsOf(l.id).isNotEmpty).firstOrNull;
+      if (open == 'notes' && withCards != null) navigator.currentState?.push(LessonNotesScreen.route(withCards.id));
       if (open == 'focus') {
         await prep.startFocus(lesson: lesson, mode: suggestedMode(lesson, prep.todayKey));
         await waitForLive(prep);
@@ -234,7 +244,79 @@ Future<void> _seedPrep(PrepController prep, TodayController today, DateTime now)
     if (m > 0) await prep.logTime(day: DateTime(d.year, d.month, d.day - i - 1), minutes: m);
   }
   await prep.logTime(day: d, minutes: 35, lesson: current);
+
+  // Sample notes with interview cards, and a few lessons due today.
+  await prep.importNotes(id, _demoNotes);
+  await _until(prep, () => prep.cardCount > 0);
+  final due = {'Variables', 'Constants', 'Zero values', 'Arrays'};
+  await prep.repo.updateLessons({
+    for (final l in prep.itemsOf(id))
+      if (due.contains(l.title)) l.id: PrepLessonsCompanion(nextReview: Value(dateKey(d))),
+  });
+  for (final (title, level) in const [('Two Sum', Difficulty.easy), ('Rotate array', Difficulty.medium), ('Merge intervals', Difficulty.medium)]) {
+    await prep.addPractice(title: title, difficulty: level, link: 'https://example.com/${title.toLowerCase().replaceAll(' ', '-')}');
+  }
+  final m1 = prep.modulesOf(id).first;
+  for (final (i, s) in const [62.0, 70.0, 68.0, 81.0].indexed) {
+    await prep.addScore(
+      kind: i == 3 ? ScoreKind.assessment : ScoreKind.quiz,
+      title: i == 3 ? 'Module 1 assessment' : 'Basics quiz ${i + 1}',
+      score: s,
+      maxScore: 100,
+      moduleId: m1.id,
+    );
+  }
 }
+
+/// Made-up notes in the usual shape: modules, lessons and interview questions.
+const _demoNotes = '''
+# MODULE 1 — GO BASICS
+
+# LESSON 2 — Variables
+
+Declared with var, or := inside functions. Types are fixed at compile time.
+
+### Q1. What is the difference between var and :=?
+
+var works at package level and lets you leave out the value; := declares and assigns inside functions only.
+
+### Q2. Can you redeclare a variable with :=?
+
+Only if at least one new variable is on the left, in the same scope.
+
+# LESSON 3 — Constants
+
+Constants are evaluated at compile time; iota counts up inside a const block.
+
+**Q: What is iota?**
+A counter that starts at 0 in each const block and goes up by one per line.
+
+# LESSON 5 — Zero values
+
+Every type has a zero value: 0, "", false, nil.
+
+**Q: What is the zero value of a slice?**
+nil, with length 0. You can append to it.
+
+# MODULE 2 — COLLECTIONS
+
+# LESSON 1 — Arrays
+
+Arrays have a fixed length that is part of their type, and they are copied on assignment.
+
+```go
+a := [3]int{1, 2, 3}
+b := a // a full copy
+```
+
+### Q1. Why are arrays rarely used directly?
+
+Their size is part of the type and they copy by value; slices are more flexible.
+
+### Q2. Is [3]int the same type as [4]int?
+
+No. The length is part of the type, so they are different types.
+''';
 
 /// A Push · Pull · Legs week in place of the starter workout, and three
 /// weeks of sessions that get a little stronger every week.

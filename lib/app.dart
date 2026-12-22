@@ -9,6 +9,7 @@ import 'features/dev/time_preview_sheet.dart';
 import 'features/meals/meal_controller.dart';
 import 'features/prep/focus_screen.dart' show openFocus;
 import 'features/prep/prep_controller.dart';
+import 'features/prep/revision_screen.dart' show openRevision;
 import 'features/profile/onboarding_screen.dart';
 import 'features/profile/profile_inputs.dart';
 import 'features/shell/home_shell.dart';
@@ -37,7 +38,8 @@ class _OjasAppState extends State<OjasApp> {
   late final _prep = PrepController(_app.db, _clock);
   late final _today = TodayController(_app.db, _clock, _water, _meals, _training, _prep)
     ..openWorkout = ((context, activityId) => openWorkout(context, activityId: activityId))
-    ..openFocus = ((context) => openFocus(context));
+    ..openFocus = ((context) => openFocus(context))
+    ..openRevision = ((context) => openRevision(context));
   final _navigator = GlobalKey<NavigatorState>();
 
   @override

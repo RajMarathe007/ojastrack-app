@@ -17,6 +17,7 @@ import '../../domain/prep_types.dart';
 import '../../domain/schedule_types.dart';
 import '../train/train_widgets.dart' show InfoChip;
 import 'prep_controller.dart';
+import 'prep_log_sheets.dart';
 import 'prep_sheets.dart';
 import 'prep_widgets.dart';
 
@@ -73,6 +74,10 @@ class _TrackScreenState extends State<TrackScreen> {
         if (style != null) await prep.setTeachingStyle(t, style.trim() == defaultTeachingStyle.trim() ? null : style);
       case 'roadmap':
         await showRoadmapImport(context, trackId: t.id);
+      case 'notes':
+        await showNotesImport(context, t.id);
+      case 'summary':
+        await copyText(context, prep.summaryFor(t.id), 'Copied · ask your AI tutor to turn it into a post');
       case 'module':
         final title = await askText(context, title: 'New module', hint: 'e.g. Generics', action: 'Add');
         if (title != null) await prep.addModule(t.id, title);
@@ -132,7 +137,7 @@ class _TrackScreenState extends State<TrackScreen> {
             final current = prep.currentLesson(t.id);
             final sections = <Widget>[
               _TopBar(track: t, onMenu: (v) => _menu(v, t)),
-              _ProgressCard(track: t, onTarget: () => _pickTarget(t)),
+              _ProgressCard(track: t, onTarget: () => _pickTarget(t), onSummary: () => _menu('summary', t)),
               if (current != null) _CurrentCard(lesson: current),
               if (modules.isEmpty)
                 GlassCard(
@@ -172,6 +177,8 @@ class _TrackScreenState extends State<TrackScreen> {
                     label: const Text('Add module'),
                   ),
                 ),
+              if (prep.itemsOf(t.id).any((l) => l.kind == LessonKind.project))
+                _ProjectsCard(projects: [for (final l in prep.itemsOf(t.id)) if (l.kind == LessonKind.project) l]),
             ];
             return ListView(
               physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
@@ -231,7 +238,9 @@ class _TopBar extends StatelessWidget {
             const PopupMenuItem(value: 'where', child: Text('Set where I am')),
             PopupMenuItem(value: 'target', child: Text(t.targetDay == null ? 'Set a target date' : 'Change target date')),
             const PopupMenuItem(value: 'module', child: Text('Add module')),
+            const PopupMenuItem(value: 'notes', child: Text('Import notes')),
             const PopupMenuItem(value: 'roadmap', child: Text('Update from a roadmap')),
+            const PopupMenuItem(value: 'summary', child: Text('Copy journey summary')),
             const PopupMenuItem(value: 'style', child: Text('Teaching style')),
             const PopupMenuItem(value: 'rename', child: Text('Rename')),
             if (t.status == TrackStatus.next) const PopupMenuItem(value: 'active', child: Text('Study it now')),
@@ -245,10 +254,11 @@ class _TopBar extends StatelessWidget {
 }
 
 class _ProgressCard extends StatelessWidget {
-  const _ProgressCard({required this.track, required this.onTarget});
+  const _ProgressCard({required this.track, required this.onTarget, required this.onSummary});
 
   final PrepTrackRow track;
   final VoidCallback onTarget;
+  final VoidCallback onSummary;
 
   @override
   Widget build(BuildContext context) {
@@ -303,13 +313,21 @@ class _ProgressCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          if (p.complete)
+          if (p.complete) ...[
             Row(children: [
               const Icon(Icons.emoji_events_rounded, color: KColors.study),
               const SizedBox(width: 8),
               Expanded(child: Text('Finished. Revision keeps it fresh.', style: context.text.bodyMedium)),
-            ])
-          else ...[
+            ]),
+            const SizedBox(height: 10),
+            PillButton(
+              label: 'Copy journey summary',
+              icon: Icons.campaign_rounded,
+              color: KColors.study,
+              filled: true,
+              onTap: onSummary,
+            ),
+          ] else ...[
             _Line(
               icon: Icons.speed_rounded,
               text: pace > 0
@@ -344,6 +362,62 @@ class _ProgressCard extends StatelessWidget {
   }
 
   static String _one(double v) => v >= 10 ? v.toStringAsFixed(0) : v.toStringAsFixed(1).replaceAll('.0', '');
+}
+
+/// The track's projects: done or not, and their links.
+class _ProjectsCard extends StatelessWidget {
+  const _ProjectsCard({required this.projects});
+
+  final List<PrepLessonRow> projects;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final done = projects.where((p) => p.doneAt != null).length;
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            sectionLabel(context, 'PROJECTS'),
+            const Spacer(),
+            Text('$done of ${projects.length}',
+                style: context.text.labelLarge?.copyWith(color: k.inkMuted, fontWeight: FontWeight.w800)),
+            const SizedBox(width: 8),
+          ]),
+          const SizedBox(height: 4),
+          for (final p in projects)
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => showLessonSheet(context, p.id),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Row(
+                  children: [
+                    Icon(p.doneAt != null ? Icons.check_circle_rounded : Icons.construction_rounded,
+                        size: 20, color: p.doneAt != null ? KColors.study : k.inkMuted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.text.bodyMedium),
+                    ),
+                    if (p.link != null)
+                      IconButton(
+                        tooltip: 'Copy link',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => copyText(context, p.link!, 'Link copied'),
+                        icon: const Icon(Icons.link_rounded, color: KColors.study, size: 20),
+                      )
+                    else
+                      const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Line extends StatelessWidget {

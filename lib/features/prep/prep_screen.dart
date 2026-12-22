@@ -12,13 +12,16 @@ import '../../data/db/database.dart';
 import '../../domain/prep.dart';
 import '../../domain/prep_library.dart';
 import '../../domain/prep_types.dart';
+import '../../domain/schedule_types.dart' show parseDateKey;
 import '../../state/app_state.dart';
 import '../dev/time_preview_sheet.dart' show devInitialScroll;
-import '../train/train_widgets.dart' show InfoChip;
+import '../train/train_widgets.dart' show InfoChip, TrendLine;
 import 'focus_screen.dart';
+import 'prep_log_sheets.dart';
 import 'prep_controller.dart';
 import 'prep_sheets.dart';
 import 'prep_widgets.dart';
+import 'revision_screen.dart';
 import 'track_screen.dart';
 
 /// Study and interview prep: focus time running now, what to learn next,
@@ -67,9 +70,15 @@ class _PrepScreenState extends State<PrepScreen> {
           ('header', _Header(track: track, progress: track == null ? null : prep.progressOf(track.id))),
           if (live != null) ('live', _LiveFocusCard(focus: live, target: target)),
           ('hero', hero),
+          if (prep.dueLessons.isNotEmpty || prep.nextReviewLesson != null)
+            ('revision', _RevisionCard(due: prep.dueLessons, next: prep.nextReviewLesson)),
           if (prep.tracks.isNotEmpty || prep.focus.isNotEmpty)
             ('today', _StudyTodayCard(target: target, minutes: prep.minutesToday(), streak: prep.streak, live: live != null)),
-          if (prep.tracks.isNotEmpty) ('tracks', _TracksCard(tracks: prep.orderedTracks)),
+          if (prep.tracks.isNotEmpty) ...[
+            ('tracks', _TracksCard(tracks: prep.orderedTracks)),
+            ('practice', _PracticeCard(items: prep.practice)),
+            ('scores', _ScoresCard(scores: prep.scores)),
+          ],
         ];
         return ListView(
           controller: _scroll,
@@ -297,6 +306,256 @@ class _NextUpCard extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Lessons due for revision today, or when the next one comes back.
+class _RevisionCard extends StatelessWidget {
+  const _RevisionCard({required this.due, required this.next});
+
+  final List<PrepLessonRow> due;
+  final PrepLessonRow? next;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final prep = PrepScope.of(context);
+    if (due.isEmpty) {
+      final n = next!;
+      return GlassCard(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            const IconBubble(icon: Icons.replay_rounded, color: KColors.study, size: 42),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  sectionLabel(context, 'REVISION'),
+                  Text('All caught up', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                  Text('Next: ${n.title}, ${fmtDay(parseDateKey(n.nextReview!), prep.today)}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final cards = due.fold(0, (n, l) => n + prep.cardsOf(l.id).length);
+    return GlassCard(
+      tint: KColors.study,
+      padding: const EdgeInsets.all(16),
+      onTap: () => openRevision(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              sectionLabel(context, 'REVISION DUE'),
+              const Spacer(),
+              InfoChip('~${fmtMins(prep.revisionMinutes(due))}', icon: Icons.timer_rounded),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${due.length} ${due.length == 1 ? 'lesson' : 'lessons'}${cards > 0 ? ' · $cards cards' : ''}',
+            style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          for (final l in due.take(3))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.replay_rounded, size: 16, color: KColors.study),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(l.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodyMedium)),
+                  Text(prep.placeOf(l).replaceAll('Module ', 'M').replaceAll(' · Lesson ', '.'),
+                      style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                ],
+              ),
+            ),
+          if (due.length > 3)
+            Text('+${due.length - 3} more', style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+          const SizedBox(height: 10),
+          PillButton(
+            label: 'Revise now',
+            icon: Icons.play_arrow_rounded,
+            color: KColors.study,
+            filled: true,
+            onTap: () => openRevision(context),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Problems and exercises logged, this week's count first.
+class _PracticeCard extends StatelessWidget {
+  const _PracticeCard({required this.items});
+
+  final List<PracticeRow> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final prep = PrepScope.of(context);
+    final today = prep.today;
+    final monday = today.subtract(Duration(days: today.weekday - 1));
+    final week = prep.practiceSince(monday);
+    final recent = items.reversed.take(3).toList();
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              sectionLabel(context, 'PRACTICE'),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () => showPracticeSheet(context),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Log'),
+              ),
+            ],
+          ),
+          if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text('Log coding problems and exercises as you solve them; they add up here.',
+                  style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+            )
+          else ...[
+            Row(
+              children: [
+                Text('${week.length}', style: numberStyle(context, 28)),
+                const SizedBox(width: 8),
+                Text('this week', style: context.text.bodyMedium?.copyWith(color: k.inkMuted)),
+                const Spacer(),
+                for (final d in Difficulty.values)
+                  if (week.where((p) => p.difficulty == d).length case final n when n > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: InfoChip('$n ${d.label.toLowerCase()}', color: _difficultyColor(d)),
+                    ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            for (final p in recent)
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: p.link == null ? null : () => copyText(context, p.link!, 'Link copied'),
+                onLongPress: () async {
+                  await prep.removePractice(p.id);
+                  if (context.mounted) {
+                    showKSnack(context, 'Practice removed',
+                        icon: Icons.delete_outline_rounded, onAction: () => prep.removePractice(p.id, restore: true));
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Row(
+                    children: [
+                      Icon(Icons.code_rounded, size: 18, color: p.difficulty == null ? k.inkMuted : _difficultyColor(p.difficulty!)),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodyMedium)),
+                      if (p.link != null) Icon(Icons.link_rounded, size: 16, color: k.inkMuted),
+                      const SizedBox(width: 6),
+                      Text(agoText(today, parseDateKey(p.day)), style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static Color _difficultyColor(Difficulty d) => switch (d) {
+        Difficulty.easy => KColors.success,
+        Difficulty.medium => KColors.protein,
+        Difficulty.hard => KColors.danger,
+      };
+}
+
+/// Assessment and mock interview scores, as a trend.
+class _ScoresCard extends StatelessWidget {
+  const _ScoresCard({required this.scores});
+
+  final List<PrepScoreRow> scores;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final prep = PrepScope.of(context);
+    String pct(PrepScoreRow s) => '${(s.score * 100 / s.maxScore).round()}%';
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              sectionLabel(context, 'SCORES'),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () => showScoreSheet(context),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Log'),
+              ),
+            ],
+          ),
+          if (scores.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text('Log module assessments and mock interviews; weak spots come back for revision.',
+                  style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+            )
+          else ...[
+            if (scores.length > 1)
+              TrendLine(
+                values: [for (final s in scores.skip(scores.length > 12 ? scores.length - 12 : 0)) s.score * 100 / s.maxScore],
+                height: 90,
+                color: KColors.study,
+              ),
+            for (final s in scores.reversed.take(3))
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onLongPress: () async {
+                  await prep.removeScore(s.id);
+                  if (context.mounted) {
+                    showKSnack(context, 'Score removed',
+                        icon: Icons.delete_outline_rounded, onAction: () => prep.removeScore(s.id, restore: true));
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.bodyMedium),
+                            Text('${s.kind.label} · ${agoText(prep.today, parseDateKey(s.day))}',
+                                style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                          ],
+                        ),
+                      ),
+                      Text(pct(s), style: numberStyle(context, 18)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
         ],
       ),
     );

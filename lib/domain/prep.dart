@@ -234,7 +234,7 @@ String journeySummary({
   final weeks = started == null ? 0 : math.max(1, (now.difference(started).inDays / 7).round());
   return [
     'My $trackName journey${weeks > 0 ? ' over $weeks weeks' : ''}',
-    '- ${(minutes / 60).round()} hours of focused study in $sessions sessions',
+    '- ${(minutes / 60).round()} hours of focused study in $sessions ${sessions == 1 ? 'session' : 'sessions'}',
     '- $lessons lessons and projects finished',
     if (modules.isNotEmpty) '- Modules: ${_list(modules)}',
     if (projects.isNotEmpty) '- Projects:\n${projects.map((p) => '  - ${p.$1}${p.$2 == null ? '' : ' (${p.$2})'}').join('\n')}',

@@ -275,6 +275,59 @@ void main() {
     expect(prep.minutesBetween(prep.today.subtract(const Duration(days: 6)), prep.today), 65);
   });
 
+  test('a weak score brings its lessons back tomorrow; practice and scores add up', () async {
+    final id = await rust();
+    await prep.setCurrent(id, item(id, 'Vectors'));
+    await until(prep, () => prep.progressOf(id).done == 3);
+    final v = item(id, 'Variables and mutability');
+    final tomorrow = dateKey(prep.today.add(const Duration(days: 1)));
+
+    // Revised well, so it moved a few days out.
+    await prep.reviewLesson(v, const {}, overall: Recall.gotIt);
+    await until(prep, () => item(id, v.title).revStep == 2);
+
+    await prep.addScore(
+      kind: ScoreKind.assessment,
+      title: 'Module 1 assessment',
+      score: 14,
+      maxScore: 20,
+      moduleId: prep.modulesOf(id).first.id,
+      weakLessonIds: [v.id, item(id, 'Hash maps').id], // the second isn't done: left alone
+    );
+    await until(prep, () => prep.scores.length == 1 && item(id, v.title).nextReview == tomorrow);
+    expect(item(id, v.title).revStep, 0);
+    expect(item(id, 'Hash maps').nextReview, isNull);
+    expect(prep.scores.single.weakLessonIds, contains(v.id));
+    expect(prep.scoresOf(id), hasLength(1));
+
+    final p = await prep.addPractice(title: 'Two Sum', link: ' ', difficulty: Difficulty.easy);
+    await until(prep, () => prep.practice.length == 1);
+    expect(prep.practice.single.link, isNull); // blank links are dropped
+    expect(prep.practiceSince(prep.today), hasLength(1));
+    await prep.removePractice(p);
+    await until(prep, () => prep.practice.isEmpty);
+    await prep.removePractice(p, restore: true);
+    await until(prep, () => prep.practice.length == 1);
+  });
+
+  test('the journey summary lists finished modules, projects with links and scores', () async {
+    final id = await prep.addTemplate(trackTemplates.firstWhere((t) => t.key == 'sql'));
+    await until(prep, () => prep.itemsOf(id).isNotEmpty);
+    final first = prep.modulesOf(id).first;
+    for (final l in prep.lessonsOf(first.id)) {
+      await prep.setDone(l, true);
+    }
+    await prep.logTime(day: prep.today, minutes: 120);
+    await prep.addScore(kind: ScoreKind.mock, title: 'SQL mock', score: 7.5, maxScore: 10, trackId: id);
+    await until(prep, () => prep.lessonsOf(first.id).every((l) => l.doneAt != null) && prep.scores.isNotEmpty);
+    final text = prep.summaryFor(id);
+    expect(text, startsWith('My SQL & PostgreSQL journey'));
+    expect(text, contains('- 2 hours of focused study in 1 session'));
+    expect(text, contains('- Modules: ${first.title}'));
+    expect(text, contains('SQL mock 7.5/10'));
+    expect(text, contains('LinkedIn'));
+  });
+
   test('deleting a track can be undone', () async {
     final id = await rust();
     await prep.importNotes(id, notes);

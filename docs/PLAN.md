@@ -117,7 +117,7 @@ Six tabs: Today · Plan · Fuel (water, meals & protein) · Train · Prep (study
 
 Rest-timer alerts while the app is in the background come with the alert engine (Phase 7).
 
-## Phase 6 plan: Study & interview prep
+## Signature features (added in Phase 6): study & interview prep
 
 Built around your own plan, kept in the git-ignored `private/` folder: the Go roadmap and progress in your learning handoff (the newest, so it leads), the hands-on tasks from the roadmap document, and the interview Q&A in your master notes. You keep learning with your AI tutor; OjasTrack holds the roadmap, the time, the progress and the recall. Everything lives in a new **Prep** tab.
 
@@ -133,12 +133,12 @@ Built around your own plan, kept in the git-ignored `private/` folder: the Go ro
 - Importing again updates titles and adds new lessons without losing progress.
 
 ### Your notes become revision cards
-- Import the master notes file (again whenever it grows). Each lesson's notes attach to that lesson and read well on the phone (headings, code, tables), and every interview question with its answer becomes a card: about 50 from today's file.
+- Import the master notes file (again whenever it grows; cards are matched by question, so nothing doubles up). A preview shows which lessons each part lands on before anything is saved. Each lesson's notes attach to that lesson and read well on the phone (headings, code, tables, quotes), and every interview question with its answer (`### Q1. …` or `**Q: …**`) becomes a card: about 50 from today's file. Parts the app can't place are listed, not dropped.
 - Recall: read the question, answer it in your head, reveal, and mark **Got it / Shaky / Missed**.
 
 ### Smart revision
-- A finished lesson comes back after 1, 3, 7, 21 and 45 days. A revision is that lesson's cards (or its notes if it has none) and takes a couple of minutes. Mostly "Got it" moves the lesson to the next step; "Missed" brings it back sooner, and those cards come first next time.
-- Today shows "4 cards due · 3 min"; the Prep tab lists everything due.
+- A finished lesson comes back after 1, 3, 7, 21, 45 and 90 days. Lessons you had finished before tracking them are spread out, a couple a day, so they don't all land at once. A revision is that lesson's cards (or its notes if it has none) and takes a couple of minutes. Mostly "Got it" moves the lesson to the next step; "Missed" brings it back sooner, and those cards come first next time. Time spent revising counts as study.
+- The Prep tab's Revision card shows what's due ("4 lessons · 6 cards · ~4m") or when the next one comes back; Today nudges "4 lessons to revise" with a Revise button, and so does the (+) sheet. Each lesson's notes and Q&A are one tap away from its sheet.
 
 ### Focus timer and study time
 - 25/5 or 50/10 blocks (or your own) on the current lesson, as Learn, Practise or Revise. It runs live like a workout (ring, pause, +5 min, skip the break, a vibration and sound at the end) and logs the minutes.
@@ -151,27 +151,24 @@ Built around your own plan, kept in the git-ignored `private/` folder: the Go ro
 
 ### Practice, scores and projects
 - Practice log: coding exercises and problems per lesson, with difficulty and a link, counted per week.
-- Scores: module assessments, quizzes, mock interviews and online assessments (score out of max, notes, weak lessons, which then come back for revision sooner), with a trend line per track.
-- Projects with status and a GitHub link.
+- Scores: module assessments, quizzes, mock interviews, online assessments and contests (score out of max, notes, weak lessons, which come back for revision tomorrow), with a trend line.
+- Projects with status and a GitHub link, listed on the track screen.
 
 ### After Go: more topics
 - Tracks run in order: active, up next, done. When Go finishes (or whenever you choose) the next one starts and the study block's title follows.
 - Ready-made tracks to queue, all editable, or import your own: DSA in Go (patterns and about 100 problems), SQL & PostgreSQL, System design, Docker & Kubernetes, Redis & Kafka, Microservices & gRPC, Behavioral & resume (STAR stories).
-- LinkedIn milestone: when a track is done, a journey summary (hours, lessons, projects, scores) to write your post from.
+- LinkedIn milestone: when a track is done (or any time, from the track menu), a journey summary (hours, sessions, modules, projects with links, scores) to write your post from.
 
 ### Joined up
-- A Study ring in the Day Score on study days; nudges ("Next: Maps, start a 50-min block", "4 cards due", "Slices practice is still open"); a live focus session on Today; Start focus and Revise on the (+) sheet; a demo with a few weeks of study for the Chrome preview.
+- A Study ring in the Day Score on study days; nudges ("Study time · Next: Maps (practice pending)", "No study yet today", "4 lessons to revise", "Study target reached"); a live focus session on Today; Start focus and Revise (or Log study) on the (+) sheet; a demo with two weeks of study, notes, practice and scores for the Chrome preview.
 - Background alerts for the focus timer and due revisions come with the alert engine (Phase 7).
 
-### Build order
-1. Tracks, modules and lessons, the built-in Go roadmap, Markdown import and the Prep tab.
-2. Focus timer, study time and target, the study block in your plan, Today and the Day Score.
-3. Notes and card import, revision, practice and scores, the tutor prompts, and the ready-made tracks.
+Built in three steps: tracks, roadmaps and the Prep tab; the focus timer and study in Today; then notes, revision, practice and scores.
 
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
-`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train`, `?view=meals` (Fuel), `?scroll=900` (Fuel, Train), `?step=0..4` (onboarding). The demo writes a few hundred rows, so give its first load about half a minute.
+`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts, the Go roadmap at Module 2 with DSA up next, an evening study block, two weeks of study, sample notes with revisions due, practice and scores), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train|prep`, `?open=library|setup|import|track|lesson` (Prep), `?open=start|focus|log` (focus sheet, a block started now, study time log), `?open=revise|notes|importnotes|practice|score`, `?view=meals` (Fuel), `?scroll=900` (Fuel, Train), `?step=0..4` (onboarding). The demo writes a few hundred rows, so give its first load about half a minute.
 
 ## Repository layout
 
@@ -201,7 +198,7 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 3 ✅ | Water tracker | Target, quick-add, daily progress |
 | 4 ✅ | Meals, protein, calculator | Per-meal/daily/weekly/monthly totals, saved meals |
 | 5 ✅ | Workouts + rest timer | Plans, set logging, sessions |
-| 6 | Study & interview prep | Your Go roadmap with progress, focus timer, revision cards from your notes, scores and projects, more tracks after Go |
+| 6 ✅ | Study & interview prep | Your Go roadmap with progress, focus timer, revision cards from your notes, scores and projects, more tracks after Go |
 | 7 | Alert engine | Exact-day alerts, actions, snooze, quiet hours (activities, water, protein, focus timer, revisions) |
 | 8 | Progress dashboard + streaks | Charts, heatmap, history |
 | 9 | Go backend (your final Go project) | Written by you in Gin + GORM, with code review: auth, `/sync`, `/export`, account delete, deployed for free |
