@@ -1,0 +1,4 @@
+# Go tools expect LF line endings: gofmt reports a file with CRLF endings as
+# unformatted. Keep LF in every checkout of this folder, including Windows
+# checkouts with core.autocrlf turned on.
+* text=auto eol=lf

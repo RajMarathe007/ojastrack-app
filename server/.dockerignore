@@ -1,0 +1,9 @@
+# Keep local files out of the Docker build context.
+*.db
+*.db-shm
+*.db-wal
+*.exe
+*.test
+*.out
+bin/
+server

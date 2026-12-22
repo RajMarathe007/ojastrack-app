@@ -1,0 +1,27 @@
+# Render Blueprint for the OjasTrack sync server: one free Docker web service.
+#
+# In Render: New > Blueprint, connect the GitHub repository, choose the
+# master branch and set Blueprint Path to server/render.yaml. Render then asks
+# for DATABASE_URL (paste Neon's pooled connection string) and generates
+# JWT_SECRET by itself. server/README.md walks through every step.
+services:
+  - type: web
+    name: ojastrack-sync
+    runtime: docker
+    plan: free
+    # Use the region closest to your Neon database, so each query is a short
+    # trip: oregon, ohio, virginia, frankfurt or singapore. Render cannot
+    # move a service to another region later.
+    region: oregon
+    rootDir: server # build from this folder; changes elsewhere do not redeploy
+    dockerfilePath: ./Dockerfile # relative to rootDir
+    dockerContext: . # relative to rootDir
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true # a random secret, made once and then kept
+      - key: DATABASE_URL
+        sync: false # entered by hand when the Blueprint is created

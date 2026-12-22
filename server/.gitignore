@@ -1,0 +1,15 @@
+# The local SQLite database and its write-ahead log files
+*.db
+*.db-shm
+*.db-wal
+
+# Binaries from go build
+/server
+/server.exe
+/bin/
+*.exe
+*.test
+
+# Coverage output
+*.out
+coverage.html
