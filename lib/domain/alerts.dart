@@ -36,6 +36,14 @@ enum AlertChannel {
   const AlertChannel(this.label, this.description);
   final String label;
   final String description;
+
+  /// The Android channel id. Android keeps a channel's sound and importance
+  /// once it exists, so better settings need a new id: version 2 rings and
+  /// vibrates where version 1 could stay silent.
+  String get id => 'ojas_${name}_2';
+
+  /// Channel ids used before, deleted when the new ones are made.
+  static const oldIds = ['activities', 'nudges', 'timers', 'quiet'];
 }
 
 /// Buttons on an alert.

@@ -34,6 +34,10 @@ class AlertService extends ChangeNotifier {
 
   AlertAccess access = AlertAccess.unknown;
 
+  /// Silent mode, Do not disturb and muted alert kinds, read when the app
+  /// opens or comes back to the front.
+  SoundCheck sound = SoundCheck.unknown;
+
   /// Everything planned from now on, soonest first.
   List<PlannedAlert> upcoming = const [];
 
@@ -75,6 +79,7 @@ class AlertService extends ChangeNotifier {
       final launch = await engine.launchTap();
       if (launch != null) _onTap(launch);
       access = await engine.access();
+      sound = await engine.soundCheck();
     } on Object catch (e) {
       debugPrint('Alerts unavailable: $e');
     }
@@ -122,11 +127,16 @@ class AlertService extends ChangeNotifier {
   Future<void> refreshAccess() async {
     try {
       access = await engine.access();
+      sound = await engine.soundCheck();
     } on Object {
       return;
     }
     if (!_disposed) notifyListeners();
   }
+
+  /// Opens the phone's settings for alerts (see [AlertEngine.openSettings]).
+  Future<void> openSettings({AlertChannel? channel, bool doNotDisturb = false}) =>
+      engine.openSettings(channel: channel, doNotDisturb: doNotDisturb);
 
   /// Asks the phone for permission to notify, or to ring on the minute.
   Future<void> requestAccess({bool exact = false}) async {
@@ -285,17 +295,23 @@ class AlertService extends ChangeNotifier {
   }
 
   /// Shows an alert right away, to check how alerts look and sound.
-  Future<void> sendTest() => engine.show(PlannedAlert(
-        id: AlertIds.test,
-        key: 'test',
-        kind: AlertKind.test,
-        at: DateTime.now(),
-        title: 'Alerts are on',
-        body: 'This is how OjasTrack reminds you. Buttons work without opening the app: try Snooze.',
-        channel: AlertChannel.activities,
-        buttons: const [AlertButton.snooze],
-        snoozeMin: app.settings.alerts.snoozeMin,
-      ));
+  /// A test alert on the loud channel (quiet hours don't apply), now or
+  /// [after] a moment so you can lock the phone and see how it arrives.
+  Future<void> sendTest({Duration after = Duration.zero}) {
+    final at = DateTime.now().add(after);
+    final test = PlannedAlert(
+      id: AlertIds.test,
+      key: 'test',
+      kind: AlertKind.test,
+      at: at,
+      title: 'Alerts are on',
+      body: 'This is how OjasTrack reminds you, with sound and a buzz. Buttons work without opening the app: try Snooze.',
+      channel: AlertChannel.activities,
+      buttons: const [AlertButton.snooze],
+      snoozeMin: app.settings.alerts.snoozeMin,
+    );
+    return after == Duration.zero ? engine.show(test) : engine.schedule(test, exact: access.exact);
+  }
 
   @override
   void dispose() {

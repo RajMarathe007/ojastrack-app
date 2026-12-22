@@ -15,6 +15,7 @@ import '../../domain/alerts.dart';
 import '../../domain/settings.dart';
 import '../../state/app_state.dart';
 import '../profile/profile_inputs.dart' show PillChoice;
+import 'alert_engine.dart';
 import 'alert_service.dart';
 
 /// Icon and color for each kind of alert.
@@ -182,8 +183,14 @@ class AlertsScreen extends StatelessWidget {
           Text('Alerts', style: context.text.headlineMedium?.copyWith(fontWeight: FontWeight.w700)),
         ],
       ),
-      const _NextAlertCard(),
-      if (_AccessCard.needed(alerts)) const _AccessCard(),
+      // The sound check sits with these, so it leaves no gap when all is well.
+      Column(
+        children: [
+          const _NextAlertCard(),
+          if (_AccessCard.needed(alerts)) const Padding(padding: EdgeInsets.only(top: 16), child: _AccessCard()),
+          if (alerts.engine.supported) const _SoundCard(),
+        ],
+      ),
       _Group(null, [
         _ToggleRow(
           icon: p.on ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
@@ -208,30 +215,45 @@ class AlertsScreen extends StatelessWidget {
         ),
       ),
       const _ComingUp(),
-      Row(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Text(
-              alerts.engine.supported
-                  ? 'On Samsung phones, set Battery to Unrestricted for OjasTrack (Settings › Apps › OjasTrack › Battery) so alerts are never held back.'
-                  : 'Alerts ring on your phone. This preview plans them the same way.',
-              style: context.text.bodySmall?.copyWith(color: k.inkMuted),
-            ),
+          Text(
+            alerts.engine.supported
+                ? 'On Samsung phones, set Battery to Unrestricted for OjasTrack (Settings › Apps › OjasTrack › Battery) so alerts are never held back. '
+                    'Test sends one now; In 10 s gives you time to lock the phone and see how it arrives.'
+                : 'Alerts ring on your phone. This preview plans them the same way.',
+            style: context.text.bodySmall?.copyWith(color: k.inkMuted),
           ),
-          const SizedBox(width: 12),
-          PillButton(
-            label: 'Test',
-            icon: Icons.send_rounded,
-            color: KColors.routine,
-            onTap: () {
-              HapticFeedback.mediumImpact();
-              if (!alerts.engine.supported) {
-                showKSnack(context, 'Test alerts work in the phone app', icon: Icons.phone_android_rounded);
-                return;
-              }
-              alerts.sendTest();
-              showKSnack(context, 'Test alert sent', icon: Icons.notifications_active_rounded);
-            },
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              for (final (label, icon, after) in [
+                ('Test', Icons.send_rounded, Duration.zero),
+                ('In 10 s', Icons.lock_clock_rounded, const Duration(seconds: 10)),
+              ]) ...[
+                const SizedBox(width: 8),
+                PillButton(
+                  label: label,
+                  icon: icon,
+                  color: KColors.routine,
+                  onTap: () {
+                    HapticFeedback.mediumImpact();
+                    if (!alerts.engine.supported) {
+                      showKSnack(context, 'Test alerts work in the phone app', icon: Icons.phone_android_rounded);
+                      return;
+                    }
+                    alerts.sendTest(after: after);
+                    showKSnack(
+                      context,
+                      after == Duration.zero ? 'Test alert sent' : 'Test alert in 10 seconds: lock your phone now',
+                      icon: Icons.notifications_active_rounded,
+                    );
+                  },
+                ),
+              ],
+            ],
           ),
         ],
       ),
@@ -435,6 +457,125 @@ class _AccessCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// What keeps alerts from ringing right now (silent mode, Do not disturb,
+/// alert kinds muted in Android settings, quiet hours), each with its fix.
+/// Hidden when nothing does.
+class _SoundCard extends StatefulWidget {
+  const _SoundCard();
+
+  @override
+  State<_SoundCard> createState() => _SoundCardState();
+}
+
+class _SoundCardState extends State<_SoundCard> {
+  @override
+  void initState() {
+    super.initState();
+    // The sound mode may have changed since the app last looked.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) AlertScope.of(context).refreshAccess();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final alerts = AlertScope.watch(context);
+    final s = AppScope.watch(context).settings;
+    final now = ClockScope.of(context).now;
+    final sound = alerts.sound;
+    final quietNow = s.alerts.on && s.isQuiet(now.hour * 60 + now.minute);
+    String names(List<AlertChannel> c) => c.length == 1
+        ? c.single.label
+        : '${c.sublist(0, c.length - 1).map((x) => x.label).join(', ')} and ${c.last.label}';
+    final issues = <(IconData, Color, String, String, String?, VoidCallback?)>[
+      if (sound.ringer == Ringer.silent)
+        (
+          Icons.volume_off_rounded,
+          KColors.danger,
+          'Your phone is on silent',
+          'Alerts can’t ring or buzz. Turn the sound up with the volume keys; timers still ring.',
+          null,
+          null,
+        ),
+      if (sound.ringer == Ringer.vibrate)
+        (
+          Icons.vibration_rounded,
+          KColors.protein,
+          'Your phone is on vibrate',
+          'Alerts buzz without a sound. Timers still ring.',
+          null,
+          null,
+        ),
+      if (sound.doNotDisturb)
+        (
+          Icons.do_not_disturb_on_rounded,
+          KColors.danger,
+          'Do not disturb is on',
+          'Alerts stay silent until it’s off. Samsung’s sleep mode turns it on at night.',
+          'Settings',
+          () => alerts.openSettings(doNotDisturb: true),
+        ),
+      if (sound.muted.isNotEmpty)
+        (
+          Icons.notifications_paused_rounded,
+          KColors.danger,
+          '${names(sound.muted)} ${sound.muted.length == 1 ? 'is' : 'are'} muted',
+          'Android shows ${sound.muted.length == 1 ? 'it' : 'them'} without a sound or pop-up. Set ${sound.muted.length == 1 ? 'it' : 'them'} to Alert in settings.',
+          'Fix',
+          () => alerts.openSettings(channel: sound.muted.first),
+        ),
+      if (quietNow)
+        (
+          Icons.bedtime_rounded,
+          KColors.routine,
+          'Quiet hours until ${fmtMinutes(s.quietEndMin)}',
+          'Activity alerts arrive without sound right now and check-ins wait until morning. Timers still ring.',
+          null,
+          null,
+        ),
+    ];
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+      child: issues.isEmpty
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: GlassCard(
+                tint: issues.first.$2,
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Column(
+                  children: [
+                    for (final (i, (icon, color, title, body, action, onAction)) in issues.indexed) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          IconBubble(icon: icon, color: color, size: 40),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(title, style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                                Text(body, style: context.text.bodySmall?.copyWith(color: context.k.inkMuted)),
+                              ],
+                            ),
+                          ),
+                          if (action != null) ...[
+                            const SizedBox(width: 10),
+                            PillButton(label: action, color: color, filled: true, onTap: onAction!),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
     );
   }
 }

@@ -35,7 +35,9 @@ class FakeEngine implements AlertEngine {
   final scheduled = <String>[];
   final cancelled = <int>[];
   final shown = <PlannedAlert>[];
+  final opened = <String>[];
   var asks = 0;
+  var sound = SoundCheck.unknown;
 
   @override
   bool get supported => true;
@@ -54,6 +56,13 @@ class FakeEngine implements AlertEngine {
     asks++;
     return access();
   }
+
+  @override
+  Future<SoundCheck> soundCheck() async => sound;
+
+  @override
+  Future<void> openSettings({AlertChannel? channel, bool doNotDisturb = false}) async =>
+      opened.add(doNotDisturb ? 'dnd' : 'channel:${channel?.id}');
 
   @override
   Future<List<PendingAlert>> pending() async => [for (final e in pendingById.entries) PendingAlert(e.key, e.value)];
@@ -366,15 +375,70 @@ void main() {
     await settle(tester);
     expect(find.textContaining('15 min before each planned activity'), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('Test'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('In 10 s'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('In 10 s'));
+    await settle(tester);
     await tester.tap(find.text('Test'));
     await settle(tester);
     expect(r.engine.shown.single.kind, AlertKind.test);
+    expect(r.engine.shown.single.channel, AlertChannel.activities);
+
+    // In 10 s schedules the same alert, so the phone can be locked first.
+    await tester.tap(find.text('In 10 s'));
+    await settle(tester);
+    expect(r.engine.scheduled, contains('test'));
     expect(tester.takeException(), isNull);
 
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(r.close);
+  });
+
+  testWidgets('the sound check names what keeps alerts silent and opens the fix', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2676);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    late Rig r;
+    await tester.runAsync(() async {
+      r = await Rig.open();
+      // Quiet hours around now, so the card says so too.
+      final now = r.nowMin;
+      await r.app.setQuietHours((now + 1380) % 1440, (now + 60) % 1440);
+      r.engine.sound = const SoundCheck(ringer: Ringer.vibrate, doNotDisturb: true, muted: [AlertChannel.nudges]);
+      await r.alerts.start();
+    });
+    await tester.pumpWidget(r.wrap(const AlertsScreen()));
+    await settle(tester);
+
+    expect(find.text('Your phone is on vibrate'), findsOneWidget);
+    expect(find.text('Do not disturb is on'), findsOneWidget);
+    expect(find.text('Check-ins is muted'), findsOneWidget);
+    expect(find.textContaining('Quiet hours until'), findsOneWidget);
+
+    await tester.tap(find.text('Fix'));
+    await tester.tap(find.text('Settings'));
+    await settle(tester);
+    expect(r.engine.opened, ['channel:ojas_nudges_2', 'dnd']);
+
+    // All clear: the card goes away.
+    await tester.runAsync(() async {
+      r.engine.sound = const SoundCheck(ringer: Ringer.normal);
+      await r.app.setAlertPref(AlertPrefs.keyQuietOn, false);
+      await r.alerts.refreshAccess();
+    });
+    await settle(tester);
+    expect(find.text('Do not disturb is on'), findsNothing);
+    expect(find.textContaining('Quiet hours until'), findsNothing);
+
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(r.close);
+  });
+
+  test('alert channels are new ids that replace the silent first ones', () {
+    expect([for (final c in AlertChannel.values) c.id], ['ojas_activities_2', 'ojas_nudges_2', 'ojas_timers_2', 'ojas_quiet_2']);
+    expect(AlertChannel.oldIds, [for (final c in AlertChannel.values) c.name]);
   });
 
   testWidgets('Remind me adds a one-off that alerts on time, and activities pick their alert', (tester) async {

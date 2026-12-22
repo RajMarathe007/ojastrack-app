@@ -23,6 +23,26 @@ class AlertAccess {
   final bool exact;
 }
 
+/// The phone's sound mode.
+enum Ringer { normal, vibrate, silent, unknown }
+
+/// What could keep an alert from making a sound right now.
+class SoundCheck {
+  const SoundCheck({this.ringer = Ringer.unknown, this.doNotDisturb = false, this.muted = const []});
+
+  static const unknown = SoundCheck();
+
+  final Ringer ringer;
+
+  /// Do not disturb (or a mode that turns it on, such as Samsung's sleep mode).
+  final bool doNotDisturb;
+
+  /// Kinds of alert turned down in the phone's settings (no sound or no pop-up).
+  final List<AlertChannel> muted;
+
+  bool get allClear => ringer != Ringer.silent && ringer != Ringer.vibrate && !doNotDisturb && muted.isEmpty;
+}
+
 /// An alert waiting on the phone.
 class PendingAlert {
   const PendingAlert(this.id, this.payload);
@@ -45,6 +65,13 @@ abstract class AlertEngine {
 
   /// Asks to notify (and, with [exact], to ring on the minute).
   Future<AlertAccess> requestAccess({bool exact = false});
+
+  /// Silent mode, Do not disturb and muted alert kinds, as the phone reports them.
+  Future<SoundCheck> soundCheck();
+
+  /// Opens the phone's settings: for one kind of alert, all of OjasTrack's
+  /// notifications, or (with [doNotDisturb]) Do not disturb.
+  Future<void> openSettings({AlertChannel? channel, bool doNotDisturb = false});
 
   Future<List<PendingAlert>> pending();
 
@@ -76,6 +103,12 @@ class NoAlertEngine implements AlertEngine {
 
   @override
   Future<AlertAccess> requestAccess({bool exact = false}) => access();
+
+  @override
+  Future<SoundCheck> soundCheck() async => SoundCheck.unknown;
+
+  @override
+  Future<void> openSettings({AlertChannel? channel, bool doNotDisturb = false}) async {}
 
   @override
   Future<List<PendingAlert>> pending() async => const [];

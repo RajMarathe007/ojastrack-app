@@ -1,7 +1,7 @@
 import 'dart:ui' show Color, DartPluginRegistrant;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -14,6 +14,14 @@ import 'alert_engine.dart';
 
 /// White silhouette in android/app/src/main/res/drawable.
 const _icon = 'ic_stat_ojas';
+
+/// Sound mode and settings screens (MainActivity.kt).
+const _system = MethodChannel('com.ojastrack.app/system');
+
+/// Buzz patterns in milliseconds (pause, buzz, pause, buzz…): short for
+/// reminders, longer for timers so you notice them mid-set.
+final _buzzReminder = Int64List.fromList([0, 280, 160, 280]);
+final _buzzTimer = Int64List.fromList([0, 450, 220, 450, 220, 450]);
 
 /// Alerts as Android notifications.
 ///
@@ -38,15 +46,69 @@ class LocalAlertEngine implements AlertEngine {
       },
       onDidReceiveBackgroundNotificationResponse: alertButtonInBackground,
     );
+    final android = _android;
+    if (android == null) return;
+    // Version 1 channels could stay silent and Android never changes a
+    // channel once made: replace them.
+    for (final old in AlertChannel.oldIds) {
+      try {
+        await android.deleteNotificationChannel(channelId: old);
+      } on Object {
+        // Already gone.
+      }
+    }
     for (final c in AlertChannel.values) {
-      await _android?.createNotificationChannel(AndroidNotificationChannel(
-        c.name,
+      final loud = c != AlertChannel.quiet;
+      await android.createNotificationChannel(AndroidNotificationChannel(
+        c.id,
         c.label,
         description: c.description,
         importance: _importance(c),
-        playSound: c != AlertChannel.quiet,
-        enableVibration: c != AlertChannel.quiet,
+        playSound: loud,
+        enableVibration: loud,
+        vibrationPattern: loud ? _buzz(c) : null,
+        // Timers use the alarm sound, which rings even with the phone on vibrate.
+        audioAttributesUsage: c == AlertChannel.timers ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification,
       ));
+    }
+  }
+
+  @override
+  Future<SoundCheck> soundCheck() async {
+    final android = _android;
+    if (android == null) return SoundCheck.unknown;
+    final muted = <AlertChannel>[];
+    try {
+      final channels = {for (final c in await android.getNotificationChannels() ?? const <AndroidNotificationChannel>[]) c.id: c};
+      for (final c in AlertChannel.values) {
+        if (c == AlertChannel.quiet) continue;
+        final found = channels[c.id];
+        if (found == null) continue;
+        if (found.importance.value < Importance.defaultImportance.value || !found.playSound) muted.add(c);
+      }
+    } on Object catch (e) {
+      debugPrint('Could not read alert channels: $e');
+    }
+    var ringer = Ringer.unknown;
+    var dnd = false;
+    try {
+      final state = await _system.invokeMapMethod<String, Object?>('soundState');
+      ringer = Ringer.values.where((r) => r.name == state?['ringer']).firstOrNull ?? Ringer.unknown;
+      dnd = state?['dnd'] == true;
+    } on Object catch (e) {
+      debugPrint('Could not read the sound mode: $e');
+    }
+    return SoundCheck(ringer: ringer, doNotDisturb: dnd, muted: muted);
+  }
+
+  @override
+  Future<void> openSettings({AlertChannel? channel, bool doNotDisturb = false}) async {
+    try {
+      await (doNotDisturb
+          ? _system.invokeMethod<void>('openDndSettings')
+          : _system.invokeMethod<void>('openNotificationSettings', {'channel': channel?.id}));
+    } on Object catch (e) {
+      debugPrint('Could not open settings: $e');
     }
   }
 
@@ -112,12 +174,15 @@ class LocalAlertEngine implements AlertEngine {
   Future<void> cancel(int id) => _plugin.cancel(id: id);
 }
 
+/// Activities and timers pop up over what you're doing; check-ins ring and
+/// buzz; quiet-hours alerts only appear in the list.
 Importance _importance(AlertChannel c) => switch (c) {
-      AlertChannel.timers => Importance.max,
-      AlertChannel.activities => Importance.high,
-      AlertChannel.nudges => Importance.defaultImportance,
+      AlertChannel.timers || AlertChannel.activities => Importance.max,
+      AlertChannel.nudges => Importance.high,
       AlertChannel.quiet => Importance.low,
     };
+
+Int64List _buzz(AlertChannel c) => c == AlertChannel.timers ? _buzzTimer : _buzzReminder;
 
 Color _accent(AlertKind k) => switch (k) {
       AlertKind.activity || AlertKind.test => KColors.routine,
@@ -131,20 +196,22 @@ NotificationDetails _details(PlannedAlert a) {
   final c = a.channel;
   return NotificationDetails(
     android: AndroidNotificationDetails(
-      c.name,
+      c.id,
       c.label,
       channelDescription: c.description,
       icon: _icon,
       color: _accent(a.kind),
       importance: _importance(c),
       priority: switch (c) {
-        AlertChannel.timers => Priority.max,
-        AlertChannel.activities => Priority.high,
-        AlertChannel.nudges => Priority.defaultPriority,
+        AlertChannel.timers || AlertChannel.activities => Priority.max,
+        AlertChannel.nudges => Priority.high,
         AlertChannel.quiet => Priority.low,
       },
       playSound: c != AlertChannel.quiet,
       enableVibration: c != AlertChannel.quiet,
+      vibrationPattern: c == AlertChannel.quiet ? null : _buzz(c),
+      audioAttributesUsage: c == AlertChannel.timers ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification,
+      ticker: a.title,
       category: c == AlertChannel.timers ? AndroidNotificationCategory.alarm : AndroidNotificationCategory.reminder,
       styleInformation: BigTextStyleInformation(a.body),
       when: a.at.millisecondsSinceEpoch,
