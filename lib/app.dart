@@ -8,6 +8,7 @@ import 'data/db/database.dart';
 import 'data/photo_store.dart';
 import 'features/alerts/alert_engine.dart';
 import 'features/alerts/alert_service.dart';
+import 'features/body/body_controller.dart';
 import 'features/dev/time_preview_sheet.dart';
 import 'features/meals/meal_controller.dart';
 import 'features/prep/focus_screen.dart' show openFocus;
@@ -54,6 +55,7 @@ class _OjasAppState extends State<OjasApp> {
     engine: widget.alertEngine ?? AlertEngine.forPlatform(),
   );
   late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock);
+  late final _body = BodyController(_app, _clock);
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
@@ -77,6 +79,7 @@ class _OjasAppState extends State<OjasApp> {
   void dispose() {
     _widget.dispose();
     _alerts.dispose();
+    _body.dispose();
     _clock.dispose();
     _today.dispose();
     _prep.dispose();
@@ -120,9 +123,12 @@ class _OjasAppState extends State<OjasApp> {
                 controller: _prep,
                 child: TodayScope(
                   controller: _today,
-                  child: AlertScope(
-                    service: _alerts,
-                    child: HomeWidgetScope(service: _widget, child: app),
+                  child: BodyScope(
+                    controller: _body,
+                    child: AlertScope(
+                      service: _alerts,
+                      child: HomeWidgetScope(service: _widget, child: app),
+                    ),
                   ),
                 ),
               ),

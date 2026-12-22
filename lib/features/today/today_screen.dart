@@ -6,6 +6,8 @@ import '../../core/widgets/motion.dart';
 import '../../domain/hydration.dart';
 import '../../domain/schedule_types.dart';
 import '../../state/app_state.dart';
+import '../body/body_cards.dart';
+import '../body/body_controller.dart';
 import '../plan/starter_card.dart';
 import 'data/today_controller.dart';
 import 'data/today_models.dart';
@@ -18,21 +20,21 @@ import 'widgets/timeline_card.dart';
 import 'widgets/today_header.dart';
 import 'widgets/tomorrow_card.dart';
 
-enum _Section { header, starter, sky, nowNext, score, nudges, fuel, timeline, tomorrow }
+enum _Section { header, starter, sky, nowNext, score, nudges, weighIn, fuel, timeline, tomorrow }
 
 /// Before anything is planned: offer a starter routine first.
-const _emptyLayout = [_Section.header, _Section.starter, _Section.sky, _Section.nudges, _Section.fuel];
+const _emptyLayout = [_Section.header, _Section.starter, _Section.sky, _Section.nudges, _Section.weighIn, _Section.fuel];
 
 /// The order of the Today screen changes with the sun, so what matters
 /// most right now is always at the top.
 List<_Section> _layoutFor(DayPhase phase) => switch (phase) {
       DayPhase.dawn => const [
           _Section.header, _Section.sky, _Section.nowNext, _Section.nudges,
-          _Section.score, _Section.fuel, _Section.timeline,
+          _Section.weighIn, _Section.score, _Section.fuel, _Section.timeline,
         ],
       DayPhase.day => const [
-          _Section.header, _Section.nowNext, _Section.nudges, _Section.sky,
-          _Section.fuel, _Section.score, _Section.timeline,
+          _Section.header, _Section.nowNext, _Section.nudges, _Section.weighIn,
+          _Section.sky, _Section.fuel, _Section.score, _Section.timeline,
         ],
       DayPhase.dusk => const [
           _Section.header, _Section.sky, _Section.score, _Section.nowNext,
@@ -54,6 +56,12 @@ class TodayScreen extends StatelessWidget {
     final app = AppScope.watch(context);
     final profile = app.profile;
     if (profile == null) return const SizedBox.shrink();
+    // Cards that only show when they have something to say.
+    final weighInDue = BodyScope.maybeWatch(context)?.shouldNudge ?? false;
+    bool shows(_Section s) => switch (s) {
+          _Section.weighIn => weighInDue,
+          _ => true,
+        };
     return ValueListenableBuilder(
       valueListenable: clock.minutes,
       builder: (context, now, _) => ListenableBuilder(
@@ -75,7 +83,10 @@ class TodayScreen extends StatelessWidget {
             window: DrinkWindow.fromRhythm(wakeMin: profile.wakeMin, sleepMin: profile.sleepMin),
           );
           final phase = clock.phaseAt(now);
-          final sections = ctrl.loaded && !ctrl.hasActivities ? _emptyLayout : _layoutFor(phase);
+          final sections = [
+            for (final s in ctrl.loaded && !ctrl.hasActivities ? _emptyLayout : _layoutFor(phase))
+              if (shows(s)) s,
+          ];
           final tomorrow = [
             for (final p in ctrl.planOn(dayOf(now).add(const Duration(days: 1)))) TodayController.itemOf(p),
           ];
@@ -93,6 +104,7 @@ class TodayScreen extends StatelessWidget {
                 _Section.nowNext => NowNextCard(snap: snap, tomorrowFirst: tomorrow.firstOrNull),
                 _Section.score => DayScoreCard(snap: snap, isReview: phase == DayPhase.night),
                 _Section.nudges => NudgeCarousel(nudges: snap.nudges),
+                _Section.weighIn => const WeighInNudgeCard(),
                 _Section.fuel => FuelRow(snap: snap),
                 _Section.timeline => TimelineCard(snap: snap),
                 _Section.tomorrow => TomorrowCard(

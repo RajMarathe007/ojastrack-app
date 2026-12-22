@@ -8,6 +8,7 @@ import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../domain/schedule_types.dart';
 import '../alerts/reminder_sheet.dart';
+import '../body/weigh_in_sheet.dart';
 import '../meals/meal_controller.dart';
 import '../meals/meal_sheets.dart';
 import '../plan/activity_editor.dart';
@@ -35,9 +36,14 @@ class _QuickAddButtonState extends State<QuickAddButton> {
     setState(() => _open = true);
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.25),
-      builder: (_) => const _QuickAddSheet(),
+      // Tall enough for every tile on a phone; scrolls on a small screen.
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+        child: const SingleChildScrollView(child: _QuickAddSheet()),
+      ),
     );
     if (mounted) setState(() => _open = false);
   }
@@ -237,6 +243,21 @@ class _QuickAddSheet extends StatelessWidget {
                           showLogStudySheet(nav.context);
                         }),
                 ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _Tile(Icons.monitor_weight_rounded, 'Weigh in', 'Trend and progress photos',
+                      KColors.progress, () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    showWeighInSheet(nav.context);
+                  }),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(child: SizedBox()),
               ],
             ),
           ],

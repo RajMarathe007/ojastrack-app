@@ -10,6 +10,7 @@ import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/motion.dart';
 import '../../domain/progress.dart';
 import '../../state/app_state.dart';
+import '../body/body_cards.dart';
 import '../dev/time_preview_sheet.dart' show devInitialScroll, kShowTimePreview;
 import '../prep/prep_widgets.dart' show sectionLabel;
 import '../profile/profile_inputs.dart' show PillChoice;
@@ -96,6 +97,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
             days: [for (final (i, d) in dates.indexed) (d, records[i]), (t, todayRecord)],
           )),
           ('areas', _AreasCard(range: range, now: now, before: before, streaks: streaks)),
+          ('body', const BodyCard()),
           if (tracked.isNotEmpty)
             ('trends', _TrendsCard(
               range: range,

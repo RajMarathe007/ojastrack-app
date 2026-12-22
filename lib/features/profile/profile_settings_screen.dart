@@ -18,6 +18,7 @@ import '../../domain/settings.dart';
 import '../../domain/targets.dart';
 import '../../state/app_state.dart';
 import '../alerts/alerts_screen.dart';
+import '../body/body_screen.dart';
 import '../meals/targets_sheet.dart';
 import '../photos/profile_avatar.dart';
 import '../widget/home_widget_service.dart';
@@ -76,10 +77,8 @@ class ProfileSettingsScreen extends StatelessWidget {
         if (name != null && name.trim().isNotEmpty) await save(ProfilesCompanion(name: Value(name.trim())));
       }),
       _Section('Body', [
-        _Row(Icons.monitor_weight_rounded, KColors.routine, 'Weight', '${_num(p.weightKg)} kg', () async {
-          final v = await _numberSheet(context, 'Weight', p.weightKg, 30, 200, 0.5, 'kg');
-          if (v != null) await save(ProfilesCompanion(weightKg: Value(v)));
-        }),
+        _Row(Icons.monitor_weight_rounded, KColors.routine, 'Weight', '${_num(p.weightKg)} kg',
+            () => Navigator.push(context, BodyScreen.route())),
         _Row(Icons.height_rounded, KColors.water, 'Height', p.heightCm == null ? 'Not set' : '${_num(p.heightCm!)} cm', () async {
           final v = await _numberSheet(context, 'Height', p.heightCm ?? 170, 120, 220, 1, 'cm');
           if (v != null) await save(ProfilesCompanion(heightCm: Value(v)));

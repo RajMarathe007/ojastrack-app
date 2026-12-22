@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show kReleaseMode;
@@ -18,6 +19,9 @@ import '../../domain/training_types.dart';
 import '../../state/app_state.dart';
 import '../alerts/alerts_screen.dart';
 import '../alerts/reminder_sheet.dart';
+import '../body/body_repository.dart';
+import '../body/body_screen.dart';
+import '../body/weigh_in_sheet.dart';
 import '../meals/meal_sheets.dart';
 import '../meals/targets_sheet.dart';
 import '../plan/activity_editor.dart';
@@ -101,10 +105,12 @@ void applyDevUrlParams(
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (open == 'settings') navigator.currentState?.push(ProfileSettingsScreen.route());
       if (open == 'alerts') navigator.currentState?.push(AlertsScreen.route());
+      if (open == 'body') navigator.currentState?.push(BodyScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
       if (open == 'remind' && ctx != null && ctx.mounted) showReminderSheet(ctx);
       if (open == 'water' && ctx != null && ctx.mounted) showWaterEntrySheet(ctx);
+      if (open == 'weighin' && ctx != null && ctx.mounted) showWeighInSheet(ctx);
       if (open == 'meal' && ctx != null && ctx.mounted) showMealEntrySheet(ctx);
       if (open == 'targets' && ctx != null && ctx.mounted) showNutritionTargetsSheet(ctx);
       if (open == 'split' && ctx != null && ctx.mounted) showSplitPicker(ctx);
@@ -167,6 +173,20 @@ void applyDevUrlParams(
 
 /// A sample profile, plus the starter routine and ten days of history
 /// unless [withRoutine] is false (`?demo=empty`).
+/// Ten weeks of morning weigh-ins, slowly going down, with daily noise and
+/// a few skipped days, so the trend and the Body screen have a story.
+Future<void> _seedWeighIns(AppState app, DateTime now) async {
+  final body = BodyRepository(app.db);
+  if ((await body.all()).isNotEmpty) return;
+  for (var i = 70; i >= 1; i--) {
+    if (i % 6 == 3 || i % 11 == 5) continue;
+    final at = DateTime(now.year, now.month, now.day - i, 7, 10 + i % 20);
+    final noise = 0.35 * math.sin(i * 1.7) + 0.2 * math.cos(i * 0.9);
+    final kg = 75.8 - (70 - i) * 0.045 + noise;
+    await body.add(at: at, weightKg: double.parse(kg.toStringAsFixed(1)), waistCm: i % 7 == 0 ? 86 - (70 - i) * 0.04 : null);
+  }
+}
+
 Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool withRoutine = true}) async {
   if (app.needsOnboarding) {
     await app.createProfile(ProfilesCompanion.insert(
@@ -179,6 +199,7 @@ Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool 
       activityLevel: ActivityLevel.moderate,
     ));
   }
+  await _seedWeighIns(app, now);
   if (!withRoutine || today.hasActivities) return;
   final created = DateTime(now.year, now.month, now.day - 10);
   await today.schedule.addAll([
