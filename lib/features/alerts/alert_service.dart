@@ -12,6 +12,15 @@ import '../today/data/today_controller.dart';
 import 'alert_bridge.dart';
 import 'alert_engine.dart';
 
+/// Alerts another feature plans, such as interview rounds: the service plans
+/// again when [changes] notifies and adds what [plan] gives.
+class AlertSource {
+  const AlertSource(this.changes, this.plan);
+
+  final Listenable changes;
+  final List<PlannedAlert> Function(DateTime now, KSettings settings) plan;
+}
+
 /// Keeps the phone's alerts in line with your plan.
 ///
 /// Plans again shortly after your schedule, logs, timers or settings change
@@ -23,6 +32,7 @@ class AlertService extends ChangeNotifier {
     required this.today,
     required this.clock,
     required this.engine,
+    this.sources = const [],
     this.debounce = const Duration(milliseconds: 600),
   });
 
@@ -30,6 +40,7 @@ class AlertService extends ChangeNotifier {
   final TodayController today;
   final OjasClock clock;
   final AlertEngine engine;
+  final List<AlertSource> sources;
   final Duration debounce;
 
   AlertAccess access = AlertAccess.unknown;
@@ -74,6 +85,9 @@ class AlertService extends ChangeNotifier {
     _started = true;
     app.addListener(_changed);
     today.addListener(_changed);
+    for (final s in sources) {
+      s.changes.addListener(_changed);
+    }
     try {
       await engine.init(_onTap);
       final launch = await engine.launchTap();
@@ -283,6 +297,7 @@ class AlertService extends ChangeNotifier {
       breakEndsAt: timersOnScreen ? null : prep.breakEndsAt,
       restEndsAt: timersOnScreen ? null : training.restEndsAt,
       restNext: next == null ? null : '${next.exercise} · set ${next.setIndex + 1}',
+      extra: [for (final s in sources) ...s.plan(now, app.settings)],
     );
   }
 
@@ -319,6 +334,9 @@ class AlertService extends ChangeNotifier {
     _timer?.cancel();
     app.removeListener(_changed);
     today.removeListener(_changed);
+    for (final s in sources) {
+      s.changes.removeListener(_changed);
+    }
     _stopListening?.call();
     _lifecycle?.dispose();
     taps.dispose();

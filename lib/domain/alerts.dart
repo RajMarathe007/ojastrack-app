@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../core/format.dart';
 import '../data/db/database.dart';
 import 'hydration.dart';
+import 'interviews.dart' show RoundReminder;
 import 'schedule.dart';
 import 'schedule_types.dart';
 import 'settings.dart';
@@ -17,6 +18,7 @@ enum AlertKind {
   focusEnd('f'),
   breakEnd('b'),
   restEnd('s'),
+  interview('i'),
   test('t');
 
   const AlertKind(this.code);
@@ -202,6 +204,7 @@ class AlertInputs {
     this.breakEndsAt,
     this.restEndsAt,
     this.restNext,
+    this.extra = const [],
   });
 
   final DateTime now;
@@ -229,6 +232,9 @@ class AlertInputs {
 
   /// What comes after the rest, e.g. "Bench press · set 3".
   final String? restNext;
+
+  /// Alerts other features planned (interview rounds, for example).
+  final List<PlannedAlert> extra;
 }
 
 /// Activity alerts are planned this many days ahead, today included. The
@@ -260,6 +266,7 @@ List<PlannedAlert> planAlerts(AlertInputs i) {
   }
   if (p.timers) _timerAlerts(i, out);
   out
+    ..addAll(i.extra)
     ..retainWhere((a) => a.at.isAfter(i.now))
     ..sort((a, b) => a.at.compareTo(b.at));
   final seen = <int>{};
@@ -411,6 +418,30 @@ void _revisionAlert(AlertInputs i, DateTime day, List<PlannedAlert> out) {
     day: key,
     snoozeMin: s.alerts.snoozeMin,
   ));
+}
+
+/// Reminders for interview rounds: the evening before and an hour before.
+/// They ring like activity alerts and are off when those are.
+List<PlannedAlert> interviewAlerts(Iterable<RoundReminder> reminders, KSettings s, DateTime now) {
+  final p = s.alerts;
+  if (!p.on || !p.activities) return const [];
+  final end = dayOf(now).add(const Duration(days: alertDays));
+  return [
+    for (final r in reminders)
+      if (r.at.isAfter(now) && r.at.isBefore(end))
+        PlannedAlert(
+          id: AlertIds.planned(r.key),
+          key: r.key,
+          kind: AlertKind.interview,
+          at: r.at,
+          title: r.title,
+          body: r.body,
+          channel: s.isQuiet(_minuteOf(r.at)) ? AlertChannel.quiet : AlertChannel.activities,
+          activityId: r.applicationId,
+          day: r.day,
+          snoozeMin: p.snoozeMin,
+        ),
+  ];
 }
 
 /// Timers you started always ring, quiet hours or not.

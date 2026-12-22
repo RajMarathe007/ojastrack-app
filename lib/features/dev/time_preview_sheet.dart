@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/db/database.dart';
+import '../../domain/interview_types.dart';
+import '../../domain/interviews.dart';
 import '../../domain/nutrition.dart';
 import '../../domain/prep.dart';
 import '../../domain/prep_library.dart';
@@ -23,6 +25,9 @@ import '../backup/backup_screen.dart';
 import '../body/body_repository.dart';
 import '../body/body_screen.dart';
 import '../body/weigh_in_sheet.dart';
+import '../interviews/interviews_controller.dart';
+import '../interviews/interviews_screen.dart';
+import '../interviews/mock_interview_screen.dart';
 import '../meals/meal_sheets.dart';
 import '../meals/targets_sheet.dart';
 import '../plan/activity_editor.dart';
@@ -73,7 +78,10 @@ double devInitialScroll() =>
 /// now), `?open=log` the study time log, `?open=revise` today's revision,
 /// `?open=notes` the notes reader (`&find=slice` searching, `&quiz=1` in
 /// quiz mode), `?open=importnotes` the notes
-/// import, `?open=practice` / `?open=score` their logs.
+/// import, `?open=practice` / `?open=score` their logs, `?open=body` the
+/// weight trend, `?open=weighin` the weigh-in sheet, `?open=backup` backup
+/// and export, `?open=sync` cloud sync, `?open=interviews` the applications,
+/// `?open=mock` a mock interview, `?open=whatsnew` the news sheet.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`,
 /// Fuel reads `?view=meals`, and Progress reads `?range=year` and
 /// `?open=day` (yesterday's day sheet).
@@ -83,6 +91,7 @@ void applyDevUrlParams(
   GlobalKey<NavigatorState> navigator,
   TodayController today, {
   required PrepController prep,
+  InterviewsController? interviews,
 }) {
   if (!kShowTimePreview) return;
   final q = Uri.base.queryParameters;
@@ -100,6 +109,7 @@ void applyDevUrlParams(
     today.removeListener(onLoaded);
     if (q['demo'] != null) await _seedDemo(app, today, clock.now, withRoutine: q['demo'] != 'empty');
     if (q['demo'] != null && q['demo'] != 'empty') await _seedPrep(prep, today, clock.now);
+    if (q['demo'] != null && q['demo'] != 'empty' && interviews != null) await _seedInterviews(interviews, clock.now);
     final pack = ThemePack.values.where((p) => p.name == q['pack']).firstOrNull;
     if (pack != null) await app.setThemePack(pack);
     final open = q['open'];
@@ -109,6 +119,8 @@ void applyDevUrlParams(
       if (open == 'alerts') navigator.currentState?.push(AlertsScreen.route());
       if (open == 'body') navigator.currentState?.push(BodyScreen.route());
       if (open == 'sync') navigator.currentState?.push(SyncScreen.route());
+      if (open == 'interviews') navigator.currentState?.push(InterviewsScreen.route());
+      if (open == 'mock') navigator.currentState?.push(MockInterviewScreen.route());
       if (open == 'backup') navigator.currentState?.push(BackupScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
@@ -252,6 +264,43 @@ Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool 
 
 /// The Go roadmap, a little way into Module 2, with DSA up next, an
 /// evening study block and two weeks of study time.
+/// A few made-up applications: one with a technical round tomorrow morning,
+/// so Today and Prep show what an interview looks like.
+Future<void> _seedInterviews(InterviewsController iv, DateTime now) async {
+  await _until(iv, () => iv.loaded);
+  if (iv.applications.isNotEmpty) return;
+  String day(int offset) => dateKey(DateTime(now.year, now.month, now.day + offset));
+  final northwind = await iv.addApplication(ApplicationDraft(
+    company: 'Northwind Labs',
+    role: 'Backend Engineer (Go)',
+    stage: AppStage.applied,
+    appliedDay: day(-12),
+    source: 'Referral',
+    location: 'Remote',
+  ));
+  await iv.addApplication(ApplicationDraft(
+    company: 'Bluefin Systems',
+    role: 'Platform Engineer',
+    appliedDay: day(-5),
+    source: 'Careers page',
+  ));
+  await iv.addApplication(const ApplicationDraft(company: 'Acme Cloud', role: 'SDE II', stage: AppStage.wishlist));
+  await _until(iv, () => iv.applicationById(northwind) != null);
+  final app = iv.applicationById(northwind)!;
+  await iv.addRound(app, RoundDraft(
+    kind: RoundKind.phone,
+    at: DateTime(now.year, now.month, now.day - 6, 16),
+    durationMin: 30,
+    result: RoundResult.passed,
+  ));
+  await iv.addRound(app, RoundDraft(
+    kind: RoundKind.technical,
+    at: DateTime(now.year, now.month, now.day + 1, 11),
+    topics: 'Goroutines, channels, context, REST API design',
+    withWhom: 'Two engineers',
+  ));
+}
+
 Future<void> _seedPrep(PrepController prep, TodayController today, DateTime now) async {
   await _until(prep, () => prep.loaded);
   if (prep.tracks.isNotEmpty) return;

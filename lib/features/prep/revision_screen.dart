@@ -222,6 +222,7 @@ class _RevisionScreenState extends State<RevisionScreen> {
                               icon: icon,
                               color: color,
                               filled: r == Recall.gotIt,
+                              fit: true,
                               onTap: () => _rate(r),
                             ),
                           ),

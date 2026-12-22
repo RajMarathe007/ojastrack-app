@@ -62,6 +62,7 @@ class PillButton extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.filled = false,
+    this.fit = false,
   });
 
   final String label;
@@ -71,6 +72,11 @@ class PillButton extends StatelessWidget {
 
   /// Solid accent background with white text instead of a light tint.
   final bool filled;
+
+  /// Shrinks the label to fit when the button is given less room than it
+  /// asks for (in an Expanded, at large text sizes). Only for a button whose
+  /// width is bounded.
+  final bool fit;
 
   @override
   Widget build(BuildContext context) {
@@ -91,10 +97,22 @@ class PillButton extends StatelessWidget {
                 Icon(icon, size: 16, color: fg),
                 const SizedBox(width: 6),
               ],
-              Text(
-                label,
-                style: context.text.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w700),
-              ),
+              if (fit)
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: context.text.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                )
+              else
+                Text(
+                  label,
+                  style: context.text.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w700),
+                ),
             ],
           ),
         ),

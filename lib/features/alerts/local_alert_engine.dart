@@ -190,6 +190,7 @@ Color _accent(AlertKind k) => switch (k) {
       AlertKind.protein => KColors.protein,
       AlertKind.revision || AlertKind.focusEnd || AlertKind.breakEnd => KColors.study,
       AlertKind.restEnd => KColors.workout,
+      AlertKind.interview => KColors.focus,
     };
 
 NotificationDetails _details(PlannedAlert a) {

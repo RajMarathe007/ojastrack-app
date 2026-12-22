@@ -15,6 +15,7 @@ import '../../domain/prep_types.dart';
 import '../../domain/schedule_types.dart' show parseDateKey;
 import '../../state/app_state.dart';
 import '../dev/time_preview_sheet.dart' show devInitialScroll;
+import '../interviews/interview_cards.dart';
 import '../train/train_widgets.dart' show InfoChip, TrendLine;
 import 'focus_screen.dart';
 import 'notes_reader.dart';
@@ -73,6 +74,7 @@ class _PrepScreenState extends State<PrepScreen> {
           ('hero', hero),
           if (prep.dueLessons.isNotEmpty || prep.nextReviewLesson != null)
             ('revision', _RevisionCard(due: prep.dueLessons, next: prep.nextReviewLesson)),
+          ('interviews', const PrepInterviewsCard()),
           if (prep.tracks.isNotEmpty) ('notes', _NotesCard(track: prep.notesTrack, fallback: prep.currentTrack ?? prep.orderedTracks.first)),
           if (prep.tracks.isNotEmpty || prep.focus.isNotEmpty)
             ('today', _StudyTodayCard(target: target, minutes: prep.minutesToday(), streak: prep.streak, live: live != null)),

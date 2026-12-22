@@ -491,4 +491,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(r.close);
   });
+
+  test('alerts from another feature are planned with the rest and follow its changes', () async {
+    final r = await Rig.open();
+    addTearDown(r.close);
+    final source = ValueNotifier<List<String>>(['iv:r1:eve']);
+    final service = AlertService(
+      app: r.app,
+      today: r.today,
+      clock: r.clock,
+      engine: r.engine,
+      debounce: Duration.zero,
+      sources: [
+        AlertSource(source, (now, settings) => [
+              for (final (i, key) in source.value.indexed)
+                PlannedAlert(
+                  id: AlertIds.planned(key),
+                  key: key,
+                  kind: AlertKind.interview,
+                  at: now.add(Duration(hours: 2 + i)),
+                  title: 'Technical round',
+                  body: 'In an hour',
+                  channel: AlertChannel.activities,
+                ),
+            ]),
+      ],
+    );
+    addTearDown(service.dispose);
+    await service.start();
+    await eventually('planned', () => service.upcoming.any((a) => a.key == 'iv:r1:eve'));
+    await eventually('scheduled', () => r.engine.pendingById.containsKey(AlertIds.planned('iv:r1:eve')));
+
+    source.value = ['iv:r1:eve', 'iv:r1:hour'];
+    await eventually('planned again', () => service.upcoming.where((a) => a.kind == AlertKind.interview).length == 2);
+    source.value = [];
+    await eventually('cancelled', () => !r.engine.pendingById.containsKey(AlertIds.planned('iv:r1:eve')));
+  });
 }

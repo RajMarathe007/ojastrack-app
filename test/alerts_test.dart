@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ojastrack/data/db/database.dart';
 import 'package:ojastrack/domain/alerts.dart';
+import 'package:ojastrack/domain/interviews.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/settings.dart';
 
@@ -269,5 +270,48 @@ void main() {
     expect(alertDayLabel(at(0, 1200), now), 'Today');
     expect(alertDayLabel(at(1, 30), now), 'Tomorrow');
     expect(alertDayLabel(at(3, 30), now), 'Thu 24 Dec');
+  });
+
+  group('interview alerts', () {
+    RoundReminder reminder(String key, DateTime at) => RoundReminder(
+          key: key,
+          time: key.endsWith('eve') ? ReminderTime.eveningBefore : ReminderTime.hourBefore,
+          at: at,
+          title: 'Technical round · Northwind Labs',
+          body: 'Tomorrow at 11:00 AM\nGoroutines, channels',
+          roundId: 'r1',
+          applicationId: 'app1',
+          day: '2026-12-22',
+        );
+
+    test('ring like activity alerts for the week ahead and open the application', () {
+      final reminders = [
+        reminder('iv:r1:eve', at(0, 20 * 60)),
+        reminder('iv:r1:hour', at(1, 10 * 60)),
+        reminder('iv:r9:hour', at(9, 10 * 60)), // past the week planned ahead
+        reminder('iv:r8:eve', at(0, 8 * 60)), // already past
+      ];
+      final alerts = interviewAlerts(reminders, settings(onlyActivities), now);
+      expect([for (final a in alerts) a.key], ['iv:r1:eve', 'iv:r1:hour']);
+      expect(alerts.every((a) => a.kind == AlertKind.interview), isTrue);
+      expect(alerts.first.activityId, 'app1');
+      expect(alerts.first.channel, AlertChannel.activities);
+      expect(alerts.first.body, contains('Goroutines'));
+
+      // In quiet hours they come quietly; with activity alerts off, not at all.
+      final late = interviewAlerts([reminder('iv:r1:eve', at(0, 23 * 60))], settings(onlyActivities), now);
+      expect(late.single.channel, AlertChannel.quiet);
+      expect(interviewAlerts(reminders, settings(onlyWater), now), isEmpty);
+      expect(interviewAlerts(reminders, settings(const AlertPrefs(on: false)), now), isEmpty);
+    });
+
+    test('join the plan, sorted with the rest, and survive the payload', () {
+      final extra = interviewAlerts([reminder('iv:r1:eve', at(0, 20 * 60))], settings(onlyActivities), now);
+      final planned = planAlerts(AlertInputs(now: now, settings: settings(onlyActivities), extra: extra));
+      expect(planned.single.key, 'iv:r1:eve');
+      final back = PlannedAlert.fromPayload(planned.single.id, planned.single.payload)!;
+      expect(back.kind, AlertKind.interview);
+      expect(back.activityId, 'app1');
+    });
   });
 }

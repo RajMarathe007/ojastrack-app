@@ -6,10 +6,12 @@ import 'core/widgets/ambient_background.dart';
 import 'core/widgets/phone_preview_frame.dart';
 import 'data/db/database.dart';
 import 'data/photo_store.dart';
+import 'domain/alerts.dart' show interviewAlerts;
 import 'features/alerts/alert_engine.dart';
 import 'features/alerts/alert_service.dart';
 import 'features/backup/backup_service.dart';
 import 'features/body/body_controller.dart';
+import 'features/interviews/interviews_controller.dart';
 import 'features/dev/time_preview_sheet.dart';
 import 'features/meals/meal_controller.dart';
 import 'features/prep/focus_screen.dart' show openFocus;
@@ -46,6 +48,7 @@ class _OjasAppState extends State<OjasApp> {
   late final _meals = MealController(_app.db, _clock);
   late final _training = TrainingController(_app.db, _clock);
   late final _prep = PrepController(_app.db, _clock);
+  late final _interviews = InterviewsController(_app.db, _clock);
   late final _today = TodayController(_app.db, _clock, _water, _meals, _training, _prep)
     ..openWorkout = ((context, activityId) => openWorkout(context, activityId: activityId))
     ..openFocus = ((context) => openFocus(context))
@@ -55,6 +58,9 @@ class _OjasAppState extends State<OjasApp> {
     today: _today,
     clock: _clock,
     engine: widget.alertEngine ?? AlertEngine.forPlatform(),
+    sources: [
+      AlertSource(_interviews, (now, settings) => interviewAlerts(_interviews.reminders(now), settings, now)),
+    ],
   );
   late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock);
   late final _body = BodyController(_app, _clock);
@@ -74,7 +80,7 @@ class _OjasAppState extends State<OjasApp> {
       _today.dayEndMin = sleep < 12 * 60 ? 24 * 60 - 1 : sleep;
       _today.wakeMin = _app.profile?.wakeMin ?? 390;
     });
-    applyDevUrlParams(_app, _clock, _navigator, _today, prep: _prep);
+    applyDevUrlParams(_app, _clock, _navigator, _today, prep: _prep, interviews: _interviews);
     _alerts.start();
     _widget.start();
     _sync.start();
@@ -92,6 +98,7 @@ class _OjasAppState extends State<OjasApp> {
     _body.dispose();
     _clock.dispose();
     _today.dispose();
+    _interviews.dispose();
     _prep.dispose();
     _training.dispose();
     _meals.dispose();
@@ -131,7 +138,9 @@ class _OjasAppState extends State<OjasApp> {
               controller: _training,
               child: PrepScope(
                 controller: _prep,
-                child: TodayScope(
+                child: InterviewsScope(
+                  controller: _interviews,
+                  child: TodayScope(
                   controller: _today,
                   child: BodyScope(
                     controller: _body,
@@ -146,6 +155,7 @@ class _OjasAppState extends State<OjasApp> {
                       ),
                     ),
                   ),
+                ),
                 ),
               ),
             ),

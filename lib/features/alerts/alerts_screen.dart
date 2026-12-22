@@ -27,6 +27,7 @@ import 'alert_service.dart';
       AlertKind.focusEnd => (Icons.timer_rounded, KColors.study),
       AlertKind.breakEnd => (Icons.coffee_rounded, KColors.study),
       AlertKind.restEnd => (Icons.fitness_center_rounded, KColors.workout),
+      AlertKind.interview => (Icons.work_outline_rounded, KColors.focus),
       AlertKind.test => (Icons.notifications_active_rounded, KColors.routine),
     };
 

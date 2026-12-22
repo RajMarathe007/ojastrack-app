@@ -9,6 +9,7 @@ import '../../domain/alerts.dart';
 import '../alerts/alert_service.dart';
 import '../dev/time_preview_sheet.dart' show kShowTimePreview;
 import '../fuel/fuel_screen.dart';
+import '../interviews/application_screen.dart';
 import '../plan/plan_screen.dart';
 import '../prep/focus_screen.dart' show openFocus;
 import '../prep/prep_controller.dart';
@@ -166,6 +167,10 @@ class _HomeShellState extends State<HomeShell> {
         } else {
           _goTo(HomeTab.train);
         }
+      case AlertKind.interview:
+        final id = tap.alert.activityId;
+        _goTo(HomeTab.prep);
+        if (id != null) Navigator.of(context).push(ApplicationScreen.route(id));
       case AlertKind.activity || AlertKind.test:
         _goTo(HomeTab.today);
     }
