@@ -141,6 +141,7 @@ class KSettings {
     this.readerScale = 1,
     this.readerHideAnswers = false,
     this.readAt = const {},
+    this.raw = const {},
   });
 
   static final defaults = KSettings(
@@ -187,6 +188,19 @@ class KSettings {
   /// Track id → the lesson last read in its notes.
   final Map<String, String> readAt;
 
+  /// Every stored setting by key, for features that read their own settings
+  /// (backup, app lock, Samsung Health, sync and others) without a field here.
+  final Map<String, String> raw;
+
+  /// A stored flag, or [fallback] when it was never set.
+  bool flag(String key, {bool fallback = false}) => raw[key] == null ? fallback : raw[key] == 'true';
+
+  /// A stored whole number, or [fallback]; clamped when [min] and [max] are given.
+  int number(String key, int fallback, {int? min, int? max}) {
+    final v = int.tryParse(raw[key] ?? '') ?? fallback;
+    return min != null && max != null ? v.clamp(min, max) : v;
+  }
+
   factory KSettings.fromMap(Map<String, String> m) {
     final d = defaults;
     return KSettings(
@@ -201,6 +215,7 @@ class KSettings {
         for (final e in m.entries)
           if (e.key.startsWith(keyReadAt)) e.key.substring(keyReadAt.length): e.value,
       },
+      raw: Map.unmodifiable(m),
     );
   }
 }

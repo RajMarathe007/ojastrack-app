@@ -77,6 +77,9 @@ class AppState extends ChangeNotifier {
   /// Saves one alert setting (keys are on [AlertPrefs]).
   Future<void> setAlertPref(String key, Object value) => settingsRepo.set(key, '$value');
 
+  /// Saves any setting; features read theirs back from [KSettings.raw].
+  Future<void> setSetting(String key, Object value) => settingsRepo.set(key, '$value');
+
   Future<void> setProteinCheckTimes(List<int> minutes) =>
       settingsRepo.set(AlertPrefs.keyProteinTimes, ([...minutes]..sort()).join(','));
 

@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../domain/body_types.dart';
+import '../../domain/interview_types.dart';
 import '../../domain/prep_types.dart';
 import '../../domain/profile_enums.dart';
 import '../../domain/schedule_types.dart';
@@ -375,6 +377,157 @@ class PrepScores extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+/// A weigh-in, typed or read from Samsung Health, with optional measurements.
+@DataClassName('BodyLogRow')
+class BodyLogs extends Table with SyncColumns {
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  DateTimeColumn get loggedAt => dateTime()();
+  RealColumn get weightKg => real()();
+  RealColumn get waistCm => real().nullable()();
+  RealColumn get bodyFatPct => real().nullable()();
+
+  /// "manual" or "health" (see BodySource).
+  TextColumn get source => text().withDefault(const Constant(BodySource.manual))();
+
+  /// The Health Connect record a reading came from, so it is imported once.
+  TextColumn get externalId => text().nullable()();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A photo you took in the app. The picture itself is in [PhotoBlobs], so
+/// lists of photos stay light. Photos stay on the phone and in backups; they
+/// are never sent to a server.
+@DataClassName('PhotoRow')
+class Photos extends Table with SyncColumns {
+  TextColumn get kind => textEnum<PhotoKind>()();
+
+  /// What it belongs to: a meal log id, an exercise name (lower case) or a
+  /// weigh-in id; null for profile pictures.
+  TextColumn get refId => text().nullable()();
+
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  DateTimeColumn get takenAt => dateTime()();
+
+  /// Progress photos: front, side or back.
+  TextColumn get pose => textEnum<BodyPose>().nullable()();
+  IntColumn get width => integer().nullable()();
+  IntColumn get height => integer().nullable()();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// The picture for a [Photos] row: a JPEG up to 1600 px and a small one for lists.
+@DataClassName('PhotoBlobRow')
+class PhotoBlobs extends Table {
+  TextColumn get photoId => text()();
+  BlobColumn get image => blob()();
+  BlobColumn get thumb => blob()();
+
+  @override
+  Set<Column> get primaryKey => {photoId};
+}
+
+/// A day's steps, and the sleep that ended that morning, read from Samsung
+/// Health through Health Connect.
+@DataClassName('HealthDayRow')
+class HealthDays extends Table with SyncColumns {
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  IntColumn get steps => integer().nullable()();
+
+  /// Minutes asleep, and when that sleep started and ended.
+  IntColumn get sleepMin => integer().nullable()();
+  DateTimeColumn get sleepStart => dateTime().nullable()();
+  DateTimeColumn get sleepEnd => dateTime().nullable()();
+  DateTimeColumn get readAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {day},
+      ];
+}
+
+/// A job you are going for, and where it stands.
+@DataClassName('ApplicationRow')
+class JobApplications extends Table with SyncColumns {
+  TextColumn get company => text().withLength(min: 1, max: 80)();
+  TextColumn get role => text().withLength(min: 1, max: 80)();
+  TextColumn get stage => textEnum<AppStage>()();
+
+  /// "yyyy-mm-dd" you applied.
+  TextColumn get appliedDay => text().nullable()();
+  TextColumn get link => text().nullable()();
+
+  /// How you found it: a referral, a job site, the careers page.
+  TextColumn get source => text().nullable()();
+  TextColumn get location => text().nullable()();
+  TextColumn get notes => text().nullable()();
+
+  /// The study track to revise for it (the Prep tab), if any.
+  TextColumn get trackId => text().nullable()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One round of an application: a test, a call or an interview.
+@DataClassName('RoundRow')
+class InterviewRounds extends Table with SyncColumns {
+  TextColumn get applicationId => text().references(JobApplications, #id)();
+  TextColumn get kind => textEnum<RoundKind>()();
+
+  /// When it is (or was); null until a time is set.
+  DateTimeColumn get at => dateTime().nullable()();
+  IntColumn get durationMin => integer().withDefault(const Constant(60))();
+  TextColumn get result => textEnum<RoundResult>()();
+
+  /// What it covers, and who you meet.
+  TextColumn get topics => text().nullable()();
+  TextColumn get withWhom => text().nullable()();
+  TextColumn get link => text().nullable()();
+  TextColumn get notes => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Your review of a week: what went well, what to change and what to focus
+/// on next.
+@DataClassName('WeeklyReviewRow')
+class WeeklyReviews extends Table with SyncColumns {
+  /// Monday of the week reviewed, "yyyy-mm-dd".
+  TextColumn get weekStart => text()();
+
+  /// The week's average Day Score when you reviewed it.
+  IntColumn get score => integer().nullable()();
+  TextColumn get wentWell => text().nullable()();
+  TextColumn get toChange => text().nullable()();
+
+  /// The area to focus on next week (such as "water"), and your intention.
+  TextColumn get focusArea => text().nullable()();
+  TextColumn get intention => text().nullable()();
+  DateTimeColumn get doneAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {weekStart},
+      ];
+}
+
 @DriftDatabase(tables: [
   Profiles,
   AppSettings,
@@ -394,12 +547,19 @@ class PrepScores extends Table with SyncColumns {
   FocusSessions,
   PracticeLogs,
   PrepScores,
+  BodyLogs,
+  Photos,
+  PhotoBlobs,
+  HealthDays,
+  JobApplications,
+  InterviewRounds,
+  WeeklyReviews,
 ])
 class OjasDatabase extends _$OjasDatabase {
   OjasDatabase([QueryExecutor? executor]) : super(executor ?? openOjasConnection());
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -443,6 +603,17 @@ class OjasDatabase extends _$OjasDatabase {
             if (columns.isNotEmpty && !columns.any((c) => c.read<String>('name') == 'alert_before')) {
               await m.addColumn(activities, activities.alertBefore);
             }
+          }
+          if (from < 7) {
+            // Weigh-ins, photos, Samsung Health days, job applications and
+            // their rounds, and weekly reviews.
+            await m.createTable(bodyLogs);
+            await m.createTable(photos);
+            await m.createTable(photoBlobs);
+            await m.createTable(healthDays);
+            await m.createTable(jobApplications);
+            await m.createTable(interviewRounds);
+            await m.createTable(weeklyReviews);
           }
         },
         // A notification button can write from a background isolate while
