@@ -19,6 +19,7 @@ import '../../domain/targets.dart';
 import '../../state/app_state.dart';
 import '../alerts/alerts_screen.dart';
 import '../meals/targets_sheet.dart';
+import '../photos/profile_avatar.dart';
 import '../widget/home_widget_service.dart';
 import 'profile_inputs.dart';
 
@@ -254,23 +255,30 @@ class _ProfileHero extends StatelessWidget {
         onTap: onEditName,
         child: Row(
           children: [
-            Hero(
-              tag: 'ojas-avatar',
-              child: Container(
-                width: 64,
-                height: 64,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [KColors.routine, KColors.water],
-                  ),
-                ),
-                child: Text(
-                  profile.name.characters.first.toUpperCase(),
-                  style: numberStyle(context, 28, color: Colors.white),
+            Semantics(
+              button: true,
+              label: 'Change profile picture',
+              child: GestureDetector(
+                onTap: () => editProfilePicture(context),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Hero(tag: 'ojas-avatar', child: ProfileAvatar(name: profile.name, size: 64, ring: false)),
+                    Positioned(
+                      right: -2,
+                      bottom: -2,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: KColors.routine,
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                        child: const Icon(Icons.photo_camera_rounded, size: 13, color: Colors.white),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

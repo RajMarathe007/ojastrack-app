@@ -10,10 +10,12 @@ import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/motion.dart';
 import '../../data/db/database.dart';
+import '../../domain/body_types.dart';
 import '../../domain/nutrition.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/targets.dart';
 import '../../state/app_state.dart';
+import '../photos/photo_widgets.dart';
 import '../today/data/today_controller.dart';
 import '../today/widgets/fuel_cards.dart' show ProteinGauge;
 import '../water/water_charts.dart';
@@ -424,7 +426,10 @@ class _DayMeals extends StatelessWidget {
     final isToday = day == today;
     final total = logs.fold(0, (s, l) => s + l.proteinG);
     final groups = groupBySlot(logs);
-    return GlassCard(
+    // Meal photos, by meal, for the thumbnails.
+    return PhotosByRef(
+      kind: PhotoKind.meal,
+      builder: (context, photos) => GlassCard(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -482,6 +487,10 @@ class _DayMeals extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(40, 6, 2, 6),
                     child: Row(
                       children: [
+                        if (photos[l.id]?.firstOrNull case final photo?) ...[
+                          PhotoThumb(id: photo.id, size: 40, radius: 10, hero: false),
+                          const SizedBox(width: 10),
+                        ],
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -522,6 +531,7 @@ class _DayMeals extends StatelessWidget {
             ],
           ),
         ],
+      ),
       ),
     );
   }

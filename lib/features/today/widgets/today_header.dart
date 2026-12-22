@@ -7,6 +7,7 @@ import '../../../core/time/day_phase.dart';
 import '../../../core/time/ojas_clock.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../dev/time_preview_sheet.dart';
+import '../../photos/profile_avatar.dart';
 import '../../profile/profile_settings_screen.dart';
 import '../data/today_models.dart';
 
@@ -108,27 +109,7 @@ class _Avatar extends StatelessWidget {
         label: 'Profile and settings',
         child: GestureDetector(
           onTap: onTap,
-          child: Hero(
-            tag: 'ojas-avatar',
-            child: Container(
-              width: 36,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [KColors.routine, KColors.water],
-                ),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 1.5),
-              ),
-              child: Text(
-                name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15),
-              ),
-            ),
-          ),
+          child: Hero(tag: 'ojas-avatar', child: ProfileAvatar(name: name, size: 36)),
         ),
       );
 }

@@ -243,6 +243,27 @@ class _SourceRow extends StatelessWidget {
       );
 }
 
+/// Picks a photo and shrinks it, ready to keep; null when you cancel.
+/// Problems show as a message.
+Future<PreparedPhoto?> pickPreparedPhoto(BuildContext context, {String title = 'Add a photo'}) async {
+  try {
+    final bytes = await pickPhotoBytes(context, title: title);
+    if (bytes == null) return null;
+    return await preparePhoto(bytes);
+  } on FormatException catch (e) {
+    if (context.mounted) showKSnack(context, e.message, icon: Icons.broken_image_rounded);
+  } on PlatformException catch (e) {
+    if (context.mounted) {
+      showKSnack(
+        context,
+        e.code.contains('denied') ? 'OjasTrack can’t use the camera. Allow it in Settings › Apps.' : 'The photo could not be added.',
+        icon: Icons.no_photography_rounded,
+      );
+    }
+  }
+  return null;
+}
+
 /// Picks a photo and keeps it as a [kind] photo for [refId]; returns its id,
 /// or null when you cancel. Problems show as a message.
 Future<String?> addPhoto(
@@ -255,30 +276,46 @@ Future<String?> addPhoto(
 }) async {
   final store = photoStoreOf(context);
   final when = at ?? ClockScope.of(context).now;
-  try {
-    final bytes = await pickPhotoBytes(context, title: title);
-    if (bytes == null) return null;
-    final prepared = await preparePhoto(bytes);
-    final id = await store.add(prepared, kind: kind, at: when, refId: refId, pose: pose);
-    HapticFeedback.lightImpact();
-    return id;
-  } on FormatException catch (e) {
-    if (context.mounted) showKSnack(context, e.message, icon: Icons.broken_image_rounded);
-  } on PlatformException catch (e) {
-    if (context.mounted) {
-      showKSnack(
-        context,
-        e.code.contains('denied') ? 'OjasTrack can\'t use the camera. Allow it in Settings › Apps.' : 'The photo could not be added.',
-        icon: Icons.no_photography_rounded,
-      );
+  final prepared = await pickPreparedPhoto(context, title: title);
+  if (prepared == null) return null;
+  final id = await store.add(prepared, kind: kind, at: when, refId: refId, pose: pose);
+  HapticFeedback.lightImpact();
+  return id;
+}
+
+/// Gives [builder] the photos of [kind] grouped by what they belong to
+/// (refId), newest first, so a list can show a thumbnail per row without a
+/// query per row.
+class PhotosByRef extends StatefulWidget {
+  const PhotosByRef({super.key, required this.kind, required this.builder});
+
+  final PhotoKind kind;
+  final Widget Function(BuildContext context, Map<String, List<PhotoRow>> photos) builder;
+
+  @override
+  State<PhotosByRef> createState() => _PhotosByRefState();
+}
+
+class _PhotosByRefState extends State<PhotosByRef> {
+  late final Stream<Map<String, List<PhotoRow>>> _photos = photoStoreOf(context).watch(kind: widget.kind).map((all) {
+    final byRef = <String, List<PhotoRow>>{};
+    for (final p in all) {
+      final ref = p.refId;
+      if (ref != null) (byRef[ref] ??= []).add(p);
     }
-  }
-  return null;
+    return byRef;
+  });
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<Map<String, List<PhotoRow>>>(
+        stream: _photos,
+        builder: (context, snap) => widget.builder(context, snap.data ?? const {}),
+      );
 }
 
 /// A row of photos for one thing (a meal, an exercise) with a tile to add
 /// another. Tap a photo to open it full screen.
-class PhotoStrip extends StatelessWidget {
+class PhotoStrip extends StatefulWidget {
   const PhotoStrip({
     super.key,
     required this.kind,
@@ -295,10 +332,26 @@ class PhotoStrip extends StatelessWidget {
   final Color color;
 
   @override
+  State<PhotoStrip> createState() => _PhotoStripState();
+}
+
+class _PhotoStripState extends State<PhotoStrip> {
+  late final PhotoStore store = photoStoreOf(context);
+  late Stream<List<PhotoRow>> _photos = store.watch(kind: widget.kind, refId: widget.refId);
+
+  @override
+  void didUpdateWidget(PhotoStrip old) {
+    super.didUpdateWidget(old);
+    if (old.kind != widget.kind || old.refId != widget.refId) {
+      _photos = store.watch(kind: widget.kind, refId: widget.refId);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final store = photoStoreOf(context);
+    final PhotoStrip(:kind, :refId, :addLabel, :size, :color) = widget;
     return StreamBuilder<List<PhotoRow>>(
-      stream: store.watch(kind: kind, refId: refId),
+      stream: _photos,
       builder: (context, snap) {
         final photos = snap.data ?? const <PhotoRow>[];
         return SizedBox(

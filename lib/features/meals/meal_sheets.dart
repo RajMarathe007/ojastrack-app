@@ -9,9 +9,12 @@ import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_sheet.dart';
 import '../../data/db/database.dart';
+import '../../data/photo_store.dart';
+import '../../domain/body_types.dart';
 import '../../domain/food_estimate.dart';
 import '../../domain/nutrition.dart';
 import '../../domain/schedule_types.dart';
+import '../photos/photo_widgets.dart';
 import '../today/data/today_controller.dart';
 import 'meal_controller.dart';
 
@@ -85,6 +88,9 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
 
   /// Null means "now" (only for today).
   int? _minute;
+
+  /// A photo picked for a new meal, kept once the meal is logged.
+  PreparedPhoto? _photo;
 
   /// Filled in from your history or the estimate until you type a number.
   bool _proteinAuto = true;
@@ -230,6 +236,8 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
     HapticFeedback.mediumImpact();
     final meals = MealScope.of(context);
     final today = TodayScope.of(context);
+    final photos = photoStoreOf(context);
+    final now = ClockScope.of(context).now;
     final e = widget.entry;
     String? id;
     if (e != null) {
@@ -244,6 +252,12 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
       await meals.save(v);
     } else if (_wasSavedId != null) {
       await meals.unsave(_wasSavedId!);
+    }
+    final photo = _photo;
+    if (photo != null && id != null) {
+      final minute = _minute;
+      final at = minute == null ? now : DateTime(_day.year, _day.month, _day.day, minute ~/ 60, minute % 60);
+      await photos.add(photo, kind: PhotoKind.meal, refId: id, at: at);
     }
     if (!mounted) return;
     if (e != null) {
@@ -486,6 +500,20 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
               ),
             ),
           ),
+          if (widget.entry case final e?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: PhotoStrip(kind: PhotoKind.meal, refId: e.id, addLabel: 'Add photo', size: 56, color: KColors.protein),
+            )
+          else
+            _NewMealPhoto(
+              photo: _photo,
+              onPick: () async {
+                final picked = await pickPreparedPhoto(context, title: 'Photo of your meal');
+                if (picked != null && mounted) setState(() => _photo = picked);
+              },
+              onClear: () => setState(() => _photo = null),
+            ),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -521,6 +549,55 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
       c.text = '${((int.tryParse(c.text) ?? 0) + delta).clamp(0, 999)}';
       _proteinAuto = false;
     });
+  }
+}
+
+/// Adds a photo to a meal being logged, or shows the one picked.
+class _NewMealPhoto extends StatelessWidget {
+  const _NewMealPhoto({required this.photo, required this.onPick, required this.onClear});
+
+  final PreparedPhoto? photo;
+  final VoidCallback onPick;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final picked = photo;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: picked == null ? onPick : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+        child: Row(
+          children: [
+            if (picked == null)
+              const IconBubble(icon: Icons.add_a_photo_rounded, color: KColors.protein, size: 36)
+            else
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.memory(picked.thumb, width: 36, height: 36, fit: BoxFit.cover),
+              ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(picked == null ? 'Add a photo' : 'Photo added', style: context.text.titleSmall),
+                  Text('Stays on this phone', style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+                ],
+              ),
+            ),
+            if (picked != null)
+              IconButton(
+                tooltip: 'Remove photo',
+                onPressed: onClear,
+                icon: Icon(Icons.close_rounded, color: k.inkMuted),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

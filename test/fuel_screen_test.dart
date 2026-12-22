@@ -137,6 +137,10 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
+    // Drift closes a dropped stream on a zero-length timer; let it run.
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
     await tester.runAsync(() async {
       today.dispose();
       training.dispose();
