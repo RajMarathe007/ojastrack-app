@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/db/database.dart';
 import '../../domain/nutrition.dart';
+import '../../domain/prep.dart';
 import '../../domain/prep_library.dart';
 import '../../domain/prep_types.dart';
 import '../../domain/profile_enums.dart';
@@ -18,6 +19,7 @@ import '../../state/app_state.dart';
 import '../meals/meal_sheets.dart';
 import '../meals/targets_sheet.dart';
 import '../plan/activity_editor.dart';
+import '../prep/focus_screen.dart';
 import '../prep/prep_controller.dart';
 import '../prep/prep_sheets.dart';
 import '../prep/track_screen.dart';
@@ -55,7 +57,9 @@ double devInitialScroll() =>
 /// last workout's summary, `?open=editor` the first workout plan,
 /// `?open=split` the training splits, `?open=track` the first study track,
 /// `?open=lesson` its current lesson, `?open=library` the track library,
-/// `?open=setup` the Go roadmap setup, `?open=import` the roadmap import.
+/// `?open=setup` the Go roadmap setup, `?open=import` the roadmap import,
+/// `?open=start` the focus sheet, `?open=focus` a focus block (started
+/// now), `?open=log` the study time log.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`, and
 /// Fuel reads `?view=meals`.
 void applyDevUrlParams(
@@ -80,7 +84,7 @@ void applyDevUrlParams(
     app.removeListener(onLoaded);
     today.removeListener(onLoaded);
     if (q['demo'] != null) await _seedDemo(app, today, clock.now, withRoutine: q['demo'] != 'empty');
-    if (q['demo'] != null && q['demo'] != 'empty') await _seedPrep(prep);
+    if (q['demo'] != null && q['demo'] != 'empty') await _seedPrep(prep, today, clock.now);
     final pack = ThemePack.values.where((p) => p.name == q['pack']).firstOrNull;
     if (pack != null) await app.setThemePack(pack);
     final open = q['open'];
@@ -100,6 +104,13 @@ void applyDevUrlParams(
       if (open == 'track' && track != null) navigator.currentState?.push(TrackScreen.route(track.id));
       final lesson = prep.nextUp;
       if (open == 'lesson' && lesson != null && ctx != null && ctx.mounted) showLessonSheet(ctx, lesson.id);
+      if (open == 'start' && ctx != null && ctx.mounted) showFocusStart(ctx, lesson: lesson);
+      if (open == 'log' && ctx != null && ctx.mounted) showLogStudySheet(ctx);
+      if (open == 'focus') {
+        await prep.startFocus(lesson: lesson, mode: suggestedMode(lesson, prep.todayKey));
+        await waitForLive(prep);
+        navigator.currentState?.push(FocusScreen.route());
+      }
       final training = today.training;
       if (open == 'editor' && ctx != null && ctx.mounted && training.plans.isNotEmpty) {
         openWorkoutEditor(ctx, plan: training.plans.first);
@@ -194,15 +205,35 @@ Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool 
   await _seedTraining(today, now);
 }
 
-/// The Go roadmap, a little way into Module 2, with DSA up next.
-Future<void> _seedPrep(PrepController prep) async {
+/// The Go roadmap, a little way into Module 2, with DSA up next, an
+/// evening study block and two weeks of study time.
+Future<void> _seedPrep(PrepController prep, TodayController today, DateTime now) async {
   await _until(prep, () => prep.loaded);
   if (prep.tracks.isNotEmpty) return;
   final id = await prep.addTemplate(goBackendTrack, startAt: 15);
   await _until(prep, () => prep.currentLesson(id) != null);
-  await prep.toggleTick(prep.currentLesson(id)!, Ticks.learned);
+  final current = prep.currentLesson(id)!;
+  await prep.toggleTick(current, Ticks.learned);
   await prep.addTemplate(trackTemplates[1]);
   await _until(prep, () => prep.tracks.length == 2);
+
+  if (!today.activities.any(isStudyActivity)) {
+    await today.addActivity(ActivitiesCompanion.insert(
+      title: 'Go study',
+      category: KCategory.focus,
+      iconKey: const Value('study'),
+      startMin: 20 * 60 + 30,
+      durationMin: 90,
+      repeat: RepeatKind.days,
+      daysMask: const Value(DayMask.everyDay),
+    ));
+  }
+  const minutes = [95, 60, 120, 0, 80, 100, 45, 90, 70, 0, 110, 90, 60, 85];
+  final d = dayOf(now);
+  for (final (i, m) in minutes.indexed) {
+    if (m > 0) await prep.logTime(day: DateTime(d.year, d.month, d.day - i - 1), minutes: m);
+  }
+  await prep.logTime(day: d, minutes: 35, lesson: current);
 }
 
 /// A Push · Pull · Legs week in place of the starter workout, and three

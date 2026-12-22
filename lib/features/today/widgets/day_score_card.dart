@@ -11,7 +11,8 @@ import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../data/today_models.dart';
 
-/// Four concentric rings (activities, water, protein, workout) around one score.
+/// Concentric rings (activities, water, protein, workout and, if you study,
+/// study time) around one score.
 class DayScoreCard extends StatelessWidget {
   const DayScoreCard({super.key, required this.snap, required this.isReview});
 
@@ -54,8 +55,20 @@ class DayScoreCard extends StatelessWidget {
           Row(
             children: [
               ScoreOrb(
-                values: [snap.activityFrac, snap.waterFrac, snap.proteinFrac, snap.workoutFrac],
-                colors: const [KColors.routine, KColors.water, KColors.protein, KColors.workout],
+                values: [
+                  snap.activityFrac,
+                  snap.waterFrac,
+                  snap.proteinFrac,
+                  snap.workoutFrac,
+                  if (snap.studyShown) snap.studyFrac,
+                ],
+                colors: [
+                  KColors.routine,
+                  KColors.water,
+                  KColors.protein,
+                  KColors.workout,
+                  if (snap.studyShown) KColors.study,
+                ],
                 score: snap.score,
               ),
               const SizedBox(width: 18),
@@ -67,6 +80,8 @@ class DayScoreCard extends StatelessWidget {
                         '${(snap.waterMl / 1000).toStringAsFixed(1)} / ${fmtLitres(snap.waterTargetMl)}', KColors.water),
                     _Legend(Icons.restaurant_rounded, 'Protein', '${snap.proteinG} / ${snap.proteinTargetG} g', KColors.protein),
                     _Legend(Icons.fitness_center_rounded, 'Workout', workoutLabel, KColors.workout),
+                    if (snap.studyShown)
+                      _Legend(Icons.school_rounded, 'Study', '${snap.studyMin} / ${snap.studyTargetMin} min', KColors.study),
                   ],
                 ),
               ),
@@ -138,7 +153,9 @@ class _ScoreOrbState extends State<ScoreOrb> with SingleTickerProviderStateMixin
     super.didUpdateWidget(oldWidget);
     if (!listEquals(oldWidget.values, widget.values)) {
       final t = _t;
-      _from = _valuesAt(t);
+      final at = _valuesAt(t);
+      // A ring that appears grows from empty.
+      _from = [for (var i = 0; i < widget.values.length; i++) i < at.length ? at[i] : 0];
       _fromScore = ui.lerpDouble(_fromScore, oldWidget.score, t)!.round();
       _to = widget.values;
       _c.forward(from: 0);
@@ -162,6 +179,7 @@ class _ScoreOrbState extends State<ScoreOrb> with SingleTickerProviderStateMixin
         builder: (context, _) {
           final t = _t;
           final score = ui.lerpDouble(_fromScore, widget.score, t)!.round();
+          final values = _valuesAt(t);
           return Stack(
             alignment: Alignment.center,
             children: [
@@ -177,7 +195,7 @@ class _ScoreOrbState extends State<ScoreOrb> with SingleTickerProviderStateMixin
               ),
               CustomPaint(
                 size: Size.square(size),
-                painter: _RingsPainter(_valuesAt(t), widget.colors),
+                painter: _RingsPainter(values, widget.colors.take(values.length).toList()),
               ),
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -200,21 +218,21 @@ class _RingsPainter extends CustomPainter {
   final List<double> values;
   final List<Color> colors;
 
-  static const _stroke = 8.0;
-  static const _gap = 4.0;
-
   @override
   void paint(Canvas canvas, Size size) {
+    // Five rings are a little thinner, so the score still fits inside.
+    final stroke = values.length > 4 ? 7.0 : 8.0;
+    final gap = values.length > 4 ? 3.0 : 4.0;
     final center = size.center(Offset.zero);
     for (var i = 0; i < values.length; i++) {
-      final r = size.width / 2 - _stroke / 2 - i * (_stroke + _gap);
+      final r = size.width / 2 - stroke / 2 - i * (stroke + gap);
       final rect = Rect.fromCircle(center: center, radius: r);
       canvas.drawCircle(
         center,
         r,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = _stroke
+          ..strokeWidth = stroke
           ..color = colors[i].withValues(alpha: 0.16),
       );
       final v = values[i].clamp(0.0, 1.0);
@@ -226,7 +244,7 @@ class _RingsPainter extends CustomPainter {
         false,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = _stroke
+          ..strokeWidth = stroke
           ..strokeCap = StrokeCap.round
           ..shader = SweepGradient(
             colors: [colors[i].withValues(alpha: 0.55), colors[i]],

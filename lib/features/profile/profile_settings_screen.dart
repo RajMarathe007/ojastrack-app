@@ -135,6 +135,10 @@ class ProfileSettingsScreen extends StatelessWidget {
               10, 'kcal', autoValue: auto?.toDouble());
           if (v != null) await save(ProfilesCompanion(caloriesOverride: Value(v.isNaN ? null : v.round())));
         }),
+        _Row(Icons.school_rounded, KColors.study, 'Study', '${fmtMins(p.studyTargetMin)} a day', () async {
+          final v = await _numberSheet(context, 'Daily study target', p.studyTargetMin.toDouble(), 15, 480, 15, 'min');
+          if (v != null && !v.isNaN) await save(ProfilesCompanion(studyTargetMin: Value(v.round())));
+        }),
         _Row(Icons.calculate_rounded, KColors.protein, 'Protein & macro calculator',
             t.carbsG == null ? 'kg or lb' : '${t.carbsG} g carbs · ${t.fatG} g fat',
             () => showNutritionTargetsSheet(context)),
@@ -207,7 +211,7 @@ class ProfileSettingsScreen extends StatelessWidget {
           onPressed: () => showLicensePage(
             context: context,
             applicationName: 'OjasTrack',
-            applicationVersion: '1.0.0 · Phase 5',
+            applicationVersion: '1.0.0 · Phase 6',
           ),
           child: Text('OjasTrack 1.0.0 · Licenses', style: TextStyle(color: k.inkMuted)),
         ),

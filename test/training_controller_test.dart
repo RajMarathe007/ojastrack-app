@@ -13,6 +13,7 @@ import 'package:ojastrack/domain/training_types.dart';
 import 'package:ojastrack/features/meals/meal_controller.dart';
 import 'package:ojastrack/features/today/data/today_controller.dart';
 import 'package:ojastrack/features/today/data/today_models.dart';
+import 'package:ojastrack/features/prep/prep_controller.dart';
 import 'package:ojastrack/features/train/training_controller.dart';
 import 'package:ojastrack/features/water/water_controller.dart';
 
@@ -35,6 +36,7 @@ void main() {
   late WaterController water;
   late MealController meals;
   late TrainingController training;
+  late PrepController prep;
   late TodayController ctrl;
 
   setUp(() async {
@@ -43,13 +45,15 @@ void main() {
     water = WaterController(db, clock);
     meals = MealController(db, clock);
     training = TrainingController(db, clock);
-    ctrl = TodayController(db, clock, water, meals, training);
+    prep = PrepController(db, clock);
+    ctrl = TodayController(db, clock, water, meals, training, prep);
     await until(ctrl, () => ctrl.loaded && water.loaded && meals.loaded && training.loaded);
   });
 
   tearDown(() async {
     ctrl.dispose();
     training.dispose();
+    prep.dispose();
     meals.dispose();
     water.dispose();
     clock.dispose();

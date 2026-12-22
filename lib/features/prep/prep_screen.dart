@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/format.dart';
 import '../../core/theme/colors.dart';
+import '../../core/theme/theme.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/motion.dart';
@@ -12,13 +15,14 @@ import '../../domain/prep_types.dart';
 import '../../state/app_state.dart';
 import '../dev/time_preview_sheet.dart' show devInitialScroll;
 import '../train/train_widgets.dart' show InfoChip;
+import 'focus_screen.dart';
 import 'prep_controller.dart';
 import 'prep_sheets.dart';
 import 'prep_widgets.dart';
 import 'track_screen.dart';
 
-/// Study and interview prep: what to learn next, your tracks and how far
-/// along they are.
+/// Study and interview prep: focus time running now, what to learn next,
+/// today's study, your tracks and how far along they are.
 class PrepScreen extends StatefulWidget {
   const PrepScreen({super.key});
 
@@ -56,19 +60,25 @@ class _PrepScreenState extends State<PrepScreen> {
         } else {
           hero = const _AllDoneCard();
         }
+        final live = prep.live;
+        final target = app.profile!.studyTargetMin;
         // Sections get their data passed in, so they rebuild when it changes.
-        final sections = <Widget>[
-          _Header(track: track, progress: track == null ? null : prep.progressOf(track.id)),
-          hero,
-          if (prep.tracks.isNotEmpty) _TracksCard(tracks: prep.orderedTracks),
+        final sections = <(String, Widget)>[
+          ('header', _Header(track: track, progress: track == null ? null : prep.progressOf(track.id))),
+          if (live != null) ('live', _LiveFocusCard(focus: live, target: target)),
+          ('hero', hero),
+          if (prep.tracks.isNotEmpty || prep.focus.isNotEmpty)
+            ('today', _StudyTodayCard(target: target, minutes: prep.minutesToday(), streak: prep.streak, live: live != null)),
+          if (prep.tracks.isNotEmpty) ('tracks', _TracksCard(tracks: prep.orderedTracks)),
         ];
         return ListView(
           controller: _scroll,
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           padding: EdgeInsets.fromLTRB(20, top + 12, 20, 120),
           children: [
-            for (final (i, s) in sections.indexed)
+            for (final (i, (key, s)) in sections.indexed)
               Padding(
+                key: ValueKey(key),
                 padding: EdgeInsets.only(bottom: i == 0 ? 18 : 16),
                 child: StaggeredEntrance(index: i, child: s),
               ),
@@ -263,18 +273,170 @@ class _NextUpCard extends StatelessWidget {
           const SizedBox(height: 14),
           Row(
             children: [
+              if (prep.live == null) ...[
+                PillButton(
+                  label: 'Start focus',
+                  icon: Icons.play_arrow_rounded,
+                  color: KColors.study,
+                  filled: true,
+                  onTap: () => openFocus(context, lesson: l),
+                ),
+                const SizedBox(width: 8),
+              ],
               PillButton(
-                label: 'Copy lesson prompt',
+                label: 'Copy prompt',
                 icon: Icons.auto_awesome_rounded,
                 color: KColors.study,
-                filled: true,
                 onTap: () => copyText(context, prep.promptFor(l), 'Copied · paste it to your AI tutor'),
               ),
               const Spacer(),
-              TextButton.icon(
+              IconButton(
+                tooltip: 'Roadmap',
                 onPressed: () => Navigator.of(context).push(TrackScreen.route(track.id)),
-                icon: const Icon(Icons.map_rounded, size: 18),
-                label: const Text('Roadmap'),
+                icon: Icon(Icons.map_rounded, color: k.inkMuted),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The focus block running now, counting down.
+class _LiveFocusCard extends StatelessWidget {
+  const _LiveFocusCard({required this.focus, required this.target});
+
+  final FocusRow focus;
+  final int target;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final prep = PrepScope.of(context);
+    final clock = ClockScope.of(context);
+    final lesson = prep.lessonById(focus.lessonId);
+    return GlassCard(
+      tint: KColors.study,
+      padding: const EdgeInsets.all(16),
+      onTap: () => openFocus(context),
+      child: ValueListenableBuilder(
+        valueListenable: clock.seconds,
+        builder: (context, now, _) {
+          final spent = focusSeconds(focus, now);
+          final left = focus.plannedMin * 60 - spent;
+          return Row(
+            children: [
+              ProgressRing(
+                fraction: spent / (focus.plannedMin * 60),
+                size: 64,
+                stroke: 6,
+                child: Icon(focus.pausedAt != null ? Icons.pause_rounded : Icons.timer_rounded, color: KColors.study),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      if (focus.pausedAt == null) ...[const PulsingDot(color: KColors.study, size: 7), const SizedBox(width: 2)],
+                      sectionLabel(context, focus.pausedAt != null ? 'PAUSED' : 'FOCUS · ${focus.mode.label.toUpperCase()}'),
+                    ]),
+                    Text(lesson?.title ?? 'Study time',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                  ],
+                ),
+              ),
+              Text(
+                left >= 0 ? fmtCountdown(Duration(seconds: left)) : '+${fmtCountdown(Duration(seconds: -left))}',
+                style: numberStyle(context, 22, color: left < 0 ? KColors.study : k.ink),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Today's study against your target, the streak and the last seven days.
+class _StudyTodayCard extends StatelessWidget {
+  const _StudyTodayCard({required this.target, required this.minutes, required this.streak, required this.live});
+
+  final int target;
+  final int minutes;
+  final int streak;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final prep = PrepScope.of(context);
+    final today = prep.today;
+    final days = [for (var i = 6; i >= 0; i--) DateTime(today.year, today.month, today.day - i)];
+    final week = minutes + days.take(6).fold<int>(0, (n, d) => n + prep.minutesOn(d));
+    final reached = target > 0 && minutes >= target;
+    return GlassCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              ProgressRing(
+                fraction: target == 0 ? 0 : minutes / target,
+                size: 86,
+                stroke: 8,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('$minutes', style: numberStyle(context, 22)),
+                    Text('of $target', style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    sectionLabel(context, 'TODAY'),
+                    Text(
+                      reached ? 'Target reached' : minutes == 0 ? 'Not started yet' : '${fmtMins(target - minutes)} to go',
+                      style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 6, runSpacing: 6, children: [
+                      if (streak > 0)
+                        InfoChip('$streak-day streak', icon: Icons.local_fire_department_rounded, color: KColors.streak),
+                      InfoChip('${fmtMins(week)} this week'),
+                    ]),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          StudyWeekBars(
+            days: days,
+            minutes: [for (final d in days) d == today ? minutes : prep.minutesOn(d)],
+            target: target,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (!live)
+                PillButton(
+                  label: 'Start focus',
+                  icon: Icons.timer_rounded,
+                  color: KColors.study,
+                  onTap: () => openFocus(context),
+                ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () => showLogStudySheet(context),
+                icon: const Icon(Icons.more_time_rounded, size: 18),
+                label: const Text('Log time'),
               ),
             ],
           ),

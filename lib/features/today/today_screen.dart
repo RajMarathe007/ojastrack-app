@@ -66,6 +66,7 @@ class TodayScreen extends StatelessWidget {
             waterTargetMl: targets.waterMl,
             proteinTargetG: targets.proteinG,
             trainingBonusMl: targets.trainingBonusMl,
+            studyTargetMin: profile.studyTargetMin,
             sky: SkyInfo(
               sunrise: sun.sunrise,
               sunset: sun.sunset,

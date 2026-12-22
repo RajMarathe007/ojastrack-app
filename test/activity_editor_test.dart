@@ -11,6 +11,7 @@ import 'package:ojastrack/data/db/database.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/settings.dart';
 import 'package:ojastrack/features/meals/meal_controller.dart';
+import 'package:ojastrack/features/prep/prep_controller.dart';
 import 'package:ojastrack/features/train/training_controller.dart';
 import 'package:ojastrack/features/plan/activity_editor.dart';
 import 'package:ojastrack/features/today/data/today_controller.dart';
@@ -41,6 +42,7 @@ void main() {
     late WaterController water;
     late MealController meals;
     late TrainingController training;
+    late PrepController prep;
     late TodayController ctrl;
     await tester.runAsync(() async {
       db = OjasDatabase(NativeDatabase.memory());
@@ -48,7 +50,8 @@ void main() {
       water = WaterController(db, clock);
       meals = MealController(db, clock);
       training = TrainingController(db, clock);
-      ctrl = TodayController(db, clock, water, meals, training);
+      prep = PrepController(db, clock);
+      ctrl = TodayController(db, clock, water, meals, training, prep);
       await until(ctrl, () => ctrl.loaded);
     });
 
@@ -97,6 +100,7 @@ void main() {
     await tester.runAsync(() async {
       ctrl.dispose();
       training.dispose();
+      prep.dispose();
       meals.dispose();
       water.dispose();
       clock.dispose();

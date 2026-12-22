@@ -9,12 +9,15 @@ import '../../../data/db/database.dart';
 import '../../../data/repositories.dart';
 import '../../../domain/hydration.dart';
 import '../../../domain/nutrition.dart';
+import '../../../domain/prep.dart';
+import '../../../domain/prep_types.dart';
 import '../../../domain/profile_enums.dart';
 import '../../../domain/schedule.dart' as rules;
 import '../../../domain/schedule.dart' show PlannedItem;
 import '../../../domain/schedule_types.dart';
 import '../../../domain/training.dart';
 import '../../meals/meal_controller.dart';
+import '../../prep/prep_controller.dart';
 import '../../train/training_controller.dart';
 import '../../water/water_controller.dart';
 import 'today_models.dart';
@@ -24,7 +27,7 @@ import 'today_models.dart';
 /// Also serves other days (the Plan tab and tomorrow's preview), and turns
 /// today's numbers, the schedule and the sun into nudges.
 class TodayController extends ChangeNotifier {
-  TodayController(OjasDatabase db, this._clock, this.water, this.meals, this.training)
+  TodayController(OjasDatabase db, this._clock, this.water, this.meals, this.training, this.prep)
       : schedule = ScheduleRepository(db) {
     _day = dayOf(_clock.minutes.value);
     _activitySub = schedule.watchActivities().listen((rows) {
@@ -42,6 +45,7 @@ class TodayController extends ChangeNotifier {
     water.addListener(notifyListeners);
     meals.addListener(notifyListeners);
     training.addListener(notifyListeners);
+    prep.addListener(notifyListeners);
     _clock.minutes.addListener(_onMinute);
   }
 
@@ -50,6 +54,13 @@ class TodayController extends ChangeNotifier {
   final WaterController water;
   final MealController meals;
   final TrainingController training;
+  final PrepController prep;
+
+  /// Opens the live focus block, or a sheet to start one; set by the app.
+  void Function(BuildContext context)? openFocus;
+
+  /// Opens today's revision; set by the app.
+  void Function(BuildContext context)? openRevision;
 
   /// Opens a workout (starting it if needed) for a planned activity; set by
   /// the app so nudges can open the workout screen.
@@ -94,6 +105,9 @@ class TodayController extends ChangeNotifier {
     _day = d; // Midnight: a new day begins.
     _changed();
   }
+
+  /// Study blocks in today's plan, in time order.
+  List<PlannedItem> get studyPlan => [for (final p in _todayPlan) if (isStudyActivity(p.activity)) p];
 
   void _changed() {
     _todayPlan = rules.planFor(_day, activities, occurrences);
@@ -203,6 +217,48 @@ class TodayController extends ChangeNotifier {
     await markDone(itemOf(open.first));
   }
 
+  /// Ends the live focus block and ticks off the study blocks it fills.
+  /// Returns the minutes logged.
+  Future<int> finishFocus() async {
+    final m = await prep.finishFocus();
+    await _until(prep, () => prep.live == null);
+    await syncStudy();
+    return m;
+  }
+
+  /// Logs study done away from the timer.
+  Future<String> logStudy({required DateTime day, required int minutes, PrepLessonRow? lesson, FocusMode mode = FocusMode.learn}) async {
+    final id = await prep.logTime(day: day, minutes: minutes, lesson: lesson, mode: mode);
+    await _until(prep, () => prep.focus.any((f) => f.id == id));
+    await syncStudy();
+    return id;
+  }
+
+  /// Ticks off today's study blocks in order once the minutes studied
+  /// today fill them (most of each block is enough).
+  Future<void> syncStudy() async {
+    final minutes = prep.minutesToday();
+    var need = 0;
+    for (final p in studyPlan) {
+      need += p.activity.durationMin;
+      if (minutes < (need * 0.85).round()) break;
+      if (!p.isDone) await markDone(itemOf(p));
+    }
+  }
+
+  /// Waits (briefly) until a controller's stream has caught up.
+  static Future<void> _until(Listenable l, bool Function() test) async {
+    if (test()) return;
+    final done = Completer<void>();
+    void check() {
+      if (test() && !done.isCompleted) done.complete();
+    }
+
+    l.addListener(check);
+    await done.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+    l.removeListener(check);
+  }
+
   PlannedItem? _planned(TimelineItem item) =>
       _todayPlan.where((p) => p.activity.id == item.id).firstOrNull;
 
@@ -294,13 +350,13 @@ class TodayController extends ChangeNotifier {
     }
   }
 
-  static TimelineItem itemOf(PlannedItem p, {int proteinG = 0}) {
+  static TimelineItem itemOf(PlannedItem p, {int proteinG = 0, String? hint}) {
     final a = p.activity;
     final moved = p.occurrence?.startMin;
     return TimelineItem(
       id: a.id,
       title: a.title,
-      subtitle: a.note,
+      subtitle: a.note ?? hint,
       startMin: p.startMin,
       durationMin: a.durationMin,
       category: a.category,
@@ -315,10 +371,25 @@ class TodayController extends ChangeNotifier {
     int waterTargetMl = 3000,
     int proteinTargetG = 140,
     int trainingBonusMl = 0,
+    int studyTargetMin = 90,
     SkyInfo? sky,
     DrinkWindow window = DrinkWindow.standard,
   }) {
     final nowMin = now.hour * 60 + now.minute;
+    // Study blocks say what is next, and show as live while you focus.
+    final study = studyPlan;
+    final studyIds = {for (final p in study) p.activity.id};
+    final next = prep.nextUp;
+    final studyHint = next == null ? null : 'Next: ${next.title}';
+    final focusing = prep.live != null && prep.live!.day == todayKey;
+    final studyLiveId = !focusing
+        ? null
+        : study
+            .where((p) => !p.isDone && nowMin >= p.startMin && nowMin < p.endMin)
+            .followedBy(study.where((p) => !p.isDone))
+            .firstOrNull
+            ?.activity
+            .id;
     // A workout in progress shows as live on its planned item.
     final live = training.active;
     final liveId = live == null
@@ -332,8 +403,12 @@ class TodayController extends ChangeNotifier {
     final views = [
       for (final p in _todayPlan)
         ItemView(
-          itemOf(p, proteinG: p.activity.category == KCategory.meal ? meals.proteinInSlot(p.activity.title) : 0),
-          p.activity.id == liveId && !p.isDone ? ItemStatus.now : statusOf(p, nowMin),
+          itemOf(
+            p,
+            proteinG: p.activity.category == KCategory.meal ? meals.proteinInSlot(p.activity.title) : 0,
+            hint: studyIds.contains(p.activity.id) ? studyHint : null,
+          ),
+          (p.activity.id == liveId || p.activity.id == studyLiveId) && !p.isDone ? ItemStatus.now : statusOf(p, nowMin),
         ),
     ];
 
@@ -346,6 +421,10 @@ class TodayController extends ChangeNotifier {
           proteinTargetG: proteinTargetG,
           proteinTracked: meals.isTracking,
           trainedToday: training.finishedOn(_day).isNotEmpty,
+          studyMin: prep.minutesToday(now: now),
+          studyTargetMin: studyTargetMin,
+          studyIds: studyIds,
+          hasTracks: prep.tracks.isNotEmpty,
           streakDays: streakDays,
           nudges: nudges,
         );
@@ -450,6 +529,14 @@ class TodayController extends ChangeNotifier {
       out.insertAll(0, workout);
     } else {
       out.addAll(workout);
+    }
+
+    // So does focus time running now, or a study block due now.
+    final study = _studyNudges(s, now);
+    if (prep.live != null || s.studyItems.any((v) => v.status == ItemStatus.now)) {
+      out.insertAll(0, study);
+    } else {
+      out.addAll(study);
     }
 
     if (s.total > 0) {
@@ -571,6 +658,91 @@ class TodayController extends ChangeNotifier {
     ];
   }
 
+  /// Study: the focus block running, today's study block, revisions due,
+  /// and the daily target.
+  List<Nudge> _studyNudges(TodaySnapshot s, DateTime now) {
+    const icon = Icons.school_rounded, color = KColors.study;
+    final focus = openFocus, revise = openRevision;
+    final live = prep.live;
+    if (live != null) {
+      final left = prep.secondsLeft(now);
+      final lesson = prep.lessonById(live.lessonId);
+      return [
+        Nudge(
+          icon: Icons.timer_rounded,
+          color: color,
+          title: prep.paused
+              ? 'Focus paused'
+              : left > 0
+                  ? 'Focus · ${fmtMins((left / 60).ceil())} left'
+                  : 'Focus block is up',
+          body: '${lesson?.title ?? 'Study'} · ${live.mode.label}. ${fmtMins(s.studyMin)} today.',
+          actionLabel: 'Open',
+          onOpen: focus,
+        ),
+      ];
+    }
+    if (prep.tracks.isEmpty) return const [];
+    final out = <Nudge>[];
+    final next = prep.nextUp;
+    final what = next == null
+        ? 'Pick a track in Prep.'
+        : 'Next: ${next.title}${switch (pendingLabel(next.kind, next.ticks)) { null => '', final p => ' ($p)' }}.';
+    final due = prep.dueLessons;
+    final reached = s.studyTargetMin > 0 && s.studyMin >= s.studyTargetMin;
+    final block = s.studyItems.where((v) => v.status != ItemStatus.done).firstOrNull;
+    if (reached) {
+      out.add(Nudge(
+        icon: Icons.emoji_events_rounded,
+        color: color,
+        title: 'Study target reached',
+        body: '${fmtMins(s.studyMin)} today${prep.streak > 1 ? ' · ${prep.streak}-day streak' : ''}. Nicely done.',
+      ));
+    } else if (block != null) {
+      final b = block.item;
+      final soon = b.startMin - s.nowMin <= 30;
+      out.add(switch (block.status) {
+        ItemStatus.now => Nudge(icon: icon, color: color, title: 'Study time', body: what, actionLabel: 'Start', onOpen: focus),
+        ItemStatus.missed => Nudge(
+            icon: icon,
+            color: color,
+            title: s.studyMin > 0 ? '${fmtMins(s.studyMin)} studied today' : 'Study block missed',
+            body: 'Even 25 minutes now keeps the streak going. $what',
+            actionLabel: 'Start',
+            onOpen: focus,
+          ),
+        _ => Nudge(
+            icon: icon,
+            color: color,
+            title: '${b.title} at ${fmtMinutes(b.startMin)}',
+            body: what,
+            actionLabel: soon ? 'Start' : null,
+            onOpen: soon ? focus : null,
+          ),
+      });
+    } else if (s.studyMin == 0 && s.nowMin >= 17 * 60 && s.nowMin < 22 * 60) {
+      out.add(Nudge(
+        icon: icon,
+        color: color,
+        title: 'No study yet today',
+        body: '$what A 25-minute block counts.',
+        actionLabel: 'Start',
+        onOpen: focus,
+      ));
+    }
+    if (due.isNotEmpty) {
+      out.add(Nudge(
+        icon: Icons.replay_rounded,
+        color: color,
+        title: due.length == 1 ? 'Revise ${due.first.title}' : '${due.length} lessons to revise',
+        body: 'About ${fmtMins(prep.revisionMinutes(due))}. Recall now is what makes it stick.',
+        actionLabel: revise == null ? null : 'Revise',
+        onOpen: revise,
+      ));
+    }
+    return out;
+  }
+
   /// Protein: what to aim for at the next meal, a gap to close in the evening
   /// (with one of your own go-to meals to log in one tap), or a target hit.
   List<Nudge> _proteinNudges(TodaySnapshot s, DateTime now) {
@@ -639,6 +811,7 @@ class TodayController extends ChangeNotifier {
     water.removeListener(notifyListeners);
     meals.removeListener(notifyListeners);
     training.removeListener(notifyListeners);
+    prep.removeListener(notifyListeners);
     super.dispose();
   }
 }

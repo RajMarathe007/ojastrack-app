@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:ojastrack/core/time/ojas_clock.dart';
 import 'package:ojastrack/data/db/database.dart';
 import 'package:ojastrack/domain/nutrition.dart';
+import 'package:ojastrack/domain/prep_library.dart';
 import 'package:ojastrack/domain/profile_enums.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/features/meals/meal_controller.dart';
+import 'package:ojastrack/features/prep/prep_controller.dart';
 import 'package:ojastrack/features/train/training_controller.dart';
 import 'package:ojastrack/features/today/data/today_controller.dart';
 import 'package:ojastrack/features/today/data/today_models.dart';
@@ -42,6 +45,7 @@ void main() {
   late WaterController water;
   late MealController meals;
   late TrainingController training;
+  late PrepController prep;
   late TodayController ctrl;
   late DateTime today;
 
@@ -55,18 +59,71 @@ void main() {
     water = WaterController(db, clock);
     meals = MealController(db, clock);
     training = TrainingController(db, clock);
-    ctrl = TodayController(db, clock, water, meals, training);
+    prep = PrepController(db, clock);
+    ctrl = TodayController(db, clock, water, meals, training, prep);
     today = dayOf(clock.now);
-    await until(ctrl, () => ctrl.loaded && water.loaded && meals.loaded && training.loaded);
+    await until(ctrl, () => ctrl.loaded && water.loaded && meals.loaded && training.loaded && prep.loaded);
   });
 
   tearDown(() async {
     ctrl.dispose();
     training.dispose();
+    prep.dispose();
     meals.dispose();
     water.dispose();
     clock.dispose();
     await db.close();
+  });
+
+  test('study blocks show what is next, fill with study time and count in the score', () async {
+    final track = await prep.addTemplate(goBackendTrack, startAt: 13);
+    await ctrl.addActivity(daily('Go study', 1200, duration: 60, c: KCategory.focus));
+    await ctrl.addActivity(daily('Evening block', 1290, c: KCategory.focus).copyWith(iconKey: const Value('study')));
+    await ctrl.addActivity(daily('Deep work', 600, c: KCategory.focus)); // not study
+    await until(ctrl, () => ctrl.studyPlan.length == 2 && prep.currentLesson(track) != null);
+
+    var s = ctrl.snapshot(at(1100), studyTargetMin: 90);
+    expect(s.studyItems.map((v) => v.item.title), ['Go study', 'Evening block']);
+    expect(view('Go study', 1100).item.subtitle, 'Next: Arrays');
+    expect(view('Deep work', 1100).item.subtitle, isNull);
+    expect(s.studyShown, isTrue);
+    expect(s.studyFrac, 0);
+    expect(s.nudges.any((n) => n.title == 'Go study at 8:00 PM' && n.body.contains('Next: Arrays')), isTrue);
+
+    // Focus running shows the block as live, and its nudge comes first.
+    await prep.startFocus(lesson: prep.currentLesson(track));
+    await until(ctrl, () => prep.live != null);
+    expect(view('Go study', 1100).status, ItemStatus.now);
+    expect(ctrl.snapshot(at(1100)).nudges.first.icon, Icons.timer_rounded);
+    await prep.discardFocus();
+    await until(ctrl, () => prep.live == null);
+
+    // Time fills the blocks in order; most of a block is enough.
+    await ctrl.logStudy(day: today, minutes: 55);
+    await until(ctrl, () => view('Go study', 1100).status == ItemStatus.done);
+    expect(view('Evening block', 1100).status, ItemStatus.upcoming);
+    await ctrl.logStudy(day: today, minutes: 25);
+    await until(ctrl, () => view('Evening block', 1100).status == ItemStatus.done);
+
+    s = ctrl.snapshot(at(1100), studyTargetMin: 90);
+    expect(s.studyMin, 80);
+    expect(s.studyFrac, 1); // every block done
+    expect(ctrl.snapshot(at(1100), studyTargetMin: 60).nudges.any((n) => n.title == 'Study target reached'), isTrue);
+  });
+
+  test('study counts on a day without a study block once the target is reached', () async {
+    await ctrl.addActivity(daily('Walk', 420));
+    await until(ctrl, () => ctrl.hasActivities);
+    final before = ctrl.snapshot(at(600), studyTargetMin: 60);
+    expect(before.studyShown, isFalse);
+    await ctrl.logStudy(day: today, minutes: 30);
+    await until(ctrl, () => prep.minutesToday() == 30);
+    final half = ctrl.snapshot(at(600), studyTargetMin: 60);
+    expect(half.studyShown, isTrue);
+    expect(half.score, before.score); // not yet part of the score
+    await ctrl.logStudy(day: today, minutes: 30);
+    await until(ctrl, () => prep.minutesToday() == 60);
+    expect(ctrl.snapshot(at(600), studyTargetMin: 60).score, greaterThan(before.score));
   });
 
   test('statuses follow the clock; done and missed are remembered', () async {

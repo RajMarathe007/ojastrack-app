@@ -227,6 +227,77 @@ class _RingPainter extends CustomPainter {
       old.f != f || old.track != track || old.stroke != stroke || old.colors != colors;
 }
 
+/// Minutes studied on each day, as bars against the daily target.
+class StudyWeekBars extends StatelessWidget {
+  const StudyWeekBars({super.key, required this.days, required this.minutes, required this.target, this.height = 64});
+
+  final List<DateTime> days;
+  final List<int> minutes;
+  final int target;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final top = math.max(target, minutes.fold(0, math.max)).toDouble();
+    return SizedBox(
+      height: height + 18,
+      child: Stack(
+        children: [
+          if (target > 0 && top > 0)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 18 + height * target / top,
+              child: Container(height: 1, color: KColors.study.withValues(alpha: 0.35)),
+            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final (i, d) in days.indexed)
+                Expanded(
+                  child: Tooltip(
+                    message: '${fmtShortDate(d)} · ${fmtMins(minutes[i])}',
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TweenAnimationBuilder<double>(
+                          tween: Tween(end: top == 0 ? 0 : minutes[i] / top),
+                          duration: const Duration(milliseconds: 800),
+                          curve: Curves.easeOutCubic,
+                          builder: (context, f, _) => Container(
+                            width: 18,
+                            height: math.max(4, height * f),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(6),
+                              color: minutes[i] == 0
+                                  ? k.track
+                                  : target > 0 && minutes[i] >= target
+                                      ? KColors.study
+                                      : KColors.study.withValues(alpha: 0.5),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          weekdayName(d).substring(0, 1),
+                          style: context.text.labelSmall?.copyWith(
+                            color: i == days.length - 1 ? k.ink : k.inkMuted,
+                            fontWeight: i == days.length - 1 ? FontWeight.w800 : FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A text field in a dialog. Returns the trimmed text, or null.
 Future<String?> askText(
   BuildContext context, {

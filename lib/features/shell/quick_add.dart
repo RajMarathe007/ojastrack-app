@@ -10,6 +10,8 @@ import '../../domain/schedule_types.dart';
 import '../meals/meal_controller.dart';
 import '../meals/meal_sheets.dart';
 import '../plan/activity_editor.dart';
+import '../prep/focus_screen.dart';
+import '../prep/prep_controller.dart';
 import '../today/data/today_controller.dart';
 import '../train/session_screen.dart';
 import '../train/training_controller.dart';
@@ -102,6 +104,14 @@ class _QuickAddSheet extends StatelessWidget {
             : todayWorkout != null
                 ? todayWorkout.activity.title
                 : 'Pick a workout';
+
+    final prep = PrepScope.of(context);
+    final due = prep.dueLessons;
+    final focusHint = prep.live != null
+        ? 'Back to your block'
+        : prep.nextUp == null
+            ? 'Study with a timer'
+            : prep.nextUp!.title;
 
     void comingSoon(String what, String phase, IconData icon) {
       showKSnack(context, '$what arrives in $phase', icon: icon);
@@ -199,6 +209,34 @@ class _QuickAddSheet extends StatelessWidget {
                 Expanded(
                   child: _Tile(Icons.alarm_add_rounded, 'Set reminder', 'Alerts & quiet hours',
                       KColors.focus, () => comingSoon('Reminders', 'Phase 7', Icons.alarm_add_rounded)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _Tile(Icons.timer_rounded, prep.live != null ? 'Focus live' : 'Start focus', focusHint,
+                      KColors.study, () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    openFocus(nav.context);
+                  }),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: due.isNotEmpty && ctrl.openRevision != null
+                      ? _Tile(Icons.replay_rounded, 'Revise', '${due.length} due · ~${fmtMins(prep.revisionMinutes(due))}',
+                          KColors.study, () {
+                          final nav = Navigator.of(context);
+                          nav.pop();
+                          ctrl.openRevision!(nav.context);
+                        })
+                      : _Tile(Icons.more_time_rounded, 'Log study', 'Time away from the timer', KColors.study, () {
+                          final nav = Navigator.of(context);
+                          nav.pop();
+                          showLogStudySheet(nav.context);
+                        }),
                 ),
               ],
             ),

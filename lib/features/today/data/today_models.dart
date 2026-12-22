@@ -143,6 +143,10 @@ class TodaySnapshot {
     required this.nudges,
     this.proteinTracked = false,
     this.trainedToday = false,
+    this.studyMin = 0,
+    this.studyTargetMin = 90,
+    this.studyIds = const {},
+    this.hasTracks = false,
   });
 
   final int nowMin;
@@ -160,9 +164,25 @@ class TodaySnapshot {
   /// A workout was finished today, planned or not.
   final bool trainedToday;
 
+  /// Minutes studied today (focus blocks and logged time), and the daily target.
+  final int studyMin;
+  final int studyTargetMin;
+
+  /// Today's study blocks, by activity id.
+  final Set<String> studyIds;
+
+  /// You follow at least one study track.
+  final bool hasTracks;
+
   ItemView? get current => items.where((v) => v.status == ItemStatus.now).firstOrNull;
   ItemView? get next => items.where((v) => v.status == ItemStatus.upcoming).firstOrNull;
   ItemView? get workout => items.where((v) => v.item.category == KCategory.workout).firstOrNull;
+  List<ItemView> get studyItems => [for (final v in items) if (studyIds.contains(v.item.id)) v];
+
+  /// Study counts in the score on days with a study block, or once the
+  /// target is reached on a day without one.
+  bool get studyPlanned => studyIds.isNotEmpty;
+  bool get studyShown => studyPlanned || hasTracks || studyMin > 0;
 
   List<ItemView> get upcomingMeals => [
         for (final v in items)
@@ -184,6 +204,13 @@ class TodaySnapshot {
         _ => 0,
       };
 
+  /// Study blocks ticked off by hand count in full.
+  double get studyFrac => studyPlanned && studyItems.every((v) => v.status == ItemStatus.done)
+      ? 1
+      : studyTargetMin <= 0
+          ? 0
+          : (studyMin / studyTargetMin).clamp(0.0, 1.0);
+
   /// 0–100: the average of the rings that apply today. Rest days leave the
   /// workout ring out, and an empty schedule leaves the activity ring out.
   int get score {
@@ -195,6 +222,10 @@ class TodaySnapshot {
         workoutFrac
       else if (trainedToday)
         1.0, // an extra session on a rest day counts in full
+      if (studyPlanned)
+        studyFrac
+      else if (studyTargetMin > 0 && studyMin >= studyTargetMin)
+        1.0,
     ];
     return (rings.fold<double>(0, (a, b) => a + b) / rings.length * 100).round();
   }
