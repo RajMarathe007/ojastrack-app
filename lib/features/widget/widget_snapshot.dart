@@ -1,0 +1,172 @@
+import 'dart:convert';
+
+import '../../domain/schedule_types.dart';
+import '../today/data/today_models.dart';
+
+/// Where the app saves the widget's state; OjasWidgetProvider.kt reads it.
+const kWidgetStateKey = 'ojas_state';
+
+/// The Android class that draws the home-screen widget.
+const kWidgetProvider = 'com.ojastrack.app.OjasWidgetProvider';
+
+/// One planned item as the widget lists it.
+class WidgetItem {
+  const WidgetItem({
+    required this.id,
+    required this.title,
+    required this.startMin,
+    required this.endMin,
+    this.done = false,
+  });
+
+  /// The activity id, so the widget's Done button can tick it off.
+  final String id;
+  final String title;
+  final int startMin;
+  final int endMin;
+  final bool done;
+
+  Map<String, Object> toJson() => {'id': id, 't': title, 's': startMin, 'e': endMin, 'd': done};
+}
+
+/// What the home-screen widget shows: today's Day Score, plan, water and
+/// protein, plus the next day's plan, so after midnight the widget shows the
+/// new day before the app has run. Saved as one JSON string because the
+/// Android side reads it as is.
+class WidgetSnapshot {
+  const WidgetSnapshot({
+    required this.day,
+    required this.score,
+    required this.streakDays,
+    required this.waterMl,
+    required this.waterGoalMl,
+    required this.proteinG,
+    required this.proteinGoalG,
+    required this.proteinOn,
+    required this.items,
+    required this.nextDay,
+    required this.nextItems,
+  });
+
+  /// Today's state from the same snapshot the Today screen shows.
+  factory WidgetSnapshot.from(TodaySnapshot snap, {required DateTime now, required List<TimelineItem> tomorrow}) =>
+      WidgetSnapshot(
+        day: dateKey(now),
+        score: snap.score,
+        streakDays: snap.streakDays,
+        waterMl: snap.waterMl,
+        waterGoalMl: snap.waterTargetMl,
+        proteinG: snap.proteinG,
+        proteinGoalG: snap.proteinTargetG,
+        proteinOn: snap.proteinTracked,
+        items: [
+          for (final v in snap.items)
+            WidgetItem(
+              id: v.item.id,
+              title: v.item.title,
+              startMin: v.item.startMin,
+              endMin: v.item.endMin,
+              done: v.status == ItemStatus.done,
+            ),
+        ],
+        nextDay: dateKey(dayOf(now).add(const Duration(days: 1))),
+        nextItems: [
+          for (final t in tomorrow) WidgetItem(id: t.id, title: t.title, startMin: t.startMin, endMin: t.endMin),
+        ],
+      );
+
+  final String day;
+  final int score;
+  final int streakDays;
+  final int waterMl;
+  final int waterGoalMl;
+  final int proteinG;
+  final int proteinGoalG;
+
+  /// Protein shows once meals are being logged, like the Day Score's ring.
+  final bool proteinOn;
+  final List<WidgetItem> items;
+  final String nextDay;
+  final List<WidgetItem> nextItems;
+
+  String toJson() => jsonEncode({
+        'v': 1,
+        'day': day,
+        'score': score,
+        'streak': streakDays,
+        'waterMl': waterMl,
+        'waterGoalMl': waterGoalMl,
+        'proteinG': proteinG,
+        'proteinGoalG': proteinGoalG,
+        'proteinOn': proteinOn,
+        'items': [for (final i in items) i.toJson()],
+        'nextDay': nextDay,
+        'nextItems': [for (final i in nextItems) i.toJson()],
+      });
+
+  /// When the widget must redraw by itself, because an item starts or ends or
+  /// the day turns, so "now" and "next" stay right while the app is closed.
+  /// Oldest first, from [now] until the end of the next day.
+  List<DateTime> redrawTimes(DateTime now) {
+    final today = dayOf(now);
+    final tomorrow = today.add(const Duration(days: 1));
+    DateTime at(DateTime day, int minute) => DateTime(day.year, day.month, day.day, 0, minute);
+    final times = <DateTime>{
+      for (final i in items) ...[at(today, i.startMin), at(today, i.endMin)],
+      // Just after midnight, to switch to the next day's plan.
+      tomorrow.add(const Duration(seconds: 30)),
+      for (final i in nextItems) ...[at(tomorrow, i.startMin), at(tomorrow, i.endMin)],
+    }.where((t) => t.isAfter(now)).toList()
+      ..sort();
+    return times.take(40).toList();
+  }
+}
+
+/// What a tap on the widget asks the app to show.
+class WidgetOpen {
+  const WidgetOpen({this.tab});
+
+  /// A tab of the home shell (HomeTab), or null for Today.
+  final int? tab;
+
+  /// Reads ojastrack://widget/open, or null for anything else.
+  static WidgetOpen? parse(Uri uri) {
+    if (uri.scheme != 'ojastrack' || uri.host != 'widget' || uri.path != '/open') return null;
+    return WidgetOpen(tab: int.tryParse(uri.queryParameters['tab'] ?? ''));
+  }
+}
+
+/// A widget button the app carries out in the background.
+sealed class WidgetAction {
+  const WidgetAction();
+
+  /// Reads ojastrack://widget/water?ml=250 and
+  /// ojastrack://widget/done?id=...&day=YYYY-MM-DD; null for anything else.
+  static WidgetAction? parse(Uri? uri) {
+    if (uri == null || uri.scheme != 'ojastrack' || uri.host != 'widget') return null;
+    final q = uri.queryParameters;
+    switch (uri.path) {
+      case '/water':
+        final ml = int.tryParse(q['ml'] ?? '');
+        return ml == null || ml <= 0 || ml > 2000 ? null : WaterAction(ml);
+      case '/done':
+        final id = q['id'];
+        final day = q['day'];
+        return id == null || id.isEmpty || day == null || day.isEmpty ? null : DoneAction(id, day);
+    }
+    return null;
+  }
+}
+
+/// Logs a glass of water.
+class WaterAction extends WidgetAction {
+  const WaterAction(this.ml);
+  final int ml;
+}
+
+/// Ticks off the activity on now.
+class DoneAction extends WidgetAction {
+  const DoneAction(this.activityId, this.day);
+  final String activityId;
+  final String day;
+}

@@ -19,6 +19,7 @@ import '../today/today_screen.dart';
 import '../train/session_screen.dart' show openWorkout;
 import '../train/train_screen.dart';
 import '../train/training_controller.dart';
+import '../widget/home_widget_service.dart';
 import 'quick_add.dart';
 
 class _Tab {
@@ -83,6 +84,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   AlertService? _alerts;
+  HomeWidgetService? _widget;
 
   @override
   void didChangeDependencies() {
@@ -93,12 +95,28 @@ class _HomeShellState extends State<HomeShell> {
     _alerts = alerts?..taps.addListener(_onAlertTap);
     // An alert may have opened the app before this screen was ready.
     if (alerts?.taps.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _onAlertTap());
+    final widget = HomeWidgetScope.maybeOf(context);
+    if (widget != _widget) {
+      _widget?.opens.removeListener(_onWidgetTap);
+      _widget = widget?..opens.addListener(_onWidgetTap);
+      if (widget?.opens.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _onWidgetTap());
+    }
   }
 
   @override
   void dispose() {
     _alerts?.taps.removeListener(_onAlertTap);
+    _widget?.opens.removeListener(_onWidgetTap);
     super.dispose();
+  }
+
+  /// A tap on the home-screen widget opens Today (or the tab it names).
+  void _onWidgetTap() {
+    final open = _widget?.opens.value;
+    if (open == null || !mounted) return;
+    _widget!.opens.value = null;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _goTo(open.tab ?? HomeTab.today);
   }
 
   /// A tapped alert opens where it points.

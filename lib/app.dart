@@ -19,6 +19,7 @@ import 'features/today/data/today_controller.dart';
 import 'features/train/session_screen.dart' show openWorkout;
 import 'features/train/training_controller.dart';
 import 'features/water/water_controller.dart';
+import 'features/widget/home_widget_service.dart';
 import 'state/app_state.dart';
 
 class OjasApp extends StatefulWidget {
@@ -51,6 +52,7 @@ class _OjasAppState extends State<OjasApp> {
     clock: _clock,
     engine: widget.alertEngine ?? AlertEngine.forPlatform(),
   );
+  late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock);
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
@@ -65,10 +67,12 @@ class _OjasAppState extends State<OjasApp> {
     });
     applyDevUrlParams(_app, _clock, _navigator, _today, prep: _prep);
     _alerts.start();
+    _widget.start();
   }
 
   @override
   void dispose() {
+    _widget.dispose();
     _alerts.dispose();
     _clock.dispose();
     _today.dispose();
@@ -113,7 +117,10 @@ class _OjasAppState extends State<OjasApp> {
                 controller: _prep,
                 child: TodayScope(
                   controller: _today,
-                  child: AlertScope(service: _alerts, child: app),
+                  child: AlertScope(
+                    service: _alerts,
+                    child: HomeWidgetScope(service: _widget, child: app),
+                  ),
                 ),
               ),
             ),

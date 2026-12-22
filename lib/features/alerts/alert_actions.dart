@@ -13,9 +13,15 @@ Future<PlannedAlert?> runAlertButton(OjasDatabase db, AlertTap tap, DateTime now
   final a = tap.alert;
   switch (tap.button) {
     case AlertButton.done:
-      if (a.activityId != null && a.day != null) await _markDone(db, a.activityId!, a.day!);
+      if (a.activityId != null && a.day != null) await markActivityDone(db, a.activityId!, a.day!);
     case AlertButton.water:
-      await _logWater(db, a, now);
+      await logWaterNow(
+        db,
+        a.ml ?? 250,
+        now,
+        activityId: a.kind == AlertKind.activity ? a.activityId : null,
+        day: a.kind == AlertKind.activity ? a.day : null,
+      );
     case AlertButton.snooze:
       return a.snoozed(now);
     case null:
@@ -24,8 +30,9 @@ Future<PlannedAlert?> runAlertButton(OjasDatabase db, AlertTap tap, DateTime now
   return null;
 }
 
-/// Marks the activity done on [day], keeping a time it was moved to.
-Future<void> _markDone(OjasDatabase db, String activityId, String day) async {
+/// Marks the activity done on [day], keeping a time it was moved to. Used by
+/// alert buttons and the home-screen widget, which run without the app.
+Future<void> markActivityDone(OjasDatabase db, String activityId, String day) async {
   final existing = await (db.select(db.occurrences)
         ..where((o) => o.activityId.equals(activityId) & o.day.equals(day)))
       .getSingleOrNull();
@@ -34,17 +41,18 @@ Future<void> _markDone(OjasDatabase db, String activityId, String day) async {
   await ScheduleRepository(db).setOutcome(activityId, day, status: OccurrenceStatus.done, startMin: live?.startMin);
 }
 
-/// Logs the water now and ticks off the drink it belongs to.
-Future<void> _logWater(OjasDatabase db, PlannedAlert a, DateTime now) async {
+/// Logs [ml] of water now and ticks off the drink it belongs to: the given
+/// activity, or else the water item that is due.
+Future<void> logWaterNow(OjasDatabase db, int ml, DateTime now, {String? activityId, String? day}) async {
   final today = dateKey(now);
-  await WaterRepository(db).add(today, a.ml ?? 250, now);
-  if (a.kind == AlertKind.activity && a.activityId != null && a.day != null) {
-    await _markDone(db, a.activityId!, a.day!);
+  await WaterRepository(db).add(today, ml, now);
+  if (activityId != null && day != null) {
+    await markActivityDone(db, activityId, day);
     return;
   }
   final activities = await (db.select(db.activities)..where((x) => x.deletedAt.isNull())).get();
   final occurrences =
       await (db.select(db.occurrences)..where((o) => o.day.equals(today) & o.deletedAt.isNull())).get();
   final due = dueWaterItem(planFor(dayOf(now), activities, occurrences), now.hour * 60 + now.minute);
-  if (due != null) await _markDone(db, due.activity.id, today);
+  if (due != null) await markActivityDone(db, due.activity.id, today);
 }
