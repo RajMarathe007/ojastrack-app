@@ -33,6 +33,7 @@ import '../prep/revision_screen.dart';
 import '../prep/prep_sheets.dart';
 import '../prep/track_screen.dart';
 import '../profile/profile_settings_screen.dart';
+import '../sync/sync_screen.dart';
 import '../today/data/today_controller.dart';
 import '../today/data/today_models.dart';
 import '../today/widgets/item_sheet.dart';
@@ -106,6 +107,7 @@ void applyDevUrlParams(
       if (open == 'settings') navigator.currentState?.push(ProfileSettingsScreen.route());
       if (open == 'alerts') navigator.currentState?.push(AlertsScreen.route());
       if (open == 'body') navigator.currentState?.push(BodyScreen.route());
+      if (open == 'sync') navigator.currentState?.push(SyncScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
       if (open == 'remind' && ctx != null && ctx.mounted) showReminderSheet(ctx);

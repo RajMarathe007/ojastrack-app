@@ -17,6 +17,7 @@ import 'features/prep/revision_screen.dart' show openRevision;
 import 'features/profile/onboarding_screen.dart';
 import 'features/profile/profile_inputs.dart';
 import 'features/shell/home_shell.dart';
+import 'features/sync/sync_service.dart';
 import 'features/today/data/today_controller.dart';
 import 'features/train/session_screen.dart' show openWorkout;
 import 'features/train/training_controller.dart';
@@ -56,6 +57,7 @@ class _OjasAppState extends State<OjasApp> {
   );
   late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock);
   late final _body = BodyController(_app, _clock);
+  late final _sync = SyncService(db: _app.db);
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
@@ -71,6 +73,7 @@ class _OjasAppState extends State<OjasApp> {
     applyDevUrlParams(_app, _clock, _navigator, _today, prep: _prep);
     _alerts.start();
     _widget.start();
+    _sync.start();
     // Photos removed a few days ago (past their undo) give their space back.
     PhotoStore(_app.db).purgeRemoved().catchError((Object _) => 0);
   }
@@ -79,6 +82,7 @@ class _OjasAppState extends State<OjasApp> {
   void dispose() {
     _widget.dispose();
     _alerts.dispose();
+    _sync.dispose();
     _body.dispose();
     _clock.dispose();
     _today.dispose();
@@ -125,9 +129,12 @@ class _OjasAppState extends State<OjasApp> {
                   controller: _today,
                   child: BodyScope(
                     controller: _body,
-                    child: AlertScope(
-                      service: _alerts,
-                      child: HomeWidgetScope(service: _widget, child: app),
+                    child: SyncScope(
+                      service: _sync,
+                      child: AlertScope(
+                        service: _alerts,
+                        child: HomeWidgetScope(service: _widget, child: app),
+                      ),
                     ),
                   ),
                 ),

@@ -21,6 +21,8 @@ import '../alerts/alerts_screen.dart';
 import '../body/body_screen.dart';
 import '../meals/targets_sheet.dart';
 import '../photos/profile_avatar.dart';
+import '../sync/sync_screen.dart';
+import '../sync/sync_service.dart';
 import '../widget/home_widget_service.dart';
 import 'profile_inputs.dart';
 
@@ -206,7 +208,10 @@ class ProfileSettingsScreen extends StatelessWidget {
         }),
       ]),
       _Section('Data', [
-        _Row(Icons.lock_rounded, KColors.success, 'Stored on this phone', 'Private', null),
+        _Row(Icons.lock_rounded, KColors.success, 'Stored on this phone',
+            (SyncScope.maybeWatch(context)?.signedIn ?? false) ? 'And your server' : 'Private', null),
+        _Row(Icons.cloud_sync_rounded, KColors.water, 'Cloud sync', SyncScope.maybeWatch(context)?.summary ?? 'Off',
+            () => Navigator.push(context, SyncScreen.route())),
         _Row(Icons.delete_forever_rounded, KColors.danger, 'Erase all data', '', () => _confirmErase(context, app)),
       ]),
       Center(
@@ -485,7 +490,11 @@ Future<void> _confirmErase(BuildContext context, AppState app) async {
     ),
   );
   if (ok != true || !context.mounted) return;
+  // Sign out of sync first, or the next sync would bring everything back.
+  // The copy on the server stays until you delete it on the sync screen.
+  final sync = SyncScope.maybeOf(context);
   Navigator.of(context).popUntil((r) => r.isFirst);
+  await sync?.signOut();
   await app.eraseEverything();
 }
 
