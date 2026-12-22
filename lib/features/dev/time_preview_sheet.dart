@@ -66,8 +66,9 @@ double devInitialScroll() =>
 /// `?open=notes` the notes reader (`&find=slice` searching, `&quiz=1` in
 /// quiz mode), `?open=importnotes` the notes
 /// import, `?open=practice` / `?open=score` their logs.
-/// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`, and
-/// Fuel reads `?view=meals`.
+/// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`,
+/// Fuel reads `?view=meals`, and Progress reads `?range=year` and
+/// `?open=day` (yesterday's day sheet).
 void applyDevUrlParams(
   AppState app,
   OjasClock clock,

@@ -5,11 +5,11 @@ import '../../core/theme/colors.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/glass_card.dart';
-import '../common/coming_soon_screen.dart';
 import '../dev/time_preview_sheet.dart' show kShowTimePreview;
 import '../fuel/fuel_screen.dart';
 import '../plan/plan_screen.dart';
 import '../prep/prep_screen.dart';
+import '../progress/progress_screen.dart';
 import '../today/today_screen.dart';
 import '../train/train_screen.dart';
 import 'quick_add.dart';
@@ -29,23 +29,7 @@ const _tabs = [
   _Tab(Icons.restaurant_rounded, 'Fuel', KColors.protein, FuelScreen()),
   _Tab(Icons.fitness_center_rounded, 'Train', KColors.workout, TrainScreen()),
   _Tab(Icons.school_rounded, 'Prep', KColors.study, PrepScreen()),
-  _Tab(
-    Icons.insights_rounded,
-    'Progress',
-    KColors.water,
-    ComingSoonScreen(
-      title: 'Progress',
-      phase: 'Phase 8',
-      icon: Icons.insights_rounded,
-      color: KColors.water,
-      points: [
-        'Daily, weekly and monthly completion for every area',
-        'Streaks and target hit rates',
-        'Monthly consistency heatmap',
-        'Charts for protein, water and workouts',
-      ],
-    ),
-  ),
+  _Tab(Icons.insights_rounded, 'Progress', KColors.progress, ProgressScreen()),
 ];
 
 /// The tabs, by position.

@@ -166,10 +166,23 @@ Built around your own plan, kept in the git-ignored `private/` folder: the Go ro
 
 Built in three steps: tracks, roadmaps and the Prep tab; the focus timer and study in Today; then notes, revision, practice and scores.
 
+## Signature features (added in Phase 8): the Progress tab
+
+Built before the alert engine (Phase 7), so the alerts can lean on the same history.
+
+- **One score, over time:** every past day is scored by the same rules as Today's Day Score (activities, water, protein once you log meals, workouts on training days, study on study days), so the history and the live ring never disagree. Week, Month, 3 months or Year, with the average, the change from the stretch before (arrow, number and words), strong days (80+) and the best day, on a line you can drag to read any day.
+- **What stands out:** a few plain sentences found in your numbers and ranked by how much they stand out: the score or an area up or down on the stretch before, your best and weakest weekday, an area that drops at the weekend, a streak that's a record or close to one, study hours, strong days.
+- **Consistency heatmap:** a calendar for a week or a month, and a contribution graph for 3 months and a year (it scrolls, latest first). Days are shaded by score on one validated colour ramp; today is ringed; days before you started are only outlined. Tap any day.
+- **Targets met and streaks:** for each area, how often the target was met on the days it applied (rest days leave workouts out), its current and best streak, and the change on the stretch before. Tap one to open its tab.
+- **Trends:** small multiples for water, protein, study, activities and workouts, each against its target as a dashed line with a key beside the chart, so no label covers a bar. Bars that reach the target are solid, the rest lighter; tap one for its value. Daily bars up to a month, weekly averages beyond.
+- **Day sheet and recent days:** the last two weeks as a list, each with its score and which areas were met. Any day opens a sheet with its score, every area against its target, and what was missed.
+- **Colours checked, not guessed:** chart colours for the five areas and the score ramp were run through a colour-blindness and contrast validator for both the dark packs and Paper, with their own steps for each.
+- History reaches back about 400 days.
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
-`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts, the Go roadmap at Module 2 with DSA up next, an evening study block, two weeks of study, sample notes with revisions due, practice and scores), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train|prep`, `?open=library|setup|import|track|lesson` (Prep), `?open=start|focus|log` (focus sheet, a block started now, study time log), `?open=revise|notes|importnotes|practice|score` (`notes` is the reader: `&find=slice` searches, `&quiz=1|0` turns quiz mode on or off), `?view=meals` (Fuel), `?scroll=900` (Fuel, Train), `?step=0..4` (onboarding). The demo writes a few hundred rows, so give its first load about half a minute.
+`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts, the Go roadmap at Module 2 with DSA up next, an evening study block, two weeks of study, sample notes with revisions due, practice and scores), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train|prep|progress`, `?open=library|setup|import|track|lesson` (Prep), `?open=start|focus|log` (focus sheet, a block started now, study time log), `?open=revise|notes|importnotes|practice|score` (`notes` is the reader: `&find=slice` searches, `&quiz=1|0` turns quiz mode on or off), `?tab=progress&range=week|month|quarter|year`, `?open=day` (Progress: yesterday's day sheet), `?view=meals` (Fuel), `?scroll=900` (Fuel, Train, Progress), `?step=0..4` (onboarding). The demo writes a few hundred rows, so give its first load about half a minute.
 
 ## Repository layout
 
@@ -178,7 +191,7 @@ One repository, [github.com/RajMarathe007/ojastrack-app](https://github.com/RajM
 Branches: `master` holds the code and its history, and all work happens there. `main` holds only a README that points to `master`. To clone the code, run `git clone -b master https://github.com/RajMarathe007/ojastrack-app.git`.
 
 ```
-lib/       app code: core/, data/, domain/, features/{today,plan,fuel,water,train,profile,shell,common,dev}
+lib/       app code: core/, data/, domain/, features/{today,plan,fuel,meals,water,train,prep,progress,profile,shell,dev}
 test/      unit and widget tests (import the app as package:ojastrack/...)
 android/   Android project (application id com.ojastrack.app)
 web/       Chrome preview (includes sqlite3.wasm and drift_worker.js)
@@ -201,7 +214,7 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 5 ✅ | Workouts + rest timer | Plans, set logging, sessions |
 | 6 ✅ | Study & interview prep | Your Go roadmap with progress, focus timer, revision cards from your notes, scores and projects, more tracks after Go |
 | 7 | Alert engine | Exact-day alerts, actions, snooze, quiet hours (activities, water, protein, focus timer, revisions) |
-| 8 | Progress dashboard + streaks | Charts, heatmap, history |
+| 8 ✅ | Progress dashboard + streaks | Day Score history, what stands out, heatmap, targets met and streaks, trends, any day in full (built before Phase 7) |
 | 9 | Go backend (your final Go project) | Written by you in Gin + GORM, with code review: auth, `/sync`, `/export`, account delete, deployed for free |
 | 10 | Polish, tests, release APK | Final installable app + home-screen widget |
 

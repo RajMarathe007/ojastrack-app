@@ -35,8 +35,8 @@ class TodayController extends ChangeNotifier {
       _activitiesLoaded = true;
       _changed();
     });
-    // Enough history for the streak; future days are always included.
-    final since = dateKey(_day.subtract(const Duration(days: 130)));
+    // Enough history for streaks and a year of Progress; future days are always included.
+    final since = dateKey(_day.subtract(const Duration(days: historyDays)));
     _occurrenceSub = schedule.watchOccurrences(since).listen((rows) {
       occurrences = rows;
       _occurrencesLoaded = true;
@@ -55,6 +55,9 @@ class TodayController extends ChangeNotifier {
   final MealController meals;
   final TrainingController training;
   final PrepController prep;
+
+  /// How far back activity outcomes are loaded: older days aren't known.
+  static const historyDays = 400;
 
   /// Opens the live focus block, or a sheet to start one; set by the app.
   void Function(BuildContext context)? openFocus;
@@ -429,6 +432,56 @@ class TodayController extends ChangeNotifier {
           nudges: nudges,
         );
     return build(_nudges(build(const []), now, trainingBonusMl, sky, window));
+  }
+
+  // Outcomes by day, rebuilt when the outcomes change, so a year of history
+  // doesn't scan every outcome for every day.
+  List<OccurrenceRow>? _indexed;
+  Map<String, List<OccurrenceRow>> _byDay = const {};
+  List<OccurrenceRow> _outcomesOn(DateTime day) {
+    if (!identical(_indexed, occurrences)) {
+      final m = <String, List<OccurrenceRow>>{};
+      for (final o in occurrences) {
+        (m[o.day] ??= []).add(o);
+      }
+      _byDay = m;
+      _indexed = occurrences;
+    }
+    return _byDay[dateKey(day)] ?? const [];
+  }
+
+  /// Planned workout minutes on [day], for its water target.
+  int workoutMinutesOn(DateTime day) => rules
+      .planFor(day, activities, _outcomesOn(day), onlyExisting: true)
+      .where((p) => p.activity.category == KCategory.workout)
+      .fold(0, (sum, p) => sum + p.activity.durationMin);
+
+  /// A finished day the way the Day Score saw it at its end: each planned
+  /// item done or missed, with that day's water, protein, training and study.
+  TodaySnapshot dayOn(
+    DateTime day, {
+    required int waterTargetMl,
+    required int proteinTargetG,
+    required int studyTargetMin,
+    required bool proteinTracked,
+  }) {
+    final plan = rules.planFor(day, activities, _outcomesOn(day), onlyExisting: true);
+    return TodaySnapshot(
+      nowMin: 24 * 60,
+      items: [for (final p in plan) ItemView(itemOf(p), p.isDone ? ItemStatus.done : ItemStatus.missed)],
+      waterMl: water.totalOn(day),
+      waterTargetMl: waterTargetMl,
+      proteinG: meals.on(day).proteinG,
+      proteinTargetG: proteinTargetG,
+      proteinTracked: proteinTracked,
+      trainedToday: training.finishedOn(day).isNotEmpty,
+      studyMin: prep.minutesOn(day),
+      studyTargetMin: studyTargetMin,
+      studyIds: {for (final p in plan) if (isStudyActivity(p.activity)) p.activity.id},
+      hasTracks: prep.tracks.isNotEmpty,
+      streakDays: 0,
+      nudges: const [],
+    );
   }
 
   /// Rules that turn today's numbers, the schedule and the sun into suggestions.
