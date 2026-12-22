@@ -1,6 +1,5 @@
-import 'dart:convert';
-
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +10,7 @@ import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/glass_sheet.dart';
 import '../../data/db/database.dart';
+import '../../domain/import/import_file.dart';
 import '../../domain/prep.dart';
 import '../../domain/prep_import.dart';
 import '../../domain/prep_library.dart';
@@ -24,24 +24,34 @@ import 'prep_widgets.dart';
 import 'revision_screen.dart';
 import 'track_screen.dart';
 
-/// Opens a text file (such as a Markdown roadmap or notes) and returns its
-/// text. Word files, PDFs and other non-text files are turned away with a
-/// note on how to bring their text in.
+/// Opens a document (a roadmap or notes) and returns its text as Markdown:
+/// Markdown and text files as they are, Word documents and PDFs converted
+/// (off the main thread, so a long PDF doesn't freeze the screen). Files it
+/// can't read get a note saying why and what to do instead.
 Future<String?> pickTextFile(BuildContext context) async {
   try {
-    final f = await FilePicker.pickFile(dialogTitle: 'Pick a Markdown or text file');
+    final f = await FilePicker.pickFile(dialogTitle: 'Pick a document');
     if (f == null) return null;
     final bytes = await f.readAsBytes();
-    if (notTextReason(f.name, bytes.length > 4096 ? bytes.sublist(0, 4096) : bytes) case final why?) {
-      if (context.mounted) showKSnack(context, why, icon: Icons.description_outlined);
+    final r = await compute(_readFile, (f.name, bytes));
+    if (r.markdown.trim().isEmpty) {
+      if (context.mounted) showKSnack(context, 'No text found in that file', icon: Icons.description_outlined);
       return null;
     }
-    return utf8.decode(bytes, allowMalformed: true);
+    if (r.source != ImportSource.text && context.mounted) {
+      showKSnack(context, 'Read from ${r.source.label}. Check it below before importing.', icon: Icons.check_rounded);
+    }
+    return r.markdown;
+  } on ImportProblem catch (e) {
+    if (context.mounted) showKSnack(context, e.message, icon: Icons.description_outlined);
+    return null;
   } catch (_) {
     if (context.mounted) showKSnack(context, "Couldn't open that file", icon: Icons.error_outline_rounded);
     return null;
   }
 }
+
+ImportedText _readFile((String, Uint8List) f) => readImportFile(f.$1, f.$2);
 
 // ---- Add a track ----
 
@@ -78,7 +88,7 @@ class _TrackLibrary extends StatelessWidget {
         _LibraryRow(
           icon: Icons.upload_file_rounded,
           title: 'Import your roadmap',
-          subtitle: 'Paste or open a Markdown checklist: headings become modules, items become lessons',
+          subtitle: 'Open a Word, PDF, Markdown or text file, or paste it: headings become modules, items become lessons',
           onTap: () {
             final nav = Navigator.of(context)..pop();
             showRoadmapImport(nav.context);
@@ -424,7 +434,8 @@ class _RoadmapImportState extends State<_RoadmapImport> {
         Text(
           merging
               ? 'Matching modules and lessons keep their progress; new ones are added.'
-              : 'Headings become modules and list items become lessons. Ticked boxes ([x]) count as done.',
+              : 'Open a Word document, PDF, Markdown or text file, or paste. '
+                  'Headings become modules and list items become lessons; ticked boxes count as done.',
           style: context.text.bodySmall?.copyWith(color: k.inkMuted),
         ),
         const SizedBox(height: 12),

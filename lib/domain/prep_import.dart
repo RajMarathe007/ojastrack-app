@@ -6,20 +6,6 @@ import 'prep_types.dart';
 
 // ---- Shared ----
 
-/// Why a picked file can't be imported, or null if it reads as text.
-/// Imports take Markdown or plain text (.md, .txt, any UTF-8 text file);
-/// [head] is the file's first bytes.
-String? notTextReason(String fileName, List<int> head) {
-  final ext = fileName.contains('.') ? fileName.split('.').last.toLowerCase() : '';
-  bool startsWith(List<int> sig) => head.length >= sig.length && [for (var i = 0; i < sig.length; i++) head[i]].join(',') == sig.join(',');
-  const word = 'In Word or Google Docs, save it as Markdown (.md) or plain text (.txt) and open that, or copy its text and use Paste.';
-  if (const {'docx', 'doc', 'odt', 'rtf', 'pages'}.contains(ext)) return 'That’s a Word document. $word';
-  if (ext == 'pdf' || startsWith('%PDF'.codeUnits)) return 'PDFs can’t be read here. Copy the text and use Paste, or open a .md or .txt file.';
-  // Word files are zip archives inside.
-  if (startsWith(const [0x50, 0x4B, 0x03, 0x04])) return 'That file is packed (a Word document or an archive). $word';
-  if (head.take(4096).contains(0)) return 'That isn’t a text file. Open a Markdown (.md) or plain text (.txt) file.';
-  return null;
-}
 
 final _heading = RegExp(r'^(#{1,6})\s+(.*?)\s*#*\s*$');
 final _fence = RegExp(r'^\s*(```|~~~)');

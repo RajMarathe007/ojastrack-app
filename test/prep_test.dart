@@ -126,18 +126,6 @@ void main() {
     });
   });
 
-  test('imports take text files and turn away Word files and PDFs', () {
-    final md = '# Roadmap\n- [x] Variables'.codeUnits;
-    expect(notTextReason('roadmap.md', md), isNull);
-    expect(notTextReason('notes.txt', md), isNull);
-    expect(notTextReason('README', md), isNull);
-    expect(notTextReason('Roadmap.docx', const [0x50, 0x4B, 0x03, 0x04]), startsWith('That’s a Word document'));
-    expect(notTextReason('roadmap', const [0x50, 0x4B, 0x03, 0x04, 0x14]), startsWith('That file is packed'));
-    expect(notTextReason('notes.pdf', md), startsWith('PDFs'));
-    expect(notTextReason('scan', '%PDF-1.7'.codeUnits), startsWith('PDFs'));
-    expect(notTextReason('photo.jpg', const [0xFF, 0xD8, 0xFF, 0x00, 0x10]), startsWith('That isn’t a text file'));
-  });
-
   group('notes import', () {
     final units = parseNotes(notesMd);
 

@@ -98,7 +98,7 @@ class _NotesImportState extends State<_NotesImport> {
         Text('Import notes', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         Text(
-          'Your master notes in Markdown. "MODULE 2" and "LESSON 1" headings place each part; '
+          'Your master notes as a Word document, PDF, Markdown or text file. "MODULE 2" and "LESSON 1" headings place each part; '
           'questions written as "### Q1. …" or "**Q: …**" become revision cards with their answers.',
           style: context.text.bodySmall?.copyWith(color: k.inkMuted),
         ),

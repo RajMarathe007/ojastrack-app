@@ -151,7 +151,7 @@ class _TrackScreenState extends State<TrackScreen> {
                       const SizedBox(height: 10),
                       Text('Add your first module', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 4),
-                      Text('Or import a Markdown roadmap from the menu.',
+                      Text('Or import a roadmap (Word, PDF or Markdown) from the menu.',
                           style: context.text.bodySmall?.copyWith(color: context.k.inkMuted)),
                       const SizedBox(height: 12),
                       PillButton(
