@@ -57,6 +57,21 @@ List<PlannedItem> planFor(
   return items;
 }
 
+/// The hydration item a drink logged at [nowMin] ticks off: one not done
+/// yet, from 30 minutes before it starts to 3 hours after it ends, the
+/// closest in time first.
+PlannedItem? dueWaterItem(List<PlannedItem> plan, int nowMin) {
+  final due = plan
+      .where((p) =>
+          p.activity.category == KCategory.water &&
+          !p.isDone &&
+          nowMin >= p.startMin - 30 &&
+          nowMin <= p.endMin + 180)
+      .toList()
+    ..sort((a, b) => (a.startMin - nowMin).abs().compareTo((b.startMin - nowMin).abs()));
+  return due.firstOrNull;
+}
+
 /// Consecutive days with at least [threshold] of planned activities done.
 /// Days with nothing planned don't break the streak; today only counts once
 /// it reaches the threshold.

@@ -1517,6 +1517,17 @@ class $ActivitiesTable extends Activities
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _alertBeforeMeta = const VerificationMeta(
+    'alertBefore',
+  );
+  @override
+  late final GeneratedColumn<int> alertBefore = GeneratedColumn<int>(
+    'alert_before',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1533,6 +1544,7 @@ class $ActivitiesTable extends Activities
     daysMask,
     onceDay,
     active,
+    alertBefore,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1624,6 +1636,15 @@ class $ActivitiesTable extends Activities
         active.isAcceptableOrUnknown(data['active']!, _activeMeta),
       );
     }
+    if (data.containsKey('alert_before')) {
+      context.handle(
+        _alertBeforeMeta,
+        alertBefore.isAcceptableOrUnknown(
+          data['alert_before']!,
+          _alertBeforeMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1693,6 +1714,10 @@ class $ActivitiesTable extends Activities
         DriftSqlType.bool,
         data['${effectivePrefix}active'],
       )!,
+      alertBefore: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}alert_before'],
+      ),
     );
   }
 
@@ -1732,6 +1757,10 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
 
   /// Paused activities stay saved but do not appear in your day.
   final bool active;
+
+  /// Minutes before the start to alert: null uses your usual lead time,
+  /// 0 alerts at the start and -1 turns the alert off.
+  final int? alertBefore;
   const ActivityRow({
     required this.id,
     required this.createdAt,
@@ -1747,6 +1776,7 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
     required this.daysMask,
     this.onceDay,
     required this.active,
+    this.alertBefore,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1781,6 +1811,9 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
       map['once_day'] = Variable<String>(onceDay);
     }
     map['active'] = Variable<bool>(active);
+    if (!nullToAbsent || alertBefore != null) {
+      map['alert_before'] = Variable<int>(alertBefore);
+    }
     return map;
   }
 
@@ -1806,6 +1839,9 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
           ? const Value.absent()
           : Value(onceDay),
       active: Value(active),
+      alertBefore: alertBefore == null && nullToAbsent
+          ? const Value.absent()
+          : Value(alertBefore),
     );
   }
 
@@ -1833,6 +1869,7 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
       daysMask: serializer.fromJson<int>(json['daysMask']),
       onceDay: serializer.fromJson<String?>(json['onceDay']),
       active: serializer.fromJson<bool>(json['active']),
+      alertBefore: serializer.fromJson<int?>(json['alertBefore']),
     );
   }
   @override
@@ -1857,6 +1894,7 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
       'daysMask': serializer.toJson<int>(daysMask),
       'onceDay': serializer.toJson<String?>(onceDay),
       'active': serializer.toJson<bool>(active),
+      'alertBefore': serializer.toJson<int?>(alertBefore),
     };
   }
 
@@ -1875,6 +1913,7 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
     int? daysMask,
     Value<String?> onceDay = const Value.absent(),
     bool? active,
+    Value<int?> alertBefore = const Value.absent(),
   }) => ActivityRow(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -1890,6 +1929,7 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
     daysMask: daysMask ?? this.daysMask,
     onceDay: onceDay.present ? onceDay.value : this.onceDay,
     active: active ?? this.active,
+    alertBefore: alertBefore.present ? alertBefore.value : this.alertBefore,
   );
   ActivityRow copyWithCompanion(ActivitiesCompanion data) {
     return ActivityRow(
@@ -1909,6 +1949,9 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
       daysMask: data.daysMask.present ? data.daysMask.value : this.daysMask,
       onceDay: data.onceDay.present ? data.onceDay.value : this.onceDay,
       active: data.active.present ? data.active.value : this.active,
+      alertBefore: data.alertBefore.present
+          ? data.alertBefore.value
+          : this.alertBefore,
     );
   }
 
@@ -1928,7 +1971,8 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
           ..write('repeat: $repeat, ')
           ..write('daysMask: $daysMask, ')
           ..write('onceDay: $onceDay, ')
-          ..write('active: $active')
+          ..write('active: $active, ')
+          ..write('alertBefore: $alertBefore')
           ..write(')'))
         .toString();
   }
@@ -1949,6 +1993,7 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
     daysMask,
     onceDay,
     active,
+    alertBefore,
   );
   @override
   bool operator ==(Object other) =>
@@ -1967,7 +2012,8 @@ class ActivityRow extends DataClass implements Insertable<ActivityRow> {
           other.repeat == this.repeat &&
           other.daysMask == this.daysMask &&
           other.onceDay == this.onceDay &&
-          other.active == this.active);
+          other.active == this.active &&
+          other.alertBefore == this.alertBefore);
 }
 
 class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
@@ -1985,6 +2031,7 @@ class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
   final Value<int> daysMask;
   final Value<String?> onceDay;
   final Value<bool> active;
+  final Value<int?> alertBefore;
   final Value<int> rowid;
   const ActivitiesCompanion({
     this.id = const Value.absent(),
@@ -2001,6 +2048,7 @@ class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
     this.daysMask = const Value.absent(),
     this.onceDay = const Value.absent(),
     this.active = const Value.absent(),
+    this.alertBefore = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ActivitiesCompanion.insert({
@@ -2018,6 +2066,7 @@ class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
     this.daysMask = const Value.absent(),
     this.onceDay = const Value.absent(),
     this.active = const Value.absent(),
+    this.alertBefore = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : title = Value(title),
        category = Value(category),
@@ -2039,6 +2088,7 @@ class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
     Expression<int>? daysMask,
     Expression<String>? onceDay,
     Expression<bool>? active,
+    Expression<int>? alertBefore,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2056,6 +2106,7 @@ class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
       if (daysMask != null) 'days_mask': daysMask,
       if (onceDay != null) 'once_day': onceDay,
       if (active != null) 'active': active,
+      if (alertBefore != null) 'alert_before': alertBefore,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2075,6 +2126,7 @@ class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
     Value<int>? daysMask,
     Value<String?>? onceDay,
     Value<bool>? active,
+    Value<int?>? alertBefore,
     Value<int>? rowid,
   }) {
     return ActivitiesCompanion(
@@ -2092,6 +2144,7 @@ class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
       daysMask: daysMask ?? this.daysMask,
       onceDay: onceDay ?? this.onceDay,
       active: active ?? this.active,
+      alertBefore: alertBefore ?? this.alertBefore,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2145,6 +2198,9 @@ class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
     if (active.present) {
       map['active'] = Variable<bool>(active.value);
     }
+    if (alertBefore.present) {
+      map['alert_before'] = Variable<int>(alertBefore.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2168,6 +2224,7 @@ class ActivitiesCompanion extends UpdateCompanion<ActivityRow> {
           ..write('daysMask: $daysMask, ')
           ..write('onceDay: $onceDay, ')
           ..write('active: $active, ')
+          ..write('alertBefore: $alertBefore, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -12959,6 +13016,7 @@ typedef $$ActivitiesTableCreateCompanionBuilder = ActivitiesCompanion Function({
   Value<int> daysMask,
   Value<String?> onceDay,
   Value<bool> active,
+  Value<int?> alertBefore,
   Value<int> rowid,
 });
 typedef $$ActivitiesTableUpdateCompanionBuilder = ActivitiesCompanion Function({
@@ -12976,6 +13034,7 @@ typedef $$ActivitiesTableUpdateCompanionBuilder = ActivitiesCompanion Function({
   Value<int> daysMask,
   Value<String?> onceDay,
   Value<bool> active,
+  Value<int?> alertBefore,
   Value<int> rowid,
 });
 
@@ -13083,6 +13142,11 @@ class $$ActivitiesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<int> get alertBefore => $composableBuilder(
+    column: $table.alertBefore,
+    builder: (column) => ColumnFilters(column),
+  );
+
   Expression<bool> occurrencesRefs(
     Expression<bool> Function($$OccurrencesTableFilterComposer f) f,
   ) {
@@ -13187,6 +13251,11 @@ class $$ActivitiesTableOrderingComposer
     column: $table.active,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get alertBefore => $composableBuilder(
+    column: $table.alertBefore,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ActivitiesTableAnnotationComposer
@@ -13241,6 +13310,11 @@ class $$ActivitiesTableAnnotationComposer
 
   GeneratedColumn<bool> get active =>
       $composableBuilder(column: $table.active, builder: (column) => column);
+
+  GeneratedColumn<int> get alertBefore => $composableBuilder(
+    column: $table.alertBefore,
+    builder: (column) => column,
+  );
 
   Expression<T> occurrencesRefs<T extends Object>(
     Expression<T> Function($$OccurrencesTableAnnotationComposer a) f,
@@ -13310,6 +13384,7 @@ class $$ActivitiesTableTableManager
                 Value<int> daysMask = const Value.absent(),
                 Value<String?> onceDay = const Value.absent(),
                 Value<bool> active = const Value.absent(),
+                Value<int?> alertBefore = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ActivitiesCompanion(
                 id: id,
@@ -13326,6 +13401,7 @@ class $$ActivitiesTableTableManager
                 daysMask: daysMask,
                 onceDay: onceDay,
                 active: active,
+                alertBefore: alertBefore,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -13344,6 +13420,7 @@ class $$ActivitiesTableTableManager
                 Value<int> daysMask = const Value.absent(),
                 Value<String?> onceDay = const Value.absent(),
                 Value<bool> active = const Value.absent(),
+                Value<int?> alertBefore = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ActivitiesCompanion.insert(
                 id: id,
@@ -13360,6 +13437,7 @@ class $$ActivitiesTableTableManager
                 daysMask: daysMask,
                 onceDay: onceDay,
                 active: active,
+                alertBefore: alertBefore,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

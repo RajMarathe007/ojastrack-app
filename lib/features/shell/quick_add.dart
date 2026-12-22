@@ -7,6 +7,7 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../domain/schedule_types.dart';
+import '../alerts/reminder_sheet.dart';
 import '../meals/meal_controller.dart';
 import '../meals/meal_sheets.dart';
 import '../plan/activity_editor.dart';
@@ -113,11 +114,6 @@ class _QuickAddSheet extends StatelessWidget {
             ? 'Study with a timer'
             : prep.nextUp!.title;
 
-    void comingSoon(String what, String phase, IconData icon) {
-      showKSnack(context, '$what arrives in $phase', icon: icon);
-      Navigator.pop(context);
-    }
-
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 0, 12, 12 + MediaQuery.paddingOf(context).bottom),
       child: GlassCard(
@@ -207,8 +203,11 @@ class _QuickAddSheet extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: _Tile(Icons.alarm_add_rounded, 'Set reminder', 'Alerts & quiet hours',
-                      KColors.focus, () => comingSoon('Reminders', 'Phase 7', Icons.alarm_add_rounded)),
+                  child: _Tile(Icons.alarm_add_rounded, 'Remind me', 'One-off, with an alert', KColors.focus, () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    showReminderSheet(nav.context);
+                  }),
                 ),
               ],
             ),

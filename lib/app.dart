@@ -5,6 +5,8 @@ import 'core/time/ojas_clock.dart';
 import 'core/widgets/ambient_background.dart';
 import 'core/widgets/phone_preview_frame.dart';
 import 'data/db/database.dart';
+import 'features/alerts/alert_engine.dart';
+import 'features/alerts/alert_service.dart';
 import 'features/dev/time_preview_sheet.dart';
 import 'features/meals/meal_controller.dart';
 import 'features/prep/focus_screen.dart' show openFocus;
@@ -20,10 +22,13 @@ import 'features/water/water_controller.dart';
 import 'state/app_state.dart';
 
 class OjasApp extends StatefulWidget {
-  const OjasApp({super.key, this.database});
+  const OjasApp({super.key, this.database, this.alertEngine});
 
   /// Injected in tests; the real app opens the on-device database.
   final OjasDatabase? database;
+
+  /// Injected in tests; the real app uses Android notifications.
+  final AlertEngine? alertEngine;
 
   @override
   State<OjasApp> createState() => _OjasAppState();
@@ -40,6 +45,12 @@ class _OjasAppState extends State<OjasApp> {
     ..openWorkout = ((context, activityId) => openWorkout(context, activityId: activityId))
     ..openFocus = ((context) => openFocus(context))
     ..openRevision = ((context) => openRevision(context));
+  late final _alerts = AlertService(
+    app: _app,
+    today: _today,
+    clock: _clock,
+    engine: widget.alertEngine ?? AlertEngine.forPlatform(),
+  );
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
@@ -53,10 +64,12 @@ class _OjasAppState extends State<OjasApp> {
       _today.wakeMin = _app.profile?.wakeMin ?? 390;
     });
     applyDevUrlParams(_app, _clock, _navigator, _today, prep: _prep);
+    _alerts.start();
   }
 
   @override
   void dispose() {
+    _alerts.dispose();
     _clock.dispose();
     _today.dispose();
     _prep.dispose();
@@ -98,7 +111,10 @@ class _OjasAppState extends State<OjasApp> {
               controller: _training,
               child: PrepScope(
                 controller: _prep,
-                child: TodayScope(controller: _today, child: app),
+                child: TodayScope(
+                  controller: _today,
+                  child: AlertScope(service: _alerts, child: app),
+                ),
               ),
             ),
           ),

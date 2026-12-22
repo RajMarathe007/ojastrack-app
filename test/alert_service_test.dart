@@ -1,0 +1,430 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:ojastrack/core/theme/theme.dart';
+import 'package:ojastrack/core/time/day_phase.dart';
+import 'package:ojastrack/core/time/ojas_clock.dart';
+import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/data/repositories.dart';
+import 'package:ojastrack/domain/alerts.dart';
+import 'package:ojastrack/domain/profile_enums.dart';
+import 'package:ojastrack/domain/schedule_types.dart';
+import 'package:ojastrack/domain/settings.dart';
+import 'package:ojastrack/features/alerts/alert_actions.dart';
+import 'package:ojastrack/features/alerts/alert_engine.dart';
+import 'package:ojastrack/features/alerts/alert_service.dart';
+import 'package:ojastrack/features/alerts/alerts_screen.dart';
+import 'package:ojastrack/features/alerts/reminder_sheet.dart';
+import 'package:ojastrack/features/meals/meal_controller.dart';
+import 'package:ojastrack/features/plan/activity_editor.dart';
+import 'package:ojastrack/features/prep/prep_controller.dart';
+import 'package:ojastrack/features/today/data/today_controller.dart';
+import 'package:ojastrack/features/train/training_controller.dart';
+import 'package:ojastrack/features/water/water_controller.dart';
+import 'package:ojastrack/state/app_state.dart';
+
+import 'revision_screen_test.dart' show settle, until, waitFor;
+
+/// Stands in for Android: remembers what is scheduled.
+class FakeEngine implements AlertEngine {
+  final pendingById = <int, String?>{};
+  final scheduled = <String>[];
+  final cancelled = <int>[];
+  final shown = <PlannedAlert>[];
+  var asks = 0;
+
+  @override
+  bool get supported => true;
+
+  @override
+  Future<void> init(void Function(AlertTap tap) onTap) async {}
+
+  @override
+  Future<AlertTap?> launchTap() async => null;
+
+  @override
+  Future<AlertAccess> access() async => const AlertAccess(notifications: true, exact: true);
+
+  @override
+  Future<AlertAccess> requestAccess({bool exact = false}) async {
+    asks++;
+    return access();
+  }
+
+  @override
+  Future<List<PendingAlert>> pending() async => [for (final e in pendingById.entries) PendingAlert(e.key, e.value)];
+
+  @override
+  Future<void> schedule(PlannedAlert alert, {required bool exact}) async {
+    scheduled.add(alert.key);
+    pendingById[alert.id] = alert.payload;
+  }
+
+  @override
+  Future<void> show(PlannedAlert alert) async => shown.add(alert);
+
+  @override
+  Future<void> cancel(int id) async {
+    cancelled.add(id);
+    pendingById.remove(id);
+  }
+}
+
+/// The app's state on an in-memory database, with only activity alerts on.
+class Rig {
+  late final AppState app;
+  late final OjasClock clock;
+  late final WaterController water;
+  late final MealController meals;
+  late final TrainingController training;
+  late final PrepController prep;
+  late final TodayController today;
+  late final AlertService alerts;
+  final engine = FakeEngine();
+
+  static Future<Rig> open() async {
+    final r = Rig();
+    r.app = AppState(OjasDatabase(NativeDatabase.memory()));
+    r.clock = OjasClock();
+    final db = r.app.db;
+    r.water = WaterController(db, r.clock);
+    r.meals = MealController(db, r.clock);
+    r.training = TrainingController(db, r.clock);
+    r.prep = PrepController(db, r.clock);
+    r.today = TodayController(db, r.clock, r.water, r.meals, r.training, r.prep);
+    await until(r.app, () => r.app.loaded);
+    await r.app.createProfile(ProfilesCompanion.insert(
+      name: 'Test',
+      weightKg: 70,
+      heightCm: const Value(170),
+      goal: Goal.maintain,
+      activityLevel: ActivityLevel.light,
+    ));
+    for (final key in [AlertPrefs.keyWater, AlertPrefs.keyProtein, AlertPrefs.keyRevision]) {
+      await r.app.setAlertPref(key, false);
+    }
+    await until(r.app, () => r.app.profile != null && !r.app.settings.alerts.revision);
+    await until(r.today, () => r.today.loaded && r.water.loaded && r.meals.loaded && r.training.loaded && r.prep.loaded);
+    r.alerts = AlertService(app: r.app, today: r.today, clock: r.clock, engine: r.engine, debounce: Duration.zero);
+    return r;
+  }
+
+  int get nowMin => clock.now.hour * 60 + clock.now.minute;
+
+  /// A daily activity [minutesAhead] from now.
+  Future<String> addSoon(String title, {int minutesAhead = 180}) => today.addActivity(ActivitiesCompanion.insert(
+        title: title,
+        category: KCategory.workout,
+        startMin: (nowMin + minutesAhead) % 1440,
+        durationMin: 30,
+        repeat: RepeatKind.days,
+      ));
+
+  Future<void> close() async {
+    alerts.dispose();
+    today.dispose();
+    prep.dispose();
+    training.dispose();
+    meals.dispose();
+    water.dispose();
+    clock.dispose();
+    app.dispose();
+  }
+
+  Widget wrap(Widget home) => ClockScope(
+        clock: clock,
+        child: AppScope(
+          state: app,
+          child: TodayScope(
+            controller: today,
+            child: AlertScope(
+              service: alerts,
+              child: MaterialApp(theme: ojasTheme(ThemePack.livingSky, DayPhase.day), home: home),
+            ),
+          ),
+        ),
+      );
+}
+
+/// Waits for background work that has no listener to wait on.
+Future<void> eventually(String what, bool Function() test) async {
+  for (var i = 0; i < 150 && !test(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+  expect(test(), isTrue, reason: what);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+
+  test('a version 5 database (Phase 6) gains alert times and keeps its activities', () async {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    final dir = Directory.systemTemp.createTempSync('ojas');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/v5.db');
+    var d = OjasDatabase(NativeDatabase(file));
+    final id = await ScheduleRepository(d).add(ActivitiesCompanion.insert(
+      title: 'Gym',
+      category: KCategory.workout,
+      startMin: 18 * 60,
+      durationMin: 60,
+      repeat: RepeatKind.days,
+    ));
+    await d.customStatement('ALTER TABLE activities DROP COLUMN alert_before');
+    await d.customStatement('PRAGMA user_version = 5');
+    await d.close();
+
+    d = OjasDatabase(NativeDatabase(file)); // migrates 5 → 6
+    final a = await d.select(d.activities).getSingle();
+    expect((a.title, a.alertBefore), ('Gym', null));
+    await ScheduleRepository(d).update(id, const ActivitiesCompanion(alertBefore: Value(15)));
+    expect((await d.select(d.activities).getSingle()).alertBefore, 15);
+    await d.close();
+  });
+
+  test('alert buttons write what the same tap in the app would', () async {
+    final db = OjasDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final schedule = ScheduleRepository(db);
+    final drink = await schedule.add(ActivitiesCompanion.insert(
+      title: 'Drink water',
+      category: KCategory.water,
+      startMin: 8 * 60 + 50,
+      durationMin: 5,
+      repeat: RepeatKind.days,
+    ));
+    final call = await schedule.add(ActivitiesCompanion.insert(
+      title: 'Call home',
+      category: KCategory.routine,
+      startMin: 12 * 60,
+      durationMin: 15,
+      repeat: RepeatKind.once,
+      onceDay: const Value('2026-12-21'),
+    ));
+    await schedule.setOutcome(call, '2026-12-21', status: OccurrenceStatus.pending, startMin: 13 * 60);
+    final now = DateTime(2026, 12, 21, 9);
+
+    // "+300 ml" on a water check-in logs it and ticks off the drink due now.
+    final check = PlannedAlert(
+      id: 5,
+      key: 'w:2026-12-21:660',
+      kind: AlertKind.water,
+      at: now,
+      title: 'Water check',
+      body: '',
+      channel: AlertChannel.nudges,
+      buttons: const [AlertButton.water, AlertButton.snooze],
+      day: '2026-12-21',
+      ml: 300,
+    );
+    expect(await runAlertButton(db, AlertTap(check, button: AlertButton.water), now), isNull);
+    final logs = await db.select(db.waterLogs).get();
+    expect((logs.single.ml, logs.single.day, logs.single.loggedAt), (300, '2026-12-21', now));
+    var outcomes = await db.select(db.occurrences).get();
+    expect(outcomes.singleWhere((o) => o.activityId == drink).status, OccurrenceStatus.done);
+
+    // Done keeps the time it was moved to.
+    final alert = PlannedAlert(
+      id: 6,
+      key: 'a:$call:2026-12-21',
+      kind: AlertKind.activity,
+      at: now,
+      title: 'Call home',
+      body: '',
+      channel: AlertChannel.activities,
+      buttons: const [AlertButton.done, AlertButton.snooze],
+      activityId: call,
+      day: '2026-12-21',
+    );
+    await runAlertButton(db, AlertTap(alert, button: AlertButton.done), now);
+    outcomes = await db.select(db.occurrences).get();
+    final o = outcomes.singleWhere((o) => o.activityId == call);
+    expect((o.status, o.startMin), (OccurrenceStatus.done, 13 * 60));
+
+    // Snooze writes nothing and comes back later.
+    final again = await runAlertButton(db, AlertTap(alert, button: AlertButton.snooze), now);
+    expect(again!.at, now.add(const Duration(minutes: 10)));
+    expect(AlertIds.isSnooze(again.id), isTrue);
+    expect((await db.select(db.occurrences).get()).length, 2);
+  });
+
+  test('the phone holds exactly the planned alerts, changed only where needed', () async {
+    final r = await Rig.open();
+    addTearDown(r.close);
+    final gym = await r.addSoon('Gym');
+    await r.alerts.start();
+    await eventually('planned', () => r.alerts.upcoming.length >= 6);
+    final e = r.engine;
+    await eventually('scheduled', () => e.pendingById.length == r.alerts.upcoming.length);
+
+    // Permission is asked for once.
+    expect(e.asks, 1);
+    await until(r.app, () => r.app.settings.alerts.asked);
+    expect(e.pendingById.keys.toSet(), {for (final a in r.alerts.upcoming) a.id});
+
+    // Nothing changed: nothing is sent again.
+    final sent = e.scheduled.length;
+    await r.alerts.sync(force: true);
+    expect(e.scheduled.length, sent);
+
+    // A new lead time moves every alert in place.
+    await r.app.setAlertPref(AlertPrefs.keyLead, 15);
+    await eventually('lead moved', () => e.scheduled.length == sent * 2);
+    expect(e.cancelled, isEmpty);
+    expect(e.pendingById.values.toSet(), {for (final a in r.alerts.upcoming) a.payload});
+    expect(r.alerts.upcoming.first.body, startsWith('Starts in 15 min'));
+
+    // Old alerts go; the test alert and a snooze still worth it stay; a
+    // snooze for something already done goes.
+    final today = r.today.todayKey;
+    PlannedAlert snoozeFor(String day) => PlannedAlert(
+          id: 0,
+          key: 'a:$gym:$day',
+          kind: AlertKind.activity,
+          at: r.clock.now,
+          title: 'Gym',
+          body: '',
+          channel: AlertChannel.activities,
+          activityId: gym,
+          day: day,
+        ).snoozed(r.clock.now);
+    final doneSnooze = snoozeFor(today);
+    final laterSnooze = snoozeFor('2099-01-01');
+    e.pendingById
+      ..[4242] = '{}'
+      ..[AlertIds.test] = null
+      ..[doneSnooze.id] = doneSnooze.payload
+      ..[laterSnooze.id] = laterSnooze.payload;
+    await ScheduleRepository(r.app.db).setOutcome(gym, today, status: OccurrenceStatus.done);
+    await eventually('done snooze gone', () => !e.pendingById.containsKey(doneSnooze.id));
+    await r.alerts.sync(force: true);
+    expect(e.pendingById.containsKey(4242), isFalse);
+    expect(e.pendingById.containsKey(AlertIds.test), isTrue);
+    expect(e.pendingById.containsKey(laterSnooze.id), isTrue);
+    expect(r.alerts.upcoming.where((a) => a.day == today), isEmpty);
+
+    // An activity can turn its alert off.
+    await r.today.updateActivity(gym, const ActivitiesCompanion(alertBefore: Value(-1)));
+    await eventually('plan empty', () => r.alerts.upcoming.isEmpty);
+    await eventually('two left', () => e.pendingById.keys.toSet().containsAll({AlertIds.test, laterSnooze.id}) &&
+        e.pendingById.length == 2);
+
+    // Alerts off: snoozes go too.
+    await r.app.setAlertPref(AlertPrefs.keyOn, false);
+    await eventually('alerts off', () => e.pendingById.keys.toList().join() == '${AlertIds.test}');
+  });
+
+  test('a timer alert waits while its own screen sounds the timer', () async {
+    final r = await Rig.open();
+    addTearDown(r.close);
+    await r.alerts.start();
+    bool restPlanned() => r.alerts.upcoming.any((a) => a.kind == AlertKind.restEnd);
+    r.training.startRest(90);
+    await eventually('rest planned', restPlanned);
+    r.alerts.timerScreenShown();
+    await eventually('rest left to the screen', () => !restPlanned());
+    r.alerts.timerScreenHidden();
+    await eventually('rest planned again', restPlanned);
+    r.training.skipRest();
+    await eventually('rest skipped', () => !restPlanned());
+  });
+
+  testWidgets('the alerts screen shows what is coming and saves changes', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2676); // Galaxy S24 Ultra at 3x
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    late Rig r;
+    await tester.runAsync(() async {
+      r = await Rig.open();
+      await r.addSoon('Evening walk', minutesAhead: 120);
+      await r.alerts.start();
+      await eventually('screen planned', () => r.alerts.upcoming.isNotEmpty);
+    });
+    await tester.pumpWidget(r.wrap(const AlertsScreen()));
+    await settle(tester);
+
+    expect(find.text('NEXT ALERT'), findsOneWidget);
+    expect(find.text('Evening walk'), findsWidgets);
+    expect(find.textContaining('5 min before each planned activity'), findsOneWidget);
+
+    // Water check-ins back on, from their row's switch.
+    final waterRow = find.ancestor(of: find.text('Water'), matching: find.byType(InkWell)).first;
+    await tester.tap(find.descendant(of: waterRow, matching: find.byType(Switch)));
+    await waitFor(tester, () => r.app.settings.alerts.water);
+
+    // A new lead time from the Activities options.
+    await tester.tap(find.text('Activities'));
+    await settle(tester);
+    await tester.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('15 min')));
+    await waitFor(tester, () => r.app.settings.alerts.leadMin == 15);
+    await settle(tester);
+    expect(find.textContaining('15 min before each planned activity'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Test'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Test'));
+    await settle(tester);
+    expect(r.engine.shown.single.kind, AlertKind.test);
+    expect(tester.takeException(), isNull);
+
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(r.close);
+  });
+
+  testWidgets('Remind me adds a one-off that alerts on time, and activities pick their alert', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2676);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    late Rig r;
+    await tester.runAsync(() async => r = await Rig.open());
+    await tester.pumpWidget(r.wrap(Scaffold(
+      body: Builder(
+        builder: (context) => Column(
+          children: [
+            TextButton(onPressed: () => showReminderSheet(context), child: const Text('remind')),
+            TextButton(onPressed: () => showActivityEditor(context), child: const Text('new')),
+          ],
+        ),
+      ),
+    )));
+
+    await tester.tap(find.text('remind'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'Call home');
+    await tester.tap(find.text('In 1 hour'));
+    await settle(tester);
+    final now = r.clock.now;
+    await tester.tap(find.text('Set reminder'));
+    await waitFor(tester, () => r.today.activities.isNotEmpty);
+    final a = r.today.activities.single;
+    expect((a.title, a.repeat, a.alertBefore, a.durationMin, a.iconKey), ('Call home', RepeatKind.once, 0, 5, 'call'));
+    final at = parseDateKey(a.onceDay!).add(Duration(minutes: a.startMin));
+    expect(at.difference(now).inMinutes, inInclusiveRange(59, 60));
+    await settle(tester);
+
+    // A new activity: its own alert time.
+    await tester.tap(find.text('new'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).first, 'Gym');
+    await tester.scrollUntilVisible(find.text('Usual · 5 min'), 200,
+        scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first);
+    await tester.tap(find.text('30 min'));
+    await settle(tester);
+    expect(find.textContaining(', 30 min before.'), findsOneWidget);
+    await tester.tap(find.text('Add to plan'));
+    await waitFor(tester, () => r.today.activities.length == 2);
+    expect(r.today.activities.firstWhere((x) => x.title == 'Gym').alertBefore, 30);
+    expect(tester.takeException(), isNull);
+
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(r.close);
+  });
+}

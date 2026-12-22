@@ -5,13 +5,20 @@ import '../../core/theme/colors.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/glass_card.dart';
+import '../../domain/alerts.dart';
+import '../alerts/alert_service.dart';
 import '../dev/time_preview_sheet.dart' show kShowTimePreview;
 import '../fuel/fuel_screen.dart';
 import '../plan/plan_screen.dart';
+import '../prep/focus_screen.dart' show openFocus;
+import '../prep/prep_controller.dart';
 import '../prep/prep_screen.dart';
+import '../prep/revision_screen.dart' show openRevision;
 import '../progress/progress_screen.dart';
 import '../today/today_screen.dart';
+import '../train/session_screen.dart' show openWorkout;
 import '../train/train_screen.dart';
+import '../train/training_controller.dart';
 import 'quick_add.dart';
 
 class _Tab {
@@ -73,6 +80,59 @@ class _HomeShellState extends State<HomeShell> {
     if (i == _index) return;
     HapticFeedback.selectionClick();
     setState(() => _index = i);
+  }
+
+  AlertService? _alerts;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final alerts = AlertScope.maybeOf(context);
+    if (alerts == _alerts) return;
+    _alerts?.taps.removeListener(_onAlertTap);
+    _alerts = alerts?..taps.addListener(_onAlertTap);
+    // An alert may have opened the app before this screen was ready.
+    if (alerts?.taps.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _onAlertTap());
+  }
+
+  @override
+  void dispose() {
+    _alerts?.taps.removeListener(_onAlertTap);
+    super.dispose();
+  }
+
+  /// A tapped alert opens where it points.
+  void _onAlertTap() {
+    final alerts = _alerts;
+    final tap = alerts?.taps.value;
+    if (tap == null || !mounted) return;
+    alerts!.taps.value = null;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    switch (tap.alert.kind) {
+      case AlertKind.water:
+        FuelScreen.view.value = FuelView.water;
+        _goTo(HomeTab.fuel);
+      case AlertKind.protein:
+        FuelScreen.view.value = FuelView.meals;
+        _goTo(HomeTab.fuel);
+      case AlertKind.revision:
+        _goTo(HomeTab.prep);
+        openRevision(context);
+      case AlertKind.focusEnd || AlertKind.breakEnd:
+        if (PrepScope.of(context).live != null) {
+          openFocus(context);
+        } else {
+          _goTo(HomeTab.prep);
+        }
+      case AlertKind.restEnd:
+        if (TrainingScope.of(context).active != null) {
+          openWorkout(context);
+        } else {
+          _goTo(HomeTab.train);
+        }
+      case AlertKind.activity || AlertKind.test:
+        _goTo(HomeTab.today);
+    }
   }
 
   @override

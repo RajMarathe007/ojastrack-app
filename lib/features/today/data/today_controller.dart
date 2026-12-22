@@ -125,16 +125,8 @@ class TodayController extends ChangeNotifier {
   Future<String> addWater(int ml) async {
     final id = await water.add(ml);
     final now = _clock.now;
-    final nowMin = now.hour * 60 + now.minute;
-    final due = _todayPlan
-        .where((p) =>
-            p.activity.category == KCategory.water &&
-            !p.isDone &&
-            nowMin >= p.startMin - 30 &&
-            nowMin <= p.endMin + 180)
-        .toList()
-      ..sort((a, b) => (a.startMin - nowMin).abs().compareTo((b.startMin - nowMin).abs()));
-    if (due.isNotEmpty) await markDone(itemOf(due.first));
+    final due = rules.dueWaterItem(_todayPlan, now.hour * 60 + now.minute);
+    if (due != null) await markDone(itemOf(due));
     return id;
   }
 

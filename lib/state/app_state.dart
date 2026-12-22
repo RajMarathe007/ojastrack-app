@@ -74,6 +74,12 @@ class AppState extends ChangeNotifier {
     await settingsRepo.set(KSettings.keyQuietEnd, '$endMin');
   }
 
+  /// Saves one alert setting (keys are on [AlertPrefs]).
+  Future<void> setAlertPref(String key, Object value) => settingsRepo.set(key, '$value');
+
+  Future<void> setProteinCheckTimes(List<int> minutes) =>
+      settingsRepo.set(AlertPrefs.keyProteinTimes, ([...minutes]..sort()).join(','));
+
   Future<void> setReaderScale(double scale) => settingsRepo.set(KSettings.keyReaderScale, scale.toStringAsFixed(2));
 
   Future<void> setReaderHideAnswers(bool hide) => settingsRepo.set(KSettings.keyReaderHideAnswers, '$hide');
@@ -102,6 +108,10 @@ class AppScope extends InheritedNotifier<AppState> {
   /// Read without rebuilding on changes.
   static AppState read(BuildContext context) =>
       context.getInheritedWidgetOfExactType<AppScope>()!.notifier!;
+
+  /// Like [read], for widgets that may be shown without the app around them.
+  static AppState? maybeRead(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AppScope>()?.notifier;
 
   /// Read and rebuild whenever the profile or settings change.
   static AppState watch(BuildContext context) =>

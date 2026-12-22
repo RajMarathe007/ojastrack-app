@@ -33,6 +33,103 @@ const skyPlaces = [
   SkyPlace('Kochi', 9.9312, 76.2673),
 ];
 
+/// What OjasTrack alerts you about, and how.
+class AlertPrefs {
+  const AlertPrefs({
+    this.on = true,
+    this.activities = true,
+    this.leadMin = 5,
+    this.water = true,
+    this.waterEveryMin = 90,
+    this.protein = true,
+    this.proteinTimes = const [14 * 60, 20 * 60],
+    this.revision = true,
+    this.revisionAtMin = 20 * 60 + 30,
+    this.timers = true,
+    this.quietOn = true,
+    this.snoozeMin = 10,
+    this.asked = false,
+  });
+
+  static const keyOn = 'alerts_on';
+  static const keyActivities = 'alerts_activities';
+  static const keyLead = 'alerts_lead';
+  static const keyWater = 'alerts_water';
+  static const keyWaterEvery = 'alerts_water_every';
+  static const keyProtein = 'alerts_protein';
+  static const keyProteinTimes = 'alerts_protein_times';
+  static const keyRevision = 'alerts_revision';
+  static const keyRevisionAt = 'alerts_revision_at';
+  static const keyTimers = 'alerts_timers';
+  static const keyQuietOn = 'alerts_quiet_on';
+  static const keySnooze = 'alerts_snooze';
+  static const keyAsked = 'alerts_asked';
+
+  /// Choices offered in the app.
+  static const leadChoices = [0, 5, 10, 15, 30];
+  static const waterEveryChoices = [60, 90, 120, 180];
+  static const snoozeChoices = [5, 10, 15, 30];
+
+  /// Master switch.
+  final bool on;
+
+  /// Before each planned activity, [leadMin] minutes ahead (activities can
+  /// set their own).
+  final bool activities;
+  final int leadMin;
+
+  /// Every [waterEveryMin] minutes while you are behind your water pace.
+  final bool water;
+  final int waterEveryMin;
+
+  /// At these minutes of the day while protein is behind.
+  final bool protein;
+  final List<int> proteinTimes;
+
+  /// Once a day when lessons are due for revision.
+  final bool revision;
+  final int revisionAtMin;
+
+  /// When a focus block, break or rest ends.
+  final bool timers;
+
+  /// Whether quiet hours apply: activity alerts arrive silently, check-ins wait.
+  final bool quietOn;
+
+  final int snoozeMin;
+
+  /// Whether the app has asked for permission to notify.
+  final bool asked;
+
+  factory AlertPrefs.fromMap(Map<String, String> m) {
+    const d = AlertPrefs();
+    bool flag(String key, bool fallback) => m[key] == null ? fallback : m[key] == 'true';
+    int number(String key, int fallback, int min, int max) =>
+        (int.tryParse(m[key] ?? '') ?? fallback).clamp(min, max);
+    final times = m[keyProteinTimes];
+    return AlertPrefs(
+      on: flag(keyOn, d.on),
+      activities: flag(keyActivities, d.activities),
+      leadMin: number(keyLead, d.leadMin, 0, 120),
+      water: flag(keyWater, d.water),
+      waterEveryMin: number(keyWaterEvery, d.waterEveryMin, 30, 360),
+      protein: flag(keyProtein, d.protein),
+      proteinTimes: times == null
+          ? d.proteinTimes
+          : ([
+              for (final t in times.split(','))
+                if (int.tryParse(t) case final v? when v >= 0 && v < 1440) v,
+            ]..sort()),
+      revision: flag(keyRevision, d.revision),
+      revisionAtMin: number(keyRevisionAt, d.revisionAtMin, 0, 1439),
+      timers: flag(keyTimers, d.timers),
+      quietOn: flag(keyQuietOn, d.quietOn),
+      snoozeMin: number(keySnooze, d.snoozeMin, 1, 120),
+      asked: flag(keyAsked, d.asked),
+    );
+  }
+}
+
 /// App settings, stored as key/value rows so new settings need no migration.
 class KSettings {
   const KSettings({
@@ -40,6 +137,7 @@ class KSettings {
     required this.place,
     required this.quietStartMin,
     required this.quietEndMin,
+    this.alerts = const AlertPrefs(),
     this.readerScale = 1,
     this.readerHideAnswers = false,
     this.readAt = const {},
@@ -65,9 +163,20 @@ class KSettings {
   final ThemePack pack;
   final SkyPlace place;
 
-  /// Quiet hours for alerts (used from Phase 7).
+  /// Quiet hours for alerts.
   final int quietStartMin;
   final int quietEndMin;
+
+  final AlertPrefs alerts;
+
+  /// Whether [minuteOfDay] falls in quiet hours (when they are on).
+  bool isQuiet(int minuteOfDay) {
+    if (!alerts.quietOn || quietStartMin == quietEndMin) return false;
+    final m = minuteOfDay % 1440;
+    return quietStartMin < quietEndMin
+        ? m >= quietStartMin && m < quietEndMin
+        : m >= quietStartMin || m < quietEndMin;
+  }
 
   /// Text size in the notes reader, 1 = normal.
   final double readerScale;
@@ -85,6 +194,7 @@ class KSettings {
       place: skyPlaces.where((p) => p.name == m[keyPlace]).firstOrNull ?? d.place,
       quietStartMin: int.tryParse(m[keyQuietStart] ?? '') ?? d.quietStartMin,
       quietEndMin: int.tryParse(m[keyQuietEnd] ?? '') ?? d.quietEndMin,
+      alerts: AlertPrefs.fromMap(m),
       readerScale: (double.tryParse(m[keyReaderScale] ?? '') ?? 1).clamp(0.8, 1.6),
       readerHideAnswers: m[keyReaderHideAnswers] == 'true',
       readAt: {

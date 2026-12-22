@@ -9,7 +9,7 @@ Requirements: [../daily_activity_workout_hydration_diet_requirements.md](../dail
 | Platform | Android, installed directly as an APK (no Play Store, $0) |
 | Frontend | Flutter (Dart), Material 3 with a custom design system |
 | Local storage | SQLite via Drift — the phone holds the real data; works fully offline |
-| Alerts | Local exact alarms on the phone (flutter_local_notifications + workmanager); no server needed |
+| Alerts | Local exact alarms on the phone (flutter_local_notifications), planned a week ahead and planned again whenever the app opens or your data changes, so no background worker and no server |
 | Backend | Go API with Gin + GORM and JWT — backup, sync, export, account delete. Written by hand as the final project of the Go roadmap (Module 10), with code review |
 | Server DB / hosting | PostgreSQL on Neon free tier; Go API on Render free tier (sleeps when idle — fine for background sync) |
 | Units | kg / ml |
@@ -44,7 +44,7 @@ Daily=127, Weekdays=31, Weekends=96, Only Monday=1, Mon & Thu=9.
 | Workout | `workout_plans` (name, icon, link to its activity: the plan's days and time live on a scheduler activity, so it shows in Plan and Today), `plan_exercises` (name, kind weight × reps / reps / time, sets, reps, kg, seconds, rest), `workout_sessions` (day, plan, activity, title, start, end, feel), `set_logs` (session, exercise, position, set, reps, kg, seconds, rest, done). A session lays out its sets when it starts; sets not done are dropped when it finishes. |
 | Prep | `prep_tracks` (name, icon, colour, order, status active / up next / done, target date), `prep_modules` (track, order, title), `prep_lessons` (module, order, title, kind lesson / project / assessment / milestone, ticks for learned, practised, notes and interview Q&A, done at, revision step, next revision, notes text), `prep_cards` (lesson, question, answer, last result, times missed), `focus_sessions` (day, lesson, mode learn / practise / revise, start, end, planned minutes), `practice_logs` (day, lesson, title or link, difficulty), `prep_scores` (day, track, module, kind, title, score, max, notes). The daily study target lives on the profile. |
 | Water | `water_logs` (day, time, ml). The base target lives on the profile (auto 35 ml/kg or custom); each day's target adds the training bonus for that day's planned workouts. |
-| Alerts | `reminders` |
+| Alerts | No table of their own: alerts are planned from the schedule, the logs and the settings. `activities.alert_before` (empty = your usual lead time, 0 = at the start, -1 = off); alert settings live in `app_settings`. A reminder from the (+) sheet is a one-off activity. |
 
 Totals, averages, target-hit counts and streaks are calculated from the logs with SQL, not stored.
 
@@ -115,7 +115,7 @@ Six tabs: Today · Plan · Fuel (water, meals & protein) · Train · Prep (study
 - **Joined up:** finishing a workout ticks it off on Today, the Day Score counts an unplanned workout, the nudges say "Time for Push day" / "Push day in progress", the (+) sheet's workout tile follows what's on, and a meal soon after is filed as Post-workout.
 - **Exercise library:** about 70 exercises with muscle, kind and sensible defaults, found from how you type them ("db bench", "ohp", "rope pushdown"); any name you type works too.
 
-Rest-timer alerts while the app is in the background come with the alert engine (Phase 7).
+Since Phase 7 the end of a rest also rings as an alert while the app is in the background.
 
 ## Signature features (added in Phase 6): study & interview prep
 
@@ -163,7 +163,7 @@ Built around your own plan, kept in the git-ignored `private/` folder: the Go ro
 
 ### Joined up
 - A Study ring in the Day Score on study days; nudges ("Study time · Next: Maps (practice pending)", "No study yet today", "4 lessons to revise", "Study target reached"); a live focus session on Today; Start focus and Revise (or Log study) on the (+) sheet; a demo with two weeks of study, notes, practice and scores for the Chrome preview.
-- Background alerts for the focus timer and due revisions come with the alert engine (Phase 7).
+- Since Phase 7, the end of a focus block or a break rings as an alert in the background, and due revisions get a daily alert.
 
 Built in three steps: tracks, roadmaps and the Prep tab; the focus timer and study in Today; then notes, revision, practice and scores.
 
@@ -180,10 +180,26 @@ Built before the alert engine (Phase 7), so the alerts can lean on the same hist
 - **Colours checked, not guessed:** chart colours for the five areas and the score ramp were run through a colour-blindness and contrast validator for both the dark packs and Paper, with their own steps for each.
 - History reaches back about 400 days.
 
+## Signature features (added in Phase 7): alerts
+
+Built after the Progress tab.
+
+- **Planned, not polled:** a planner turns your plan, today's logs, running timers and the settings into every alert for the coming week (check-ins for three days), soonest first and at most 150 (Samsung allows 500 alarms an app). The app plans again shortly after anything changes and whenever it comes back to the front, and changes only the alerts that differ from what the phone holds. Alerts survive a restart.
+- **Activities:** an alert before each planned activity on its exact days, at your usual lead time (5 min) or its own (at the start, 10, 15, 30 min, an hour, or off, in the activity editor). Done, missed and moved items follow along.
+- **Water:** check-ins every 90 minutes (or 1, 2 or 3 hours) through your drinking window, only at the times you'd be a glass behind if you drank nothing more. Logging water moves them, and none sits right next to a planned drink.
+- **Protein:** check-ins at 2 PM and 8 PM (or your own times), only when you're behind for that point of the day.
+- **Revision:** once a day at 8:30 PM when lessons are due, with how many and about how long.
+- **Timers:** the end of a focus block, a break or a rest rings even with the app in the background.
+- **Buttons that work without opening the app:** Done, + your usual glass (logs the water and ticks off the drink), and Snooze (5 to 30 minutes). They run in the background, write to the database and tell the open app to refresh. Tapping an alert opens where it points: Today, the water or meals view, revision, or the focus or workout screen.
+- **Quiet hours:** activity alerts arrive without sound, water check-ins wait, and timers you start always ring.
+- **Alerts screen** (Settings › Alerts & quiet hours): the next alert with a live countdown and the week's alerts by kind, help when the phone holds alerts back, a switch and options for each kind, quiet hours, snooze length, what's coming up by day, and a test alert. In the Chrome preview nothing rings, but the plan shows.
+- **Remind me** on the (+) sheet: a one-off item in your plan that alerts on time.
+- **Android:** exact alarms (`USE_EXACT_ALARM`, allowed for an app installed as an APK), a boot receiver and a white status-bar icon. On Samsung phones, set Battery to Unrestricted for OjasTrack so alerts are never held back.
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
-`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts, the Go roadmap at Module 2 with DSA up next, an evening study block, two weeks of study, sample notes with revisions due, practice and scores), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train|prep|progress`, `?open=library|setup|import|track|lesson` (Prep), `?open=start|focus|log` (focus sheet, a block started now, study time log), `?open=revise|notes|importnotes|practice|score` (`notes` is the reader: `&find=slice` searches, `&quiz=1|0` turns quiz mode on or off), `?tab=progress&range=week|month|quarter|year`, `?open=day` (Progress: yesterday's day sheet), `?view=meals` (Fuel), `?scroll=900` (Fuel, Train, Progress), `?step=0..4` (onboarding). The demo writes a few hundred rows, so give its first load about half a minute.
+`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts, the Go roadmap at Module 2 with DSA up next, an evening study block, two weeks of study, sample notes with revisions due, practice and scores), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets|alerts|remind`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train|prep|progress`, `?open=library|setup|import|track|lesson` (Prep), `?open=start|focus|log` (focus sheet, a block started now, study time log), `?open=revise|notes|importnotes|practice|score` (`notes` is the reader: `&find=slice` searches, `&quiz=1|0` turns quiz mode on or off), `?tab=progress&range=week|month|quarter|year`, `?open=day` (Progress: yesterday's day sheet), `?view=meals` (Fuel), `?scroll=900` (Fuel, Train, Progress), `?step=0..4` (onboarding). The demo writes a few hundred rows, so give its first load about half a minute.
 
 ## Repository layout
 
@@ -192,7 +208,7 @@ One repository, [github.com/RajMarathe007/ojastrack-app](https://github.com/RajM
 Branches: `master` holds the code and its history, and all work happens there. `main` holds only a README that points to `master`. To clone the code, run `git clone -b master https://github.com/RajMarathe007/ojastrack-app.git`.
 
 ```
-lib/       app code: core/, data/, domain/, features/{today,plan,fuel,meals,water,train,prep,progress,profile,shell,dev}
+lib/       app code: core/, data/, domain/, features/{today,plan,fuel,meals,water,train,prep,progress,alerts,profile,shell,dev}
 test/      unit and widget tests (import the app as package:ojastrack/...)
 android/   Android project (application id com.ojastrack.app)
 web/       Chrome preview (includes sqlite3.wasm and drift_worker.js)
@@ -214,7 +230,7 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 4 ✅ | Meals, protein, calculator | Per-meal/daily/weekly/monthly totals, saved meals |
 | 5 ✅ | Workouts + rest timer | Plans, set logging, sessions |
 | 6 ✅ | Study & interview prep | Your Go roadmap with progress, focus timer, revision cards from your notes, scores and projects, more tracks after Go |
-| 7 | Alert engine | Exact-day alerts, actions, snooze, quiet hours (activities, water, protein, focus timer, revisions) |
+| 7 ✅ | Alert engine | Exact-day alerts with Done, + water and Snooze buttons, quiet hours, for activities, water, protein, revision and timers; Remind me (built after Phase 8) |
 | 8 ✅ | Progress dashboard + streaks | Day Score history, what stands out, heatmap, targets met and streaks, trends, any day in full (built before Phase 7) |
 | 9 | Go backend (your final Go project) | Written by you in Gin + GORM, with code review: auth, `/sync`, `/export`, account delete, deployed for free |
 | 10 | Polish, tests, release APK | Final installable app + home-screen widget |

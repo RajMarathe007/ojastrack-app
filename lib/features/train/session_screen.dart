@@ -10,6 +10,7 @@ import '../../core/theme/tokens.dart';
 import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/bits.dart';
+import '../alerts/alert_service.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/motion.dart';
 import '../../data/db/database.dart';
@@ -78,6 +79,9 @@ class SessionScreen extends StatefulWidget {
 class _SessionScreenState extends State<SessionScreen> {
   late final OjasClock _clock = ClockScope.of(context);
   late final TrainingController _training = TrainingScope.of(context);
+
+  /// This screen sounds the end of a rest itself.
+  late final AlertService? _alerts = AlertScope.maybeOf(context);
   int _lastTick = -1;
   DateTime? _goAt;
   bool _leaving = false;
@@ -86,11 +90,13 @@ class _SessionScreenState extends State<SessionScreen> {
   void initState() {
     super.initState();
     _clock.seconds.addListener(_onSecond);
+    _alerts?.timerScreenShown();
   }
 
   @override
   void dispose() {
     _clock.seconds.removeListener(_onSecond);
+    _alerts?.timerScreenHidden();
     super.dispose();
   }
 

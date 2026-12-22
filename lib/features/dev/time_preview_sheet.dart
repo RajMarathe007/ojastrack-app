@@ -16,6 +16,8 @@ import '../../domain/settings.dart';
 import '../../domain/training.dart';
 import '../../domain/training_types.dart';
 import '../../state/app_state.dart';
+import '../alerts/alerts_screen.dart';
+import '../alerts/reminder_sheet.dart';
 import '../meals/meal_sheets.dart';
 import '../meals/targets_sheet.dart';
 import '../plan/activity_editor.dart';
@@ -98,8 +100,10 @@ void applyDevUrlParams(
     if (open != null) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (open == 'settings') navigator.currentState?.push(ProfileSettingsScreen.route());
+      if (open == 'alerts') navigator.currentState?.push(AlertsScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
+      if (open == 'remind' && ctx != null && ctx.mounted) showReminderSheet(ctx);
       if (open == 'water' && ctx != null && ctx.mounted) showWaterEntrySheet(ctx);
       if (open == 'meal' && ctx != null && ctx.mounted) showMealEntrySheet(ctx);
       if (open == 'targets' && ctx != null && ctx.mounted) showNutritionTargetsSheet(ctx);

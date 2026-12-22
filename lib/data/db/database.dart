@@ -82,6 +82,10 @@ class Activities extends Table with SyncColumns {
   /// Paused activities stay saved but do not appear in your day.
   BoolColumn get active => boolean().withDefault(const Constant(true))();
 
+  /// Minutes before the start to alert: null uses your usual lead time,
+  /// 0 alerts at the start and -1 turns the alert off.
+  IntColumn get alertBefore => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -395,7 +399,7 @@ class OjasDatabase extends _$OjasDatabase {
   OjasDatabase([QueryExecutor? executor]) : super(executor ?? openOjasConnection());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -432,6 +436,17 @@ class OjasDatabase extends _$OjasDatabase {
             await m.createTable(prepScores);
             await m.addColumn(profiles, profiles.studyTargetMin);
           }
+          if (from < 6) {
+            // Phase 7: alert timing per activity, unless the table was
+            // just made above with it.
+            final columns = await customSelect('PRAGMA table_info(activities)').get();
+            if (columns.isNotEmpty && !columns.any((c) => c.read<String>('name') == 'alert_before')) {
+              await m.addColumn(activities, activities.alertBefore);
+            }
+          }
         },
+        // A notification button can write from a background isolate while
+        // the app is open: wait for the other connection instead of failing.
+        beforeOpen: (_) => customStatement('PRAGMA busy_timeout = 5000'),
       );
 }

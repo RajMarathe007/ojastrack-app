@@ -1,0 +1,325 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/time/ojas_clock.dart';
+import '../../domain/alerts.dart';
+import '../../domain/schedule_types.dart';
+import '../../domain/settings.dart';
+import '../../state/app_state.dart';
+import '../today/data/today_controller.dart';
+import 'alert_bridge.dart';
+import 'alert_engine.dart';
+
+/// Keeps the phone's alerts in line with your plan.
+///
+/// Plans again shortly after your schedule, logs, timers or settings change
+/// and when the app comes back to the front, then touches only the alerts
+/// that differ from what the phone already holds.
+class AlertService extends ChangeNotifier {
+  AlertService({
+    required this.app,
+    required this.today,
+    required this.clock,
+    required this.engine,
+    this.debounce = const Duration(milliseconds: 600),
+  });
+
+  final AppState app;
+  final TodayController today;
+  final OjasClock clock;
+  final AlertEngine engine;
+  final Duration debounce;
+
+  AlertAccess access = AlertAccess.unknown;
+
+  /// Everything planned from now on, soonest first.
+  List<PlannedAlert> upcoming = const [];
+
+  /// A tapped alert waiting for the app to open the right place.
+  final taps = ValueNotifier<AlertTap?>(null);
+
+  bool _started = false;
+  bool _disposed = false;
+
+  /// Whether the app is on screen, and how many screens that sound their
+  /// own timers (focus, workout) are open.
+  bool _inFront = true;
+  int _timerScreens = 0;
+  bool _asking = false;
+  Timer? _timer;
+  Future<void>? _running;
+  bool _again = false;
+  bool _force = false;
+  String? _applied;
+  void Function()? _stopListening;
+  AppLifecycleListener? _lifecycle;
+
+  bool get ready =>
+      app.loaded &&
+      app.profile != null &&
+      today.loaded &&
+      today.water.loaded &&
+      today.meals.loaded &&
+      today.training.loaded &&
+      today.prep.loaded;
+
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    app.addListener(_changed);
+    today.addListener(_changed);
+    try {
+      await engine.init(_onTap);
+      final launch = await engine.launchTap();
+      if (launch != null) _onTap(launch);
+      access = await engine.access();
+    } on Object catch (e) {
+      debugPrint('Alerts unavailable: $e');
+    }
+    if (_disposed) return;
+    if (engine.supported) {
+      try {
+        _stopListening = listenForAlertChanges(_onBackgroundChange);
+      } on Object catch (e) {
+        debugPrint('Alert buttons will show on the next resume: $e');
+      }
+      _lifecycle = AppLifecycleListener(
+        onResume: _onResume,
+        onStateChange: (state) {
+          final front = state == AppLifecycleState.resumed;
+          if (front == _inFront) return;
+          _inFront = front;
+          // Leaving the app: timers must be able to ring from now on.
+          sync();
+        },
+      );
+    }
+    _changed();
+  }
+
+  void _onTap(AlertTap tap) {
+    if (tap.button == null) taps.value = tap;
+  }
+
+  /// An alert button may have written from the background: read again.
+  void _reload() => app.db.markTablesUpdated([app.db.occurrences, app.db.waterLogs]);
+
+  void _onBackgroundChange() {
+    if (_disposed) return;
+    _reload();
+    sync(force: true);
+  }
+
+  Future<void> _onResume() async {
+    if (_disposed) return;
+    _reload();
+    await refreshAccess();
+    await sync(force: true);
+  }
+
+  Future<void> refreshAccess() async {
+    try {
+      access = await engine.access();
+    } on Object {
+      return;
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Asks the phone for permission to notify, or to ring on the minute.
+  Future<void> requestAccess({bool exact = false}) async {
+    try {
+      access = await engine.requestAccess(exact: exact);
+    } on Object catch (e) {
+      debugPrint('Could not ask for alerts: $e');
+    }
+    if (_disposed) return;
+    notifyListeners();
+    await sync(force: true);
+  }
+
+  /// A screen that sounds its own timers opened or closed. While one shows
+  /// with the app in front, a timer alert would only ring twice.
+  void timerScreenShown() {
+    _timerScreens++;
+    _changed();
+  }
+
+  void timerScreenHidden() {
+    _timerScreens = math.max(0, _timerScreens - 1);
+    _changed();
+  }
+
+  void _changed() {
+    if (_disposed) return;
+    _timer?.cancel();
+    _timer = Timer(debounce, sync);
+  }
+
+  /// Plans again and brings the phone's alerts in line. A call while one
+  /// runs leads to one more run afterwards.
+  Future<void> sync({bool force = false}) {
+    if (force) _force = true;
+    final running = _running;
+    if (running != null) {
+      _again = true;
+      return running;
+    }
+    return _running = _run().whenComplete(() {
+      _running = null;
+      if (_again && !_disposed) {
+        _again = false;
+        sync();
+      }
+    });
+  }
+
+  Future<void> _run() async {
+    if (_disposed || !ready) return;
+    final plan = planAlerts(inputs(clock.now));
+    upcoming = plan;
+    notifyListeners();
+    // The time preview in debug builds only changes what the app shows.
+    if (!engine.supported || clock.isPreviewing) return;
+    if (!app.settings.alerts.asked) await _askOnce();
+    // Outcomes, logs and the master switch count too: they can make a
+    // snoozed alert pointless without changing the plan.
+    final signature = [
+      for (final a in plan) '${a.id} ${a.payload}',
+      for (final o in today.occurrences)
+        if (o.day.compareTo(today.todayKey) >= 0) '${o.activityId} ${o.day} ${o.status.name}',
+      '${today.water.todayMl} ${today.meals.todayProteinG} ${app.settings.alerts.on}',
+    ].join('\n');
+    if (!_force && signature == _applied) return;
+    _force = false;
+    try {
+      final pending = await engine.pending();
+      final wanted = {for (final a in plan) a.id};
+      for (final p in pending) {
+        if (p.id == AlertIds.test) continue;
+        final stale = AlertIds.isSnooze(p.id) ? _snoozeIsStale(p) : !wanted.contains(p.id);
+        if (stale) await engine.cancel(p.id);
+      }
+      final have = {for (final p in pending) p.id: p.payload};
+      final cutoff = DateTime.now().add(const Duration(seconds: 5));
+      for (final a in plan) {
+        if (have[a.id] != a.payload && a.at.isAfter(cutoff)) await engine.schedule(a, exact: access.exact);
+      }
+      _applied = signature;
+    } on Object catch (e, st) {
+      _applied = null;
+      debugPrint('Could not update alerts: $e\n$st');
+    }
+  }
+
+  /// The first time alerts can run, ask the phone for permission once.
+  Future<void> _askOnce() async {
+    if (_asking) return;
+    _asking = true;
+    await app.setAlertPref(AlertPrefs.keyAsked, true);
+    try {
+      access = await engine.requestAccess();
+    } on Object catch (e) {
+      debugPrint('Could not ask for alerts: $e');
+    }
+  }
+
+  /// A snoozed alert whose reason has gone: done, logged or turned off.
+  bool _snoozeIsStale(PendingAlert p) {
+    final a = PlannedAlert.fromPayload(p.id, p.payload);
+    if (a == null) return true;
+    if (a.kind == AlertKind.test) return false;
+    if (!app.settings.alerts.on) return true;
+    final isToday = a.day == today.todayKey;
+    return switch (a.kind) {
+      AlertKind.activity => today.occurrences
+          .any((o) => o.activityId == a.activityId && o.day == a.day && o.status != OccurrenceStatus.pending),
+      AlertKind.water => isToday && today.water.todayMl >= _waterTarget(today.day),
+      AlertKind.protein => isToday && today.meals.todayProteinG >= (app.targets()?.proteinG ?? 0),
+      _ => false,
+    };
+  }
+
+  /// What the planner looks at, from the app's live state.
+  AlertInputs inputs(DateTime now) {
+    final p = app.profile!;
+    final prep = today.prep;
+    final training = today.training;
+    final focus = prep.live;
+    final next = training.restNext;
+    final timersOnScreen = _inFront && _timerScreens > 0;
+    return AlertInputs(
+      now: now,
+      settings: app.settings,
+      activities: today.activities,
+      occurrences: today.occurrences,
+      wakeMin: p.wakeMin,
+      sleepMin: p.sleepMin,
+      waterTargetOn: _waterTarget,
+      waterTodayMl: today.water.todayMl,
+      sipMl: today.water.usual,
+      proteinTargetG: app.targets()?.proteinG ?? 0,
+      proteinTodayG: today.meals.todayProteinG,
+      revisionsOn: (day) {
+        final (lessons, minutes) = prep.revisionLoadBy(dateKey(day));
+        return RevisionLoad(lessons, minutes);
+      },
+      focusEndsAt: timersOnScreen || focus == null || focus.pausedAt != null
+          ? null
+          : focus.startedAt.add(Duration(seconds: focus.plannedMin * 60 + focus.pausedSec)),
+      focusLabel: prep.lessonById(focus?.lessonId)?.title,
+      breakEndsAt: timersOnScreen ? null : prep.breakEndsAt,
+      restEndsAt: timersOnScreen ? null : training.restEndsAt,
+      restNext: next == null ? null : '${next.exercise} · set ${next.setIndex + 1}',
+    );
+  }
+
+  int _waterTarget(DateTime day) {
+    final workout = today
+        .planOn(day)
+        .where((x) => x.activity.category == KCategory.workout)
+        .fold(0, (n, x) => n + x.activity.durationMin);
+    return app.targets(workoutMinutes: workout)?.waterMl ?? 0;
+  }
+
+  /// Shows an alert right away, to check how alerts look and sound.
+  Future<void> sendTest() => engine.show(PlannedAlert(
+        id: AlertIds.test,
+        key: 'test',
+        kind: AlertKind.test,
+        at: DateTime.now(),
+        title: 'Alerts are on',
+        body: 'This is how OjasTrack reminds you. Buttons work without opening the app: try Snooze.',
+        channel: AlertChannel.activities,
+        buttons: const [AlertButton.snooze],
+        snoozeMin: app.settings.alerts.snoozeMin,
+      ));
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    app.removeListener(_changed);
+    today.removeListener(_changed);
+    _stopListening?.call();
+    _lifecycle?.dispose();
+    taps.dispose();
+    super.dispose();
+  }
+}
+
+class AlertScope extends InheritedNotifier<AlertService> {
+  const AlertScope({super.key, required AlertService service, required super.child}) : super(notifier: service);
+
+  /// Read without rebuilding on changes.
+  static AlertService of(BuildContext context) => maybeOf(context)!;
+
+  static AlertService? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<AlertScope>()?.notifier;
+
+  /// Read and rebuild whenever the plan or access changes.
+  static AlertService watch(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AlertScope>()!.notifier!;
+}

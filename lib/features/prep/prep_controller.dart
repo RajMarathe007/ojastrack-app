@@ -616,6 +616,16 @@ class PrepController extends ChangeNotifier {
       });
   }
 
+  /// How many finished lessons are due for revision by [dayKey], and about
+  /// how long they take (for alerts on coming days).
+  (int, int) revisionLoadBy(String dayKey) {
+    final due = [
+      for (final l in _lessonById.values)
+        if (l.doneAt != null && l.nextReview != null && l.nextReview!.compareTo(dayKey) <= 0) l,
+    ];
+    return (due.length, revisionMinutes(due));
+  }
+
   /// The next lesson to come back after today, if none is due.
   PrepLessonRow? get nextReviewLesson {
     final key = todayKey;

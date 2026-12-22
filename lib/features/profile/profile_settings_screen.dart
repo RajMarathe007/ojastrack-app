@@ -17,6 +17,7 @@ import '../../domain/profile_enums.dart';
 import '../../domain/settings.dart';
 import '../../domain/targets.dart';
 import '../../state/app_state.dart';
+import '../alerts/alerts_screen.dart';
 import '../meals/targets_sheet.dart';
 import 'profile_inputs.dart';
 
@@ -159,13 +160,13 @@ class ProfileSettingsScreen extends StatelessWidget {
           final m = await _pickTime(context, p.sleepMin);
           if (m != null) await save(ProfilesCompanion(sleepMin: Value(m)));
         }),
-        _Row(Icons.notifications_paused_rounded, KColors.focus, 'Quiet hours',
-            '${fmtMinutes(s.quietStartMin)} – ${fmtMinutes(s.quietEndMin)}', () async {
-          final start = await _pickTime(context, s.quietStartMin);
-          if (start == null || !context.mounted) return;
-          final end = await _pickTime(context, s.quietEndMin);
-          if (end != null) await app.setQuietHours(start, end);
-        }),
+        _Row(
+          s.alerts.on ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
+          KColors.focus,
+          'Alerts & quiet hours',
+          s.alerts.on ? 'On' : 'Off',
+          () => Navigator.push(context, AlertsScreen.route()),
+        ),
       ]),
       _Section('Appearance', [
         Padding(
@@ -211,7 +212,7 @@ class ProfileSettingsScreen extends StatelessWidget {
           onPressed: () => showLicensePage(
             context: context,
             applicationName: 'OjasTrack',
-            applicationVersion: '1.0.0 · Phase 6',
+            applicationVersion: '1.0.0',
           ),
           child: Text('OjasTrack 1.0.0 · Licenses', style: TextStyle(color: k.inkMuted)),
         ),

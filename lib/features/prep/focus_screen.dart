@@ -11,6 +11,7 @@ import '../../core/theme/tokens.dart';
 import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/bits.dart';
+import '../alerts/alert_service.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/glass_sheet.dart';
 import '../../data/db/database.dart';
@@ -266,6 +267,9 @@ class _FocusScreenState extends State<FocusScreen> {
   late final OjasClock _clock = ClockScope.of(context);
   late final PrepController _prep = PrepScope.of(context);
 
+  /// This screen sounds the end of a block itself.
+  late final AlertService? _alerts = AlertScope.maybeOf(context);
+
   /// The block just finished: (lesson id, mode, minutes, planned minutes).
   ({String? lessonId, FocusMode mode, int minutes, int planned})? _done;
 
@@ -282,6 +286,7 @@ class _FocusScreenState extends State<FocusScreen> {
   void initState() {
     super.initState();
     _clock.seconds.addListener(_onSecond);
+    _alerts?.timerScreenShown();
     _giveUp = Timer(const Duration(seconds: 3), () {
       if (mounted && !_seen && _done == null) Navigator.of(context).maybePop();
     });
@@ -291,6 +296,7 @@ class _FocusScreenState extends State<FocusScreen> {
   void dispose() {
     _giveUp?.cancel();
     _clock.seconds.removeListener(_onSecond);
+    _alerts?.timerScreenHidden();
     super.dispose();
   }
 

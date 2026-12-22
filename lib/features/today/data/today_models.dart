@@ -52,6 +52,7 @@ const activityIcons = <String, IconData>{
   'commute': Icons.directions_car_rounded,
   'winddown': Icons.nights_stay_rounded,
   'sleep': Icons.bedtime_rounded,
+  'alarm': Icons.alarm_rounded,
 };
 
 enum ItemStatus { upcoming, now, done, missed }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon for alerts: a ring of energy with a spark. Android
+     draws it white, so only the shape matters. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,4.5a7.5,7.5 0,1 0,7.5 7.5h-2.5a5,5 0,1 1,-5 -5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18,2l1.1,2.9L22,6l-2.9,1.1L18,10l-1.1,-2.9L14,6l2.9,-1.1z" />
+</vector>

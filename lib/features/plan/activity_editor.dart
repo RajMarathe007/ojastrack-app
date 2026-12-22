@@ -12,6 +12,8 @@ import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/glass_sheet.dart';
 import '../../data/db/database.dart';
 import '../../domain/schedule.dart';
+import '../../domain/settings.dart';
+import '../../state/app_state.dart';
 import '../../domain/schedule_types.dart';
 import '../today/data/today_controller.dart';
 import '../today/data/today_models.dart';
@@ -77,6 +79,9 @@ class _ActivityEditorState extends State<ActivityEditor> {
   late DateTime _onceDay;
   late bool _active;
 
+  /// Minutes before the start to alert; null follows your usual lead time.
+  int? _alertBefore;
+
   /// Fields the user picked by hand are never overwritten by auto-detect.
   bool _touchedCategory = false, _touchedIcon = false, _touchedDuration = false;
   ActivityGuess? _guess;
@@ -101,6 +106,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
     _mask = a?.daysMask ?? DayMask.everyDay;
     _onceDay = a?.onceDay != null ? parseDateKey(a!.onceDay!) : dayOf(widget.onDay ?? now);
     _active = a?.active ?? true;
+    _alertBefore = a?.alertBefore;
     if (!_isNew) _touchedCategory = _touchedIcon = _touchedDuration = true;
   }
 
@@ -173,6 +179,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
         repeat: _repeat,
         daysMask: Value(_mask),
         onceDay: Value(onceDay),
+        alertBefore: Value(_alertBefore),
       ));
     } else {
       await ctrl.updateActivity(
@@ -188,6 +195,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
           daysMask: Value(_mask),
           onceDay: Value(onceDay),
           active: Value(_active),
+          alertBefore: Value(_alertBefore),
         ),
       );
     }
@@ -496,6 +504,13 @@ class _ActivityEditorState extends State<ActivityEditor> {
                         ),
                       ),
               ),
+              _Label('Alert'),
+              _AlertChoice(
+                value: _alertBefore,
+                startMin: _start,
+                color: color,
+                onChanged: (v) => setState(() => _alertBefore = v),
+              ),
               _Label('Note'),
               TextField(
                 controller: _note,
@@ -586,6 +601,59 @@ class _Label extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// When to be alerted: your usual lead time, a custom one, or not at all.
+class _AlertChoice extends StatelessWidget {
+  const _AlertChoice({required this.value, required this.startMin, required this.color, required this.onChanged});
+
+  final int? value;
+  final int startMin;
+  final Color color;
+  final ValueChanged<int?> onChanged;
+
+  static String _lead(int m) => m == 0 ? 'At start' : m < 60 ? '$m min' : fmtMins(m);
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = AppScope.maybeRead(context)?.settings.alerts ?? const AlertPrefs();
+    final lead = value ?? prefs.leadMin;
+    final options = <(String, int?)>[
+      ('Usual · ${_lead(prefs.leadMin).toLowerCase()}', null),
+      for (final m in const [0, 10, 15, 30, 60])
+        if (m != prefs.leadMin) (_lead(m), m),
+      ('Off', -1),
+    ];
+    final off = !prefs.on || !prefs.activities;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (label, v) in options)
+              PillButton(
+                label: label,
+                color: color,
+                filled: value == v,
+                icon: v == -1 ? Icons.notifications_off_rounded : null,
+                onTap: () => onChanged(v),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          off
+              ? 'Activity alerts are off in Settings › Alerts.'
+              : lead < 0
+                  ? 'No alert for this one.'
+                  : 'Alerts at ${fmtMinutes(startMin - lead + 1440)}${lead == 0 ? ', as it starts' : ', ${_lead(lead)} before'}.',
+          style: context.text.bodySmall?.copyWith(color: context.k.inkMuted),
+        ),
+      ],
+    );
+  }
 }
 
 class _IconChoice extends StatelessWidget {
