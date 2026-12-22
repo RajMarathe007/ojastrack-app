@@ -5,6 +5,7 @@ import 'core/time/ojas_clock.dart';
 import 'core/widgets/ambient_background.dart';
 import 'core/widgets/phone_preview_frame.dart';
 import 'data/db/database.dart';
+import 'data/photo_store.dart';
 import 'features/alerts/alert_engine.dart';
 import 'features/alerts/alert_service.dart';
 import 'features/dev/time_preview_sheet.dart';
@@ -68,6 +69,8 @@ class _OjasAppState extends State<OjasApp> {
     applyDevUrlParams(_app, _clock, _navigator, _today, prep: _prep);
     _alerts.start();
     _widget.start();
+    // Photos removed a few days ago (past their undo) give their space back.
+    PhotoStore(_app.db).purgeRemoved().catchError((Object _) => 0);
   }
 
   @override
