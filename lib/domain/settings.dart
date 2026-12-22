@@ -40,6 +40,9 @@ class KSettings {
     required this.place,
     required this.quietStartMin,
     required this.quietEndMin,
+    this.readerScale = 1,
+    this.readerHideAnswers = false,
+    this.readAt = const {},
   });
 
   static final defaults = KSettings(
@@ -53,6 +56,11 @@ class KSettings {
   static const keyPlace = 'sky_place';
   static const keyQuietStart = 'quiet_start';
   static const keyQuietEnd = 'quiet_end';
+  static const keyReaderScale = 'reader_scale';
+  static const keyReaderHideAnswers = 'reader_hide_answers';
+
+  /// Followed by a track id: the lesson you last read in its notes.
+  static const keyReadAt = 'read_at:';
 
   final ThemePack pack;
   final SkyPlace place;
@@ -61,6 +69,15 @@ class KSettings {
   final int quietStartMin;
   final int quietEndMin;
 
+  /// Text size in the notes reader, 1 = normal.
+  final double readerScale;
+
+  /// Quiz mode in the notes reader: answers stay hidden until tapped.
+  final bool readerHideAnswers;
+
+  /// Track id → the lesson last read in its notes.
+  final Map<String, String> readAt;
+
   factory KSettings.fromMap(Map<String, String> m) {
     final d = defaults;
     return KSettings(
@@ -68,6 +85,12 @@ class KSettings {
       place: skyPlaces.where((p) => p.name == m[keyPlace]).firstOrNull ?? d.place,
       quietStartMin: int.tryParse(m[keyQuietStart] ?? '') ?? d.quietStartMin,
       quietEndMin: int.tryParse(m[keyQuietEnd] ?? '') ?? d.quietEndMin,
+      readerScale: (double.tryParse(m[keyReaderScale] ?? '') ?? 1).clamp(0.8, 1.6),
+      readerHideAnswers: m[keyReaderHideAnswers] == 'true',
+      readAt: {
+        for (final e in m.entries)
+          if (e.key.startsWith(keyReadAt)) e.key.substring(keyReadAt.length): e.value,
+      },
     );
   }
 }

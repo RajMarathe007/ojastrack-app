@@ -21,6 +21,7 @@ import '../meals/targets_sheet.dart';
 import '../plan/activity_editor.dart';
 import '../prep/focus_screen.dart';
 import '../prep/prep_controller.dart';
+import '../prep/notes_reader.dart';
 import '../prep/prep_log_sheets.dart';
 import '../prep/revision_screen.dart';
 import '../prep/prep_sheets.dart';
@@ -62,7 +63,8 @@ double devInitialScroll() =>
 /// `?open=setup` the Go roadmap setup, `?open=import` the roadmap import,
 /// `?open=start` the focus sheet, `?open=focus` a focus block (started
 /// now), `?open=log` the study time log, `?open=revise` today's revision,
-/// `?open=notes` a lesson's notes and Q&A, `?open=importnotes` the notes
+/// `?open=notes` the notes reader (`&find=slice` searching, `&quiz=1` in
+/// quiz mode), `?open=importnotes` the notes
 /// import, `?open=practice` / `?open=score` their logs.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`, and
 /// Fuel reads `?view=meals`.
@@ -115,7 +117,10 @@ void applyDevUrlParams(
       if (open == 'practice' && ctx != null && ctx.mounted) showPracticeSheet(ctx);
       if (open == 'score' && ctx != null && ctx.mounted) showScoreSheet(ctx);
       final withCards = [for (final t in prep.tracks) ...prep.itemsOf(t.id)].where((l) => prep.cardsOf(l.id).isNotEmpty).firstOrNull;
-      if (open == 'notes' && withCards != null) navigator.currentState?.push(LessonNotesScreen.route(withCards.id));
+      if (q['quiz'] != null) await app.setReaderHideAnswers(q['quiz'] == '1');
+      if (open == 'notes' && withCards != null) {
+        navigator.currentState?.push(NotesReaderScreen.route(withCards.trackId, lessonId: withCards.id, search: q['find']));
+      }
       if (open == 'focus') {
         await prep.startFocus(lesson: lesson, mode: suggestedMode(lesson, prep.todayKey));
         await waitForLive(prep);

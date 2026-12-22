@@ -195,6 +195,18 @@ class PrepController extends ChangeNotifier {
   List<PrepLessonRow> itemsOf(String trackId) => [for (final m in modulesOf(trackId)) ...lessonsOf(m.id)];
 
   List<PrepCardRow> cardsOf(String lessonId) => _cardsByLesson[lessonId] ?? const [];
+
+  /// The pages of a track's notes: its items with notes or cards, in order.
+  List<PrepLessonRow> notePagesOf(String trackId) =>
+      [for (final l in itemsOf(trackId)) if (l.notes != null || cardsOf(l.id).isNotEmpty) l];
+
+  /// The track whose notes to offer: the current one if it has notes,
+  /// else the first that does.
+  PrepTrackRow? get notesTrack {
+    final current = currentTrack;
+    if (current != null && notePagesOf(current.id).isNotEmpty) return current;
+    return orderedTracks.where((t) => notePagesOf(t.id).isNotEmpty).firstOrNull;
+  }
   int get cardCount => _cardsByLesson.values.fold(0, (n, c) => n + c.length);
 
   TrackProgress progressOf(String trackId) {

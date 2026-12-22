@@ -17,6 +17,7 @@ import '../../state/app_state.dart';
 import '../dev/time_preview_sheet.dart' show devInitialScroll;
 import '../train/train_widgets.dart' show InfoChip, TrendLine;
 import 'focus_screen.dart';
+import 'notes_reader.dart';
 import 'prep_log_sheets.dart';
 import 'prep_controller.dart';
 import 'prep_sheets.dart';
@@ -72,6 +73,7 @@ class _PrepScreenState extends State<PrepScreen> {
           ('hero', hero),
           if (prep.dueLessons.isNotEmpty || prep.nextReviewLesson != null)
             ('revision', _RevisionCard(due: prep.dueLessons, next: prep.nextReviewLesson)),
+          if (prep.tracks.isNotEmpty) ('notes', _NotesCard(track: prep.notesTrack, fallback: prep.currentTrack ?? prep.orderedTracks.first)),
           if (prep.tracks.isNotEmpty || prep.focus.isNotEmpty)
             ('today', _StudyTodayCard(target: target, minutes: prep.minutesToday(), streak: prep.streak, live: live != null)),
           if (prep.tracks.isNotEmpty) ...[
@@ -390,6 +392,85 @@ class _RevisionCard extends StatelessWidget {
             filled: true,
             onTap: () => openRevision(context),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Your notes, to read in the app: where you left off, or a way in.
+class _NotesCard extends StatelessWidget {
+  const _NotesCard({required this.track, required this.fallback});
+
+  /// The track with notes to read, if any has them.
+  final PrepTrackRow? track;
+
+  /// Where to import notes when none have any.
+  final PrepTrackRow fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final prep = PrepScope.of(context);
+    final t = track;
+    if (t == null) {
+      return GlassCard(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            const IconBubble(icon: Icons.menu_book_rounded, color: KColors.study, size: 42),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  sectionLabel(context, 'NOTES'),
+                  Text('Read your notes here', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                  Text('Import your notes file to read, search and quiz yourself in the app.',
+                      style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+                ],
+              ),
+            ),
+            IconButton.filledTonal(
+              tooltip: 'Import notes',
+              onPressed: () => showNotesImport(context, fallback.id),
+              icon: const Icon(Icons.file_upload_rounded),
+            ),
+          ],
+        ),
+      );
+    }
+    final pages = prep.notePagesOf(t.id);
+    final at = AppScope.watch(context).settings.readAt[t.id];
+    final resume = pages.where((l) => l.id == at).firstOrNull;
+    final cards = pages.fold(0, (n, l) => n + prep.cardsOf(l.id).length);
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 8, 14),
+      onTap: () => openNotes(context, t.id),
+      child: Row(
+        children: [
+          const IconBubble(icon: Icons.menu_book_rounded, color: KColors.study, size: 42),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                sectionLabel(context, 'NOTES · ${t.name.toUpperCase()}'),
+                Text(resume == null ? 'Read your notes' : 'Continue: ${resume.title}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                Text('${pages.length} ${pages.length == 1 ? 'lesson' : 'lessons'}${cards > 0 ? ' · $cards Q&A' : ''}',
+                    style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Search notes',
+            onPressed: () => openNotes(context, t.id, search: ''),
+            icon: Icon(Icons.search_rounded, color: k.ink),
+          ),
+          Icon(Icons.chevron_right_rounded, color: k.inkMuted),
         ],
       ),
     );

@@ -19,6 +19,57 @@ void main() {
     expect(parts.firstWhere((s) => s.text == 'docs').style?.decoration, TextDecoration.underline);
   });
 
+  test('search matches are marked, in any case', () {
+    final span = inlineMarkdown('Make a slice with **make**.', null, Colors.black, highlight: 'make');
+    final marked = span.children!.cast<TextSpan>().where((s) => s.style?.backgroundColor != null).map((s) => s.text);
+    expect(marked, ['Make', 'make']);
+    expect(span.toPlainText(), 'Make a slice with make.');
+    expect(snippetAround('A long line about Go slices and their capacity', 'slices', radius: 8), '…bout Go slices and the…');
+    expect(plainMarkdown('## Title\n**bold** `code` [link](https://x.dev)'), 'Title\nbold code link');
+  });
+
+  testWidgets('quiz mode covers each answer until tapped', (tester) async {
+    const md = '''
+### Q1. What is a slice?
+
+A view into an array.
+
+**Q: Is a map ordered?** No, iteration order is random.
+
+## Next topic
+
+Plain notes stay visible.
+''';
+    await tester.pumpWidget(MaterialApp(
+      theme: ojasTheme(ThemePack.livingSky, DayPhase.day),
+      home: const Scaffold(body: SingleChildScrollView(child: MarkdownText(md, hideAnswers: true))),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Q1. What is a slice?'), findsOneWidget);
+    expect(find.textContaining('A view into an array', findRichText: true), findsNothing);
+    expect(find.textContaining('iteration order', findRichText: true), findsNothing);
+    expect(find.textContaining('Plain notes stay visible', findRichText: true), findsOneWidget);
+    expect(find.byType(HiddenAnswer), findsNWidgets(2));
+
+    await tester.tap(find.text('Answer it in your head, then tap to check').first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('A view into an array', findRichText: true), findsOneWidget);
+    expect(find.textContaining('iteration order', findRichText: true), findsNothing);
+
+    // A search match inside an answer opens it.
+    await tester.pumpWidget(MaterialApp(
+      theme: ojasTheme(ThemePack.livingSky, DayPhase.day),
+      home: const Scaffold(
+        body: SingleChildScrollView(child: MarkdownText(md, hideAnswers: true, highlight: 'random')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('iteration order', findRichText: true), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('blocks: headings, lists, code and paragraphs', (tester) async {
     const md = '''
 ## Slices

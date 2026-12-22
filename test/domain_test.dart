@@ -109,5 +109,20 @@ void main() {
       expect(s.quietEndMin, KSettings.defaults.quietEndMin);
       expect(KSettings.fromMap({'theme_pack': 'nonsense'}).pack, ThemePack.livingSky);
     });
+
+    test('reader settings: text size, quiz mode and where you left off per track', () {
+      final s = KSettings.fromMap({
+        'reader_scale': '1.25',
+        'reader_hide_answers': 'true',
+        'read_at:t1': 'l7',
+        'read_at:t2': 'l3',
+      });
+      expect(s.readerScale, 1.25);
+      expect(s.readerHideAnswers, isTrue);
+      expect(s.readAt, {'t1': 'l7', 't2': 'l3'});
+      expect(KSettings.fromMap({'reader_scale': '9'}).readerScale, 1.6); // kept readable
+      expect(KSettings.defaults.readerScale, 1);
+      expect(KSettings.defaults.readerHideAnswers, isFalse);
+    });
   });
 }

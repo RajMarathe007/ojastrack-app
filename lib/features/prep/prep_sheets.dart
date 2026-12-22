@@ -18,6 +18,7 @@ import '../../domain/prep_types.dart';
 import '../../domain/schedule_types.dart';
 import '../train/train_widgets.dart' show InfoChip;
 import 'focus_screen.dart';
+import 'notes_reader.dart';
 import 'prep_controller.dart';
 import 'prep_widgets.dart';
 import 'revision_screen.dart';
@@ -726,7 +727,7 @@ class _LessonBody extends StatelessWidget {
                   color: KColors.study,
                   onTap: () {
                     final nav = Navigator.of(context)..pop();
-                    nav.push(LessonNotesScreen.route(l.id));
+                    openNotes(nav.context, l.trackId, lessonId: l.id);
                   },
                 ),
               PillButton(

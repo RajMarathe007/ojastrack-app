@@ -74,6 +74,16 @@ class AppState extends ChangeNotifier {
     await settingsRepo.set(KSettings.keyQuietEnd, '$endMin');
   }
 
+  Future<void> setReaderScale(double scale) => settingsRepo.set(KSettings.keyReaderScale, scale.toStringAsFixed(2));
+
+  Future<void> setReaderHideAnswers(bool hide) => settingsRepo.set(KSettings.keyReaderHideAnswers, '$hide');
+
+  /// Remembers where you are in a track's notes.
+  Future<void> setReadAt(String trackId, String lessonId) {
+    if (settings.readAt[trackId] == lessonId) return Future.value();
+    return settingsRepo.set('${KSettings.keyReadAt}$trackId', lessonId);
+  }
+
   Future<void> eraseEverything() => eraseAllData(db);
 
   @override

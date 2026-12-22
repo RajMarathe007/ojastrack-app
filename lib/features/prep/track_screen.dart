@@ -17,6 +17,7 @@ import '../../domain/prep_types.dart';
 import '../../domain/schedule_types.dart';
 import '../train/train_widgets.dart' show InfoChip;
 import 'prep_controller.dart';
+import 'notes_reader.dart';
 import 'prep_log_sheets.dart';
 import 'prep_sheets.dart';
 import 'prep_widgets.dart';
@@ -76,6 +77,8 @@ class _TrackScreenState extends State<TrackScreen> {
         await showRoadmapImport(context, trackId: t.id);
       case 'notes':
         await showNotesImport(context, t.id);
+      case 'read':
+        await openNotes(context, t.id);
       case 'summary':
         await copyText(context, prep.summaryFor(t.id), 'Copied · ask your AI tutor to turn it into a post');
       case 'module':
@@ -238,6 +241,8 @@ class _TopBar extends StatelessWidget {
             const PopupMenuItem(value: 'where', child: Text('Set where I am')),
             PopupMenuItem(value: 'target', child: Text(t.targetDay == null ? 'Set a target date' : 'Change target date')),
             const PopupMenuItem(value: 'module', child: Text('Add module')),
+            if (PrepScope.of(context).notePagesOf(t.id).isNotEmpty)
+              const PopupMenuItem(value: 'read', child: Text('Read notes')),
             const PopupMenuItem(value: 'notes', child: Text('Import notes')),
             const PopupMenuItem(value: 'roadmap', child: Text('Update from a roadmap')),
             const PopupMenuItem(value: 'summary', child: Text('Copy journey summary')),
