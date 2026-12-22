@@ -55,7 +55,11 @@ Future<void> copyText(BuildContext context, String text, String message) async {
   if (context.mounted) showKSnack(context, message, icon: Icons.content_copy_rounded);
 }
 
-Widget sectionLabel(BuildContext context, String text) => Text(text,
+/// A small caps heading. With [maxLines], a long one (an imported track's
+/// name, say) ends in "…" instead of running off the card.
+Widget sectionLabel(BuildContext context, String text, {int? maxLines}) => Text(text,
+    maxLines: maxLines,
+    overflow: maxLines == null ? null : TextOverflow.ellipsis,
     style: context.text.labelMedium?.copyWith(color: context.k.inkMuted, fontWeight: FontWeight.w800, letterSpacing: 1.4));
 
 /// Four small dots, one per tick, filled when ticked.

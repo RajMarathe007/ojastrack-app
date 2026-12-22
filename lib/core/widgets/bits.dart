@@ -134,7 +134,8 @@ void showKSnack(
     ..showSnackBar(
       SnackBar(
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-        duration: Duration(milliseconds: onAction == null ? 2200 : 4000),
+        // Long messages stay up long enough to read.
+        duration: Duration(milliseconds: onAction != null || message.length > 60 ? 6000 : 2200),
         persist: false,
         action: onAction == null
             ? null

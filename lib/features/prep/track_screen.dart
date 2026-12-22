@@ -466,7 +466,7 @@ class _CurrentCard extends StatelessWidget {
             children: [
               const PulsingDot(color: KColors.study, size: 7),
               const SizedBox(width: 2),
-              sectionLabel(context, 'YOU ARE HERE · ${prep.placeOf(l).toUpperCase()}'),
+              Expanded(child: sectionLabel(context, 'YOU ARE HERE · ${prep.placeOf(l).toUpperCase()}', maxLines: 1)),
             ],
           ),
           const SizedBox(height: 4),

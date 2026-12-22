@@ -249,8 +249,8 @@ class _NextUpCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              sectionLabel(context, 'UP NEXT · ${track.name.toUpperCase()}'),
-              const Spacer(),
+              Expanded(child: sectionLabel(context, 'UP NEXT · ${track.name.toUpperCase()}', maxLines: 1)),
+              const SizedBox(width: 8),
               InfoChip(prep.placeOf(l), color: KColors.study),
             ],
           ),
@@ -455,7 +455,7 @@ class _NotesCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                sectionLabel(context, 'NOTES · ${t.name.toUpperCase()}'),
+                sectionLabel(context, 'NOTES · ${t.name.toUpperCase()}', maxLines: 1),
                 Text(resume == null ? 'Read your notes' : 'Continue: ${resume.title}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

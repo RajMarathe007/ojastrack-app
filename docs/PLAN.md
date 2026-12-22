@@ -131,6 +131,7 @@ Built around your own plan, kept in the git-ignored `private/` folder: the Go ro
 ### Import any roadmap
 - A Markdown checklist (`## Module` headings with `- [x]` / `- [ ]` lines, the same format as the handoff's roadmap) becomes a track, with ticked lines already done. Paste it or pick a `.md` file. This is how new topics come in: ask your AI tutor for a roadmap in that format and import it.
 - Importing again updates titles and adds new lessons without losing progress.
+- Files: roadmaps and notes are read as Markdown or plain text (`.md`, `.txt`, any UTF-8 text file), or pasted. Word documents and PDFs are turned away with a note: save them as `.md` or `.txt`, or copy their text and paste it.
 
 ### Your notes become revision cards
 - Import the master notes file (again whenever it grows; cards are matched by question, so nothing doubles up). A preview shows which lessons each part lands on before anything is saved. Each lesson's notes attach to that lesson and read well on the phone (headings, code, tables, quotes), and every interview question with its answer (`### Q1. …` or `**Q: …**`) becomes a card: about 50 from today's file. Parts the app can't place are listed, not dropped.

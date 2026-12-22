@@ -24,12 +24,19 @@ import 'prep_widgets.dart';
 import 'revision_screen.dart';
 import 'track_screen.dart';
 
-/// Opens a text file (such as a Markdown roadmap or notes) and returns its text.
+/// Opens a text file (such as a Markdown roadmap or notes) and returns its
+/// text. Word files, PDFs and other non-text files are turned away with a
+/// note on how to bring their text in.
 Future<String?> pickTextFile(BuildContext context) async {
   try {
-    final f = await FilePicker.pickFile(dialogTitle: 'Pick a Markdown file');
+    final f = await FilePicker.pickFile(dialogTitle: 'Pick a Markdown or text file');
     if (f == null) return null;
-    return utf8.decode(await f.readAsBytes(), allowMalformed: true);
+    final bytes = await f.readAsBytes();
+    if (notTextReason(f.name, bytes.length > 4096 ? bytes.sublist(0, 4096) : bytes) case final why?) {
+      if (context.mounted) showKSnack(context, why, icon: Icons.description_outlined);
+      return null;
+    }
+    return utf8.decode(bytes, allowMalformed: true);
   } catch (_) {
     if (context.mounted) showKSnack(context, "Couldn't open that file", icon: Icons.error_outline_rounded);
     return null;
