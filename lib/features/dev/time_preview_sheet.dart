@@ -19,6 +19,7 @@ import '../../domain/training_types.dart';
 import '../../state/app_state.dart';
 import '../alerts/alerts_screen.dart';
 import '../alerts/reminder_sheet.dart';
+import '../backup/backup_screen.dart';
 import '../body/body_repository.dart';
 import '../body/body_screen.dart';
 import '../body/weigh_in_sheet.dart';
@@ -108,6 +109,7 @@ void applyDevUrlParams(
       if (open == 'alerts') navigator.currentState?.push(AlertsScreen.route());
       if (open == 'body') navigator.currentState?.push(BodyScreen.route());
       if (open == 'sync') navigator.currentState?.push(SyncScreen.route());
+      if (open == 'backup') navigator.currentState?.push(BackupScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
       if (open == 'remind' && ctx != null && ctx.mounted) showReminderSheet(ctx);

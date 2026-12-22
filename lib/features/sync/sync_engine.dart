@@ -11,18 +11,6 @@ import '../../data/rows.dart';
 import '../../domain/settings.dart';
 import 'sync_api.dart';
 
-/// Setting keys that start with these stay on this phone: app lock, sync,
-/// backup and Samsung Health settings. They are never sent to the server and
-/// a pull never overwrites them.
-const deviceOnlyPrefixes = ['lock_', 'sync_', 'backup_', 'health_'];
-
-/// Single setting keys that stay on this phone (whether the app has asked
-/// for permission to notify is a question for each phone).
-const deviceOnlyKeys = {AlertPrefs.keyAsked};
-
-/// Whether the setting [key] belongs to this phone alone.
-bool isDeviceOnlySetting(String key) => deviceOnlyKeys.contains(key) || deviceOnlyPrefixes.any(key.startsWith);
-
 /// The settings sync keeps for itself. All of them are device-only.
 abstract final class SyncKeys {
   /// This phone's id for the server, made once per sign-in.
@@ -43,6 +31,10 @@ abstract final class SyncKeys {
 
   /// The email last signed in with, to fill in the form next time.
   static const email = 'sync_email';
+
+  /// Set by a restore (the second it was stamped with) until a run has
+  /// finished: the restored data is the copy that should win everywhere.
+  static const restore = 'sync_restore';
 }
 
 /// What one run did, for the screen and the tests.
@@ -59,12 +51,17 @@ class SyncReport {
   /// Rows too big to send, or received in a shape this phone can't store.
   int skipped = 0;
 
+  /// Rows the server had that a restore took away: marked deleted here and
+  /// sent back, so they go from every phone instead of coming back.
+  int buried = 0;
+
   /// Pull requests made.
   int pages = 0;
 
   @override
   String toString() =>
-      'sent $sent (accepted $accepted, ignored $ignored), pulled $pulled (applied $applied), skipped $skipped';
+      'sent $sent (accepted $accepted, ignored $ignored), pulled $pulled (applied $applied), skipped $skipped'
+      '${buried > 0 ? ', buried $buried' : ''}';
 }
 
 /// How far a run has got, so the screen can say "Sending 200 of 1,200".
@@ -145,8 +142,14 @@ class SyncEngine {
     _seenFrom = toUnixSeconds(_now()) - margin.inSeconds;
     final report = SyncReport();
     final deviceId = await deviceIdOf(db);
+    final restoring = await _readInt(db, SyncKeys.restore) != null;
     await _push(deviceId, report, onProgress);
-    await _pull(deviceId, report, onProgress);
+    await _pull(deviceId, report, onProgress, restoring: restoring);
+    if (restoring) {
+      // The rows the restore took away, marked deleted while pulling.
+      if (report.buried > 0) await _push(deviceId, report, onProgress);
+      await (db.delete(db.appSettings)..where((s) => s.key.equals(SyncKeys.restore))).go();
+    }
     await _put(db, SyncKeys.lastOk, toUnixSeconds(_now()));
     return report;
   }
@@ -238,13 +241,18 @@ class SyncEngine {
     await _put(db, SyncKeys.pushedAt, end);
   }
 
-  Future<void> _pull(String deviceId, SyncReport report, void Function(SyncProgress)? onProgress) async {
+  Future<void> _pull(
+    String deviceId,
+    SyncReport report,
+    void Function(SyncProgress)? onProgress, {
+    bool restoring = false,
+  }) async {
     var cursor = await _readInt(db, SyncKeys.cursor) ?? 0;
     while (true) {
       final page = await api.sync(deviceId: deviceId, cursor: cursor, limit: pageSize);
       report.pages++;
       await db.transaction(() async {
-        report.applied += await _apply(page.changes, report);
+        report.applied += await _apply(page.changes, report, restoring: restoring);
         // Saved with the rows: a page is either applied and passed, or neither.
         await _put(db, SyncKeys.cursor, page.cursor);
       });
@@ -258,8 +266,10 @@ class SyncEngine {
   }
 
   /// Writes the changes that are newer than this phone's copy; returns how
-  /// many were written.
-  Future<int> _apply(List<SyncChange> changes, SyncReport report) async {
+  /// many were written. While [restoring], a row this phone doesn't have was
+  /// taken away by the restore: it is stored as deleted, to be sent back,
+  /// instead of coming back.
+  Future<int> _apply(List<SyncChange> changes, SyncReport report, {bool restoring = false}) async {
     final byTable = <String, Map<String, SyncChange>>{};
     for (final c in changes) {
       final table = _tables[c.table];
@@ -287,6 +297,13 @@ class SyncEngine {
           continue;
         }
         final mine = local[c.id];
+        if (restoring && mine == null) {
+          final tomb = c.deleted ? null : _bury(table, key, row, c.updatedAt);
+          if (tomb != null && !await _clashes(table, key, tomb) && await _write(table, [tomb], report) > 0) {
+            report.buried++;
+          }
+          continue;
+        }
         final stamp = mine?['updated_at'];
         // Newer wins. On a tie (two phones in the same second) the server's
         // copy wins: it kept the first one it got, so every phone agrees.
@@ -308,6 +325,35 @@ class SyncEngine {
       }
     }
     return written;
+  }
+
+  /// [row] marked deleted, stamped after the server's copy so it wins there
+  /// too; null for a table without deletes (settings: the restored ones were
+  /// stamped newer, and one the backup didn't have stays away).
+  Map<String, Object?>? _bury(TableInfo<Table, dynamic> table, String key, Map<String, Object?> row, int theirs) {
+    if (!table.$columns.any((c) => c.name == 'deleted_at')) return null;
+    final at = math.max(toUnixSeconds(_now()), theirs + 1);
+    _saw(table.actualTableName, row[key] as String, at);
+    return {...row, 'deleted_at': at, 'updated_at': at};
+  }
+
+  /// Whether a row already here shares a unique value with [row] (one
+  /// outcome per activity and day, for example). Writing [row] would replace
+  /// that row, which a restore just put back, so it is left out instead: the
+  /// restored row is newer and wins on every phone anyway.
+  Future<bool> _clashes(TableInfo<Table, dynamic> table, String key, Map<String, Object?> row) async {
+    for (final columns in table.uniqueKeys) {
+      final names = [for (final c in columns) c.name];
+      final values = [for (final n in names) row[n]];
+      if (values.any((v) => v == null)) continue;
+      final others = await db.customSelect(
+        'SELECT 1 FROM "${table.actualTableName}" '
+        'WHERE ${[for (final n in names) '"$n" = ?'].join(' AND ')} AND "$key" <> ? LIMIT 1',
+        variables: [for (final v in values) Variable<Object>(v!), Variable.withString(row[key] as String)],
+      ).get();
+      if (others.isNotEmpty) return true;
+    }
+    return false;
   }
 
   /// This phone's rows of [table] with the keys [ids], as JSON maps.
@@ -459,9 +505,43 @@ class SyncEngine {
         ..where((s) => s.key.isIn([
               SyncKeys.cursor,
               SyncKeys.pushedAt,
+              SyncKeys.restore,
               if (newDevice) ...[SyncKeys.deviceId, SyncKeys.lastOk],
             ])))
       .go();
+
+  /// After a restore: makes the restored data the copy that wins on the
+  /// server and every phone. Every row that syncs is stamped [now], so it is
+  /// newer than the server's copy, and until a run has finished, rows the
+  /// server has that the restore took away are deleted instead of coming
+  /// back (see [run]). Starts over as a new device, like [forget].
+  static Future<void> claimRestore(OjasDatabase db, {DateTime? now}) async {
+    final at = toUnixSeconds(now ?? DateTime.now());
+    final codec = RowCodec(db);
+    await db.transaction(() async {
+      for (final table in codec.syncTables) {
+        final name = table.actualTableName;
+        if (name == db.appSettings.actualTableName) {
+          final keys = [
+            for (final s in await db.select(db.appSettings).get())
+              if (!isDeviceOnlySetting(s.key)) s.key,
+          ];
+          for (var i = 0; i < keys.length; i += 500) {
+            final chunk = keys.sublist(i, math.min(i + 500, keys.length));
+            await db.customUpdate(
+              'UPDATE "$name" SET updated_at = ? WHERE "key" IN (${List.filled(chunk.length, '?').join(', ')})',
+              variables: [Variable.withInt(at), for (final k in chunk) Variable.withString(k)],
+              updates: {table},
+            );
+          }
+        } else {
+          await db.customUpdate('UPDATE "$name" SET updated_at = ?', variables: [Variable.withInt(at)], updates: {table});
+        }
+      }
+      await forget(db, newDevice: true);
+      await _put(db, SyncKeys.restore, at);
+    });
+  }
 }
 
 Future<String?> _read(OjasDatabase db, String key) async =>

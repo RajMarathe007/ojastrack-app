@@ -18,6 +18,8 @@ import '../../domain/settings.dart';
 import '../../domain/targets.dart';
 import '../../state/app_state.dart';
 import '../alerts/alerts_screen.dart';
+import '../backup/backup_screen.dart';
+import '../backup/backup_service.dart';
 import '../body/body_screen.dart';
 import '../meals/targets_sheet.dart';
 import '../photos/profile_avatar.dart';
@@ -210,6 +212,8 @@ class ProfileSettingsScreen extends StatelessWidget {
       _Section('Data', [
         _Row(Icons.lock_rounded, KColors.success, 'Stored on this phone',
             (SyncScope.maybeWatch(context)?.signedIn ?? false) ? 'And your server' : 'Private', null),
+        _Row(Icons.settings_backup_restore_rounded, KColors.focus, 'Backup & export', _lastBackup(context),
+            () => Navigator.push(context, BackupScreen.route())),
         _Row(Icons.cloud_sync_rounded, KColors.water, 'Cloud sync', SyncScope.maybeWatch(context)?.summary ?? 'Off',
             () => Navigator.push(context, SyncScreen.route())),
         _Row(Icons.delete_forever_rounded, KColors.danger, 'Erase all data', '', () => _confirmErase(context, app)),
@@ -474,27 +478,65 @@ class _ThemePicker extends StatelessWidget {
   }
 }
 
+/// When the newest backup was made, for the Backup & export row.
+String _lastBackup(BuildContext context) {
+  final backup = BackupScope.maybeOf(context) == null ? null : BackupScope.watch(context);
+  final latest = backup?.latest;
+  if (latest == null) return '';
+  return fmtBackupDay(latest.at, now: ClockScope.of(context).now);
+}
+
 Future<void> _confirmErase(BuildContext context, AppState app) async {
+  final sync = SyncScope.maybeOf(context);
+  final backup = BackupScope.maybeOf(context);
+  final hasBackups = backup?.list.isNotEmpty ?? false;
+  var withBackups = false;
   final ok = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Erase all data?'),
-      content: const Text('This deletes your profile, targets and settings from this phone. It cannot be undone.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-        TextButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Erase', style: TextStyle(color: KColors.danger)),
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('Erase all data?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('This deletes everything OjasTrack keeps on this phone: your profile, plans, logs, '
+                'photos and settings. It can’t be undone.'),
+            if (sync?.signedIn ?? false) ...[
+              const SizedBox(height: 10),
+              const Text('Cloud sync turns off first. The copy on your server stays until you delete it '
+                  'on the sync screen.'),
+            ],
+            if (hasBackups)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: withBackups,
+                onChanged: (v) => setState(() => withBackups = v ?? false),
+                title: const Text('Also delete the backups on this phone'),
+                subtitle: const Text('Otherwise you can still restore one.'),
+              ),
+          ],
         ),
-      ],
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Erase', style: TextStyle(color: KColors.danger)),
+          ),
+        ],
+      ),
     ),
   );
   if (ok != true || !context.mounted) return;
-  // Sign out of sync first, or the next sync would bring everything back.
-  // The copy on the server stays until you delete it on the sync screen.
-  final sync = SyncScope.maybeOf(context);
   Navigator.of(context).popUntil((r) => r.isFirst);
+  // Sign out of sync first, or the next sync would bring everything back.
   await sync?.signOut();
+  if (withBackups && backup != null) {
+    for (final b in [...backup.list]) {
+      await backup.delete(b);
+    }
+  }
   await app.eraseEverything();
 }
 

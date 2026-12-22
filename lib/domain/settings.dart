@@ -219,3 +219,15 @@ class KSettings {
     );
   }
 }
+
+/// Setting keys that start with these belong to this phone rather than to
+/// you: app lock, sync, backup and Samsung Health choices. They never sync,
+/// backups leave them out, and a pull or a restore keeps the phone's own.
+const deviceOnlyPrefixes = ['lock_', 'sync_', 'backup_', 'health_'];
+
+/// Single setting keys that stay on this phone (whether the app has asked
+/// for permission to notify is a question for each phone).
+const deviceOnlyKeys = {AlertPrefs.keyAsked};
+
+/// Whether the setting [key] belongs to this phone alone.
+bool isDeviceOnlySetting(String key) => deviceOnlyKeys.contains(key) || deviceOnlyPrefixes.any(key.startsWith);

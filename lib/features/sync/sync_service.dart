@@ -407,12 +407,20 @@ class SyncService extends ChangeNotifier {
   }
 
   /// After a backup is restored: forgets where sync had got to and takes a
-  /// new device id (a backup from another phone may carry that phone's), so
-  /// the next run sends the restored rows and reads back anything newer from
-  /// the server. Call it once the restore has finished.
+  /// new device id (a backup from another phone may carry that phone's).
+  /// Signed in, the restored data also becomes the newest copy, so the next
+  /// run makes the server and other phones match it instead of undoing the
+  /// restore (SyncEngine.claimRestore). Call it once the restore has
+  /// finished.
   Future<void> resetAfterRestore() async {
     await _stopRun();
-    await SyncEngine.forget(db, newDevice: true);
+    if (signedIn) {
+      // The restored data becomes the newest copy, here and on the server,
+      // so the next sync can't undo the restore.
+      await SyncEngine.claimRestore(db, now: _now());
+    } else {
+      await SyncEngine.forget(db, newDevice: true);
+    }
     lastOk = null;
     _notify();
     if (signedIn) _plan(_now(), byChange: false);

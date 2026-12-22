@@ -14,6 +14,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ojastrack/data/db/database.dart';
 import 'package:ojastrack/data/repositories.dart';
+import 'package:ojastrack/data/rows.dart';
 import 'package:ojastrack/domain/nutrition.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/settings.dart';
@@ -37,11 +38,9 @@ class Phone {
   static Future<Phone> open(String email, String password, {bool register = false, int pageSize = 500}) async {
     final db = OjasDatabase(NativeDatabase.memory());
     final api = SyncApi(_server!);
-    if (register) {
-      await api.register(email, password, 'Test phone');
-    } else {
-      await api.login(email, password, 'Test phone');
-    }
+    await _auth(() => register
+        ? api.register(email, password, 'Test phone')
+        : api.login(email, password, 'Test phone'));
     final phone = Phone._(db, api, SyncEngine(db, api, pageSize: pageSize));
     addTearDown(phone.close);
     return phone;
@@ -52,6 +51,19 @@ class Phone {
   Future<void> close() async {
     api.close();
     await db.close();
+  }
+}
+
+/// The server allows 10 sign-in calls a minute from one address; these
+/// tests make a few more, so a refused one waits as the server asks.
+Future<T> _auth<T>(Future<T> Function() call) async {
+  for (var tries = 0;; tries++) {
+    try {
+      return await call();
+    } on SyncRateLimited catch (e) {
+      if (tries >= 2) rethrow;
+      await Future<void>.delayed(e.retryAfter + const Duration(seconds: 1));
+    }
   }
 }
 
@@ -160,7 +172,7 @@ void main() {
     final email = _newEmail('tokens');
     final phone = await Phone.open(email, _password, register: true);
     final first = phone.api.refreshToken!;
-    final session = await phone.api.refresh();
+    final session = await _auth(phone.api.refresh);
     expect(session.refreshToken, isNot(first));
     expect(phone.api.refreshToken, session.refreshToken);
     await phone.sync();
@@ -168,8 +180,8 @@ void main() {
     // Someone replays the old refresh token: the whole family is revoked.
     final thief = SyncApi(_server!)..refreshToken = first;
     addTearDown(thief.close);
-    await expectLater(thief.refresh(), throwsA(isA<SyncUnauthorized>()));
-    await expectLater(phone.api.refresh(), throwsA(isA<SyncUnauthorized>()));
+    await expectLater(_auth(thief.refresh), throwsA(isA<SyncUnauthorized>()));
+    await expectLater(_auth(phone.api.refresh), throwsA(isA<SyncUnauthorized>()));
 
     // Signed in again, the phone can delete the account and its data.
     final again = await Phone.open(email, _password);
@@ -177,6 +189,37 @@ void main() {
     await again.api.deleteMe();
     final gone = SyncApi(_server!);
     addTearDown(gone.close);
-    await expectLater(gone.login(email, _password, 'Test phone'), throwsA(isA<SyncUnauthorized>()));
-  }, skip: _skip, timeout: const Timeout(Duration(minutes: 2)));
+    await expectLater(_auth(() => gone.login(email, _password, 'Test phone')), throwsA(isA<SyncUnauthorized>()));
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 4)));
+
+  test('a restored backup wins on the server and the other phone', () async {
+    final email = _newEmail('restore');
+    final a = await Phone.open(email, _password, register: true);
+    final b = await Phone.open(email, _password);
+    final water = WaterRepository(a.db);
+    final w1 = await water.add('2026-12-21', 250, DateTime(2026, 12, 21, 9));
+    await water.add('2026-12-21', 500, DateTime(2026, 12, 21, 11));
+    await a.sync();
+    await b.sync();
+    final codec = RowCodec(a.db);
+    final backup = await codec.read(a.db.waterLogs);
+
+    final later = nowSeconds() + 5;
+    await edit(b.db, 'water_logs', w1, {'ml': 999}, later);
+    final w3 = await WaterRepository(b.db).add('2026-12-22', 750, DateTime(2026, 12, 22, 8));
+    await b.sync();
+    await a.sync();
+
+    await a.db.customStatement('DELETE FROM water_logs');
+    await codec.write(a.db.waterLogs, backup);
+    await SyncEngine.claimRestore(a.db, now: fromUnixSeconds(later + 60));
+    final restored = await a.sync();
+    expect(restored.buried, 1, reason: '$restored');
+    await b.sync();
+
+    expect(await contents(b.db), await contents(a.db));
+    final onB = {for (final w in await b.db.select(b.db.waterLogs).get()) w.id: w};
+    expect(onB[w1]!.ml, 250);
+    expect(onB[w3]!.deletedAt, isNotNull);
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 4)));
 }

@@ -58,6 +58,10 @@ class PhotoStore {
   static final _thumbs = <String, Uint8List>{};
   static const _cacheSize = 160;
 
+  /// Forgets the thumbnails read so far, after a restore has replaced the
+  /// photos, so no list shows a picture that is no longer there.
+  static void clearCache() => _thumbs.clear();
+
   /// Photos that are not deleted, newest first; filtered by [kind] and [refId].
   Stream<List<PhotoRow>> watch({PhotoKind? kind, String? refId}) {
     final q = _db.select(_db.photos)

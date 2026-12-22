@@ -8,6 +8,7 @@ import 'data/db/database.dart';
 import 'data/photo_store.dart';
 import 'features/alerts/alert_engine.dart';
 import 'features/alerts/alert_service.dart';
+import 'features/backup/backup_service.dart';
 import 'features/body/body_controller.dart';
 import 'features/dev/time_preview_sheet.dart';
 import 'features/meals/meal_controller.dart';
@@ -58,6 +59,9 @@ class _OjasAppState extends State<OjasApp> {
   late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock);
   late final _body = BodyController(_app, _clock);
   late final _sync = SyncService(db: _app.db);
+  late final _backup = BackupService(_app.db, _clock, folder: appBackupFolder())
+    // A restore becomes the copy that sync keeps, instead of being undone.
+    ..afterRestore = _sync.resetAfterRestore;
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
@@ -74,12 +78,14 @@ class _OjasAppState extends State<OjasApp> {
     _alerts.start();
     _widget.start();
     _sync.start();
+    _backup.start();
     // Photos removed a few days ago (past their undo) give their space back.
     PhotoStore(_app.db).purgeRemoved().catchError((Object _) => 0);
   }
 
   @override
   void dispose() {
+    _backup.dispose();
     _widget.dispose();
     _alerts.dispose();
     _sync.dispose();
@@ -133,7 +139,10 @@ class _OjasAppState extends State<OjasApp> {
                       service: _sync,
                       child: AlertScope(
                         service: _alerts,
-                        child: HomeWidgetScope(service: _widget, child: app),
+                        child: HomeWidgetScope(
+                          service: _widget,
+                          child: BackupScope(service: _backup, child: app),
+                        ),
                       ),
                     ),
                   ),

@@ -498,4 +498,89 @@ void main() {
     expect(await setting(a.db, SyncKeys.lastOk), isNull);
     expect(await SyncEngine.deviceIdOf(a.db), isNot(id));
   });
+  test('a restore wins: newer edits and rows made after the backup give way to it everywhere', () async {
+    final a = await Phone.signIn(server);
+    final b = await Phone.signIn(server);
+    final water = WaterRepository(a.db);
+    final w1 = await water.add('2026-12-21', 250, DateTime(2026, 12, 21, 9));
+    final w2 = await water.add('2026-12-21', 500, DateTime(2026, 12, 21, 11));
+    await a.sync();
+    await b.sync();
+
+    // The backup: phone A's water as it is now.
+    final codec = RowCodec(a.db);
+    final backup = await codec.read(a.db.waterLogs);
+
+    // Later, on phone B: an edit and a new entry, which reach A too.
+    final later = nowSeconds() + 5;
+    await edit(b.db, 'water_logs', w1, {'ml': 999}, later);
+    final w3 = await WaterRepository(b.db).add('2026-12-22', 750, DateTime(2026, 12, 22, 8));
+    await b.sync();
+    await a.sync();
+    expect(await waterCount(a.db), 3);
+
+    // A restores the backup: its rows come back as they were, w3 is gone.
+    await a.db.customStatement('DELETE FROM water_logs');
+    await codec.write(a.db.waterLogs, backup);
+    await SyncEngine.claimRestore(a.db, now: fromUnixSeconds(later + 60));
+    expect(await setting(a.db, SyncKeys.restore), isNotNull);
+
+    final restored = await a.sync();
+    expect(restored.buried, 1, reason: '$restored');
+    expect(await setting(a.db, SyncKeys.restore), isNull, reason: 'a finished run ends the restore');
+    await b.sync();
+
+    expect(await contents(b.db), await contents(a.db));
+    final onB = {for (final w in await b.db.select(b.db.waterLogs).get()) w.id: w};
+    expect(onB[w1]!.ml, 250);
+    expect(onB[w2]!.deletedAt, isNull);
+    expect(onB[w3]!.deletedAt, isNotNull, reason: 'the entry made after the backup is deleted, not brought back');
+
+    // Nothing left to bury next time, and edits sync as usual again.
+    final next = await a.sync();
+    expect(next.buried, 0);
+    await edit(b.db, 'water_logs', w1, {'ml': 300}, later + 120);
+    await b.sync();
+    await a.sync();
+    expect((await (a.db.select(a.db.waterLogs)..where((w) => w.id.equals(w1))).getSingle()).ml, 300);
+  });
+
+  test('a restore never replaces a restored row with a deleted copy that shares its unique key', () async {
+    final a = await Phone.signIn(server);
+    final b = await Phone.signIn(server);
+    final walk = await ScheduleRepository(a.db).add(ActivitiesCompanion.insert(
+      title: 'Morning walk',
+      category: KCategory.routine,
+      startMin: 7 * 60,
+      durationMin: 30,
+      repeat: RepeatKind.days,
+    ));
+    await a.sync();
+    await b.sync();
+
+    // Both phones mark the same day before syncing: two outcomes, one key.
+    await ScheduleRepository(a.db).setOutcome(walk, '2026-12-21', status: OccurrenceStatus.done);
+    await ScheduleRepository(b.db).setOutcome(walk, '2026-12-21', status: OccurrenceStatus.missed);
+    await b.sync();
+
+    // A restores a backup that holds its own outcome for that day.
+    await SyncEngine.claimRestore(a.db, now: fromUnixSeconds(nowSeconds() + 60));
+    final restored = await a.sync();
+    expect(restored.buried, 0);
+    final mine = await a.db.select(a.db.occurrences).get();
+    expect(mine.single.status, OccurrenceStatus.done, reason: 'the restored outcome is still here');
+
+    await b.sync();
+    expect(await contents(b.db), await contents(a.db));
+    expect((await b.db.select(b.db.occurrences).get()).single.status, OccurrenceStatus.done);
+  });
+
+  test('signing in again forgets an unfinished restore', () async {
+    final a = await Phone.signIn(server);
+    await WaterRepository(a.db).add('2026-12-21', 250, DateTime(2026, 12, 21, 9));
+    await SyncEngine.claimRestore(a.db);
+    expect(await setting(a.db, SyncKeys.restore), isNotNull);
+    await SyncEngine.forget(a.db, newDevice: true);
+    expect(await setting(a.db, SyncKeys.restore), isNull);
+  });
 }
