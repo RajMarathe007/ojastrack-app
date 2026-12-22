@@ -21,6 +21,7 @@ import '../train/train_screen.dart';
 import '../train/training_controller.dart';
 import '../widget/home_widget_service.dart';
 import 'quick_add.dart';
+import 'whats_new.dart';
 
 class _Tab {
   const _Tab(this.icon, this.label, this.color, this.page);
@@ -85,6 +86,23 @@ class _HomeShellState extends State<HomeShell> {
 
   AlertService? _alerts;
   HomeWidgetService? _widget;
+
+  @override
+  void initState() {
+    super.initState();
+    // News after an update, once the first frame is up. A dev preview link
+    // that opens a screen goes straight there instead.
+    final q = Uri.base.queryParameters;
+    if (kShowTimePreview && q['open'] == 'whatsnew') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showWhatsNew(context);
+      });
+    } else if (!(kShowTimePreview && q.containsKey('open'))) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) maybeShowWhatsNew(context);
+      });
+    }
+  }
 
   @override
   void didChangeDependencies() {
