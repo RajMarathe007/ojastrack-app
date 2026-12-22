@@ -9,6 +9,7 @@ import '../common/coming_soon_screen.dart';
 import '../dev/time_preview_sheet.dart' show kShowTimePreview;
 import '../fuel/fuel_screen.dart';
 import '../plan/plan_screen.dart';
+import '../prep/prep_screen.dart';
 import '../today/today_screen.dart';
 import '../train/train_screen.dart';
 import 'quick_add.dart';
@@ -27,6 +28,7 @@ const _tabs = [
   _Tab(Icons.calendar_month_rounded, 'Plan', KColors.focus, PlanScreen()),
   _Tab(Icons.restaurant_rounded, 'Fuel', KColors.protein, FuelScreen()),
   _Tab(Icons.fitness_center_rounded, 'Train', KColors.workout, TrainScreen()),
+  _Tab(Icons.school_rounded, 'Prep', KColors.study, PrepScreen()),
   _Tab(
     Icons.insights_rounded,
     'Progress',
@@ -48,7 +50,7 @@ const _tabs = [
 
 /// The tabs, by position.
 abstract final class HomeTab {
-  static const today = 0, plan = 1, fuel = 2, train = 3, progress = 4;
+  static const today = 0, plan = 1, fuel = 2, train = 3, prep = 4, progress = 5;
 }
 
 /// Lets any screen switch tabs, e.g. the Today water card opening Fuel.
@@ -150,16 +152,26 @@ class _NavBar extends StatelessWidget {
     radius: 30,
     blur: 24,
     padding: const EdgeInsets.all(6),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        for (var i = 0; i < _tabs.length; i++)
-          _NavItem(
-            tab: _tabs[i],
-            selected: i == index,
-            onTap: () => onChanged(i),
+    // Six tabs fit a phone; narrower screens shrink the bar a little.
+    child: LayoutBuilder(
+      builder: (context, box) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minWidth: box.maxWidth),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (var i = 0; i < _tabs.length; i++)
+                _NavItem(
+                  tab: _tabs[i],
+                  selected: i == index,
+                  onTap: () => onChanged(i),
+                ),
+            ],
           ),
-      ],
+        ),
+      ),
     ),
   );
 }
@@ -189,7 +201,7 @@ class _NavItem extends StatelessWidget {
           duration: const Duration(milliseconds: 320),
           curve: Curves.easeOutCubic,
           padding: EdgeInsets.symmetric(
-            horizontal: selected ? 12 : 10,
+            horizontal: selected ? 10 : 8,
             vertical: 11,
           ),
           decoration: BoxDecoration(

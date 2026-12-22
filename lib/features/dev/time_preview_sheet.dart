@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/db/database.dart';
 import '../../domain/nutrition.dart';
+import '../../domain/prep_library.dart';
+import '../../domain/prep_types.dart';
 import '../../domain/profile_enums.dart';
 import '../../domain/schedule.dart';
 import '../../domain/schedule_types.dart';
@@ -16,6 +18,9 @@ import '../../state/app_state.dart';
 import '../meals/meal_sheets.dart';
 import '../meals/targets_sheet.dart';
 import '../plan/activity_editor.dart';
+import '../prep/prep_controller.dart';
+import '../prep/prep_sheets.dart';
+import '../prep/track_screen.dart';
 import '../profile/profile_settings_screen.dart';
 import '../today/data/today_controller.dart';
 import '../today/data/today_models.dart';
@@ -48,15 +53,18 @@ double devInitialScroll() =>
 /// `?open=targets` the protein calculator, `?open=workout` today's workout
 /// (with `&done=3` ticking off its first three sets), `?open=summary` the
 /// last workout's summary, `?open=editor` the first workout plan,
-/// `?open=split` the training splits.
+/// `?open=split` the training splits, `?open=track` the first study track,
+/// `?open=lesson` its current lesson, `?open=library` the track library,
+/// `?open=setup` the Go roadmap setup, `?open=import` the roadmap import.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`, and
 /// Fuel reads `?view=meals`.
 void applyDevUrlParams(
   AppState app,
   OjasClock clock,
   GlobalKey<NavigatorState> navigator,
-  TodayController today,
-) {
+  TodayController today, {
+  required PrepController prep,
+}) {
   if (!kShowTimePreview) return;
   final q = Uri.base.queryParameters;
   final time = q['time']?.split(':');
@@ -72,6 +80,7 @@ void applyDevUrlParams(
     app.removeListener(onLoaded);
     today.removeListener(onLoaded);
     if (q['demo'] != null) await _seedDemo(app, today, clock.now, withRoutine: q['demo'] != 'empty');
+    if (q['demo'] != null && q['demo'] != 'empty') await _seedPrep(prep);
     final pack = ThemePack.values.where((p) => p.name == q['pack']).firstOrNull;
     if (pack != null) await app.setThemePack(pack);
     final open = q['open'];
@@ -84,6 +93,13 @@ void applyDevUrlParams(
       if (open == 'meal' && ctx != null && ctx.mounted) showMealEntrySheet(ctx);
       if (open == 'targets' && ctx != null && ctx.mounted) showNutritionTargetsSheet(ctx);
       if (open == 'split' && ctx != null && ctx.mounted) showSplitPicker(ctx);
+      if (open == 'library' && ctx != null && ctx.mounted) showTrackLibrary(ctx);
+      if (open == 'setup' && ctx != null && ctx.mounted) showTrackSetup(ctx, goBackendTrack);
+      if (open == 'import' && ctx != null && ctx.mounted) showRoadmapImport(ctx);
+      final track = prep.currentTrack ?? prep.tracks.firstOrNull;
+      if (open == 'track' && track != null) navigator.currentState?.push(TrackScreen.route(track.id));
+      final lesson = prep.nextUp;
+      if (open == 'lesson' && lesson != null && ctx != null && ctx.mounted) showLessonSheet(ctx, lesson.id);
       final training = today.training;
       if (open == 'editor' && ctx != null && ctx.mounted && training.plans.isNotEmpty) {
         openWorkoutEditor(ctx, plan: training.plans.first);
@@ -176,6 +192,17 @@ Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool 
   }
   await _seedMeals(today, now);
   await _seedTraining(today, now);
+}
+
+/// The Go roadmap, a little way into Module 2, with DSA up next.
+Future<void> _seedPrep(PrepController prep) async {
+  await _until(prep, () => prep.loaded);
+  if (prep.tracks.isNotEmpty) return;
+  final id = await prep.addTemplate(goBackendTrack, startAt: 15);
+  await _until(prep, () => prep.currentLesson(id) != null);
+  await prep.toggleTick(prep.currentLesson(id)!, Ticks.learned);
+  await prep.addTemplate(trackTemplates[1]);
+  await _until(prep, () => prep.tracks.length == 2);
 }
 
 /// A Push · Pull · Legs week in place of the starter workout, and three

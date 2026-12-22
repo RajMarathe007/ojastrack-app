@@ -9,6 +9,7 @@ abstract final class KColors {
   static const protein = Color(0xFFFF9F1C);
   static const workout = Color(0xFFFF4D6D);
   static const streak = Color(0xFFFF7A45);
+  static const study = Color(0xFF14B8A6);
   static const success = Color(0xFF22C55E);
   static const danger = Color(0xFFFF5A5F);
 }

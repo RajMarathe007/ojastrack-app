@@ -7,6 +7,7 @@ import 'core/widgets/phone_preview_frame.dart';
 import 'data/db/database.dart';
 import 'features/dev/time_preview_sheet.dart';
 import 'features/meals/meal_controller.dart';
+import 'features/prep/prep_controller.dart';
 import 'features/profile/onboarding_screen.dart';
 import 'features/profile/profile_inputs.dart';
 import 'features/shell/home_shell.dart';
@@ -32,6 +33,7 @@ class _OjasAppState extends State<OjasApp> {
   late final _water = WaterController(_app.db, _clock);
   late final _meals = MealController(_app.db, _clock);
   late final _training = TrainingController(_app.db, _clock);
+  late final _prep = PrepController(_app.db, _clock);
   late final _today = TodayController(_app.db, _clock, _water, _meals, _training)
     ..openWorkout = (context, activityId) => openWorkout(context, activityId: activityId);
   final _navigator = GlobalKey<NavigatorState>();
@@ -46,13 +48,14 @@ class _OjasAppState extends State<OjasApp> {
       _today.dayEndMin = sleep < 12 * 60 ? 24 * 60 - 1 : sleep;
       _today.wakeMin = _app.profile?.wakeMin ?? 390;
     });
-    applyDevUrlParams(_app, _clock, _navigator, _today);
+    applyDevUrlParams(_app, _clock, _navigator, _today, prep: _prep);
   }
 
   @override
   void dispose() {
     _clock.dispose();
     _today.dispose();
+    _prep.dispose();
     _training.dispose();
     _meals.dispose();
     _water.dispose();
@@ -89,7 +92,10 @@ class _OjasAppState extends State<OjasApp> {
             controller: _meals,
             child: TrainingScope(
               controller: _training,
-              child: TodayScope(controller: _today, child: app),
+              child: PrepScope(
+                controller: _prep,
+                child: TodayScope(controller: _today, child: app),
+              ),
             ),
           ),
         ),

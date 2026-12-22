@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../domain/prep_types.dart';
 import '../../domain/profile_enums.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/training_types.dart';
@@ -38,6 +39,9 @@ class Profiles extends Table with SyncColumns {
   IntColumn get caloriesOverride => integer().nullable()();
   IntColumn get carbsOverrideG => integer().nullable()();
   IntColumn get fatOverrideG => integer().nullable()();
+
+  /// Minutes of study you aim for on a study day.
+  IntColumn get studyTargetMin => integer().withDefault(const Constant(90))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -236,6 +240,137 @@ class SetLogs extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
+/// Something you are learning, such as "Go backend": modules of lessons,
+/// run in order (active, up next, done).
+@DataClassName('PrepTrackRow')
+class PrepTracks extends Table with SyncColumns {
+  TextColumn get name => text().withLength(min: 1, max: 60)();
+  TextColumn get iconKey => text().nullable()();
+
+  /// The ready-made track it was built from, if any.
+  TextColumn get templateKey => text().nullable()();
+  TextColumn get status => textEnum<TrackStatus>()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+
+  /// "yyyy-mm-dd" you want to finish by.
+  TextColumn get targetDay => text().nullable()();
+
+  /// How your AI tutor should teach a lesson; null uses the default.
+  TextColumn get teachingStyle => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('PrepModuleRow')
+class PrepModules extends Table with SyncColumns {
+  TextColumn get trackId => text().references(PrepTracks, #id)();
+  IntColumn get position => integer()();
+  TextColumn get title => text().withLength(min: 1, max: 120)();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A lesson, project, assessment or milestone in a module.
+@DataClassName('PrepLessonRow')
+class PrepLessons extends Table with SyncColumns {
+  TextColumn get moduleId => text().references(PrepModules, #id)();
+  TextColumn get trackId => text()();
+  IntColumn get position => integer()();
+  TextColumn get title => text().withLength(min: 1, max: 160)();
+  TextColumn get kind => textEnum<LessonKind>()();
+
+  /// Learned, practised, notes saved and interview Q&A (see Ticks).
+  IntColumn get ticks => integer().withDefault(const Constant(0))();
+  DateTimeColumn get doneAt => dateTime().nullable()();
+
+  /// Where it is in the revision schedule, and the day it comes back.
+  IntColumn get revStep => integer().withDefault(const Constant(0))();
+  TextColumn get nextReview => text().nullable()();
+
+  /// Your notes for it, in Markdown (imported from your notes file).
+  TextColumn get notes => text().nullable()();
+
+  /// A link, such as a project's GitHub repository.
+  TextColumn get link => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// An interview question and its answer, revised with its lesson.
+@DataClassName('PrepCardRow')
+class PrepCards extends Table with SyncColumns {
+  TextColumn get lessonId => text().references(PrepLessons, #id)();
+  IntColumn get position => integer()();
+  TextColumn get question => text()();
+  TextColumn get answer => text()();
+  TextColumn get lastResult => textEnum<Recall>().nullable()();
+  IntColumn get missedCount => integer().withDefault(const Constant(0))();
+  DateTimeColumn get reviewedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A focus block (live while [endedAt] is null) or time logged by hand.
+@DataClassName('FocusRow')
+class FocusSessions extends Table with SyncColumns {
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  TextColumn get trackId => text().nullable()();
+  TextColumn get lessonId => text().nullable()();
+  TextColumn get mode => textEnum<FocusMode>()();
+  DateTimeColumn get startedAt => dateTime()();
+  DateTimeColumn get endedAt => dateTime().nullable()();
+  IntColumn get plannedMin => integer()();
+
+  /// Paused time so far, and when the current pause began.
+  IntColumn get pausedSec => integer().withDefault(const Constant(0))();
+  DateTimeColumn get pausedAt => dateTime().nullable()();
+  TextColumn get note => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A coding exercise or problem you solved.
+@DataClassName('PracticeRow')
+class PracticeLogs extends Table with SyncColumns {
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  DateTimeColumn get loggedAt => dateTime()();
+  TextColumn get trackId => text().nullable()();
+  TextColumn get lessonId => text().nullable()();
+  TextColumn get title => text().withLength(min: 1, max: 160)();
+  TextColumn get link => text().nullable()();
+  TextColumn get difficulty => textEnum<Difficulty>().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A score: a module assessment, quiz, mock interview or online test.
+@DataClassName('PrepScoreRow')
+class PrepScores extends Table with SyncColumns {
+  /// "yyyy-mm-dd"
+  TextColumn get day => text()();
+  TextColumn get trackId => text().nullable()();
+  TextColumn get moduleId => text().nullable()();
+  TextColumn get kind => textEnum<ScoreKind>()();
+  TextColumn get title => text().withLength(min: 1, max: 120)();
+  RealColumn get score => real()();
+  RealColumn get maxScore => real()();
+  TextColumn get notes => text().nullable()();
+
+  /// Lessons that went badly, comma-separated ids; they come back for revision.
+  TextColumn get weakLessonIds => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 @DriftDatabase(tables: [
   Profiles,
   AppSettings,
@@ -248,12 +383,19 @@ class SetLogs extends Table with SyncColumns {
   PlanExercises,
   WorkoutSessions,
   SetLogs,
+  PrepTracks,
+  PrepModules,
+  PrepLessons,
+  PrepCards,
+  FocusSessions,
+  PracticeLogs,
+  PrepScores,
 ])
 class OjasDatabase extends _$OjasDatabase {
   OjasDatabase([QueryExecutor? executor]) : super(executor ?? openOjasConnection());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -278,6 +420,17 @@ class OjasDatabase extends _$OjasDatabase {
             await m.createTable(planExercises);
             await m.createTable(workoutSessions);
             await m.createTable(setLogs);
+          }
+          if (from < 5) {
+            // Phase 6: study tracks, focus time, revision cards and scores.
+            await m.createTable(prepTracks);
+            await m.createTable(prepModules);
+            await m.createTable(prepLessons);
+            await m.createTable(prepCards);
+            await m.createTable(focusSessions);
+            await m.createTable(practiceLogs);
+            await m.createTable(prepScores);
+            await m.addColumn(profiles, profiles.studyTargetMin);
           }
         },
       );

@@ -252,9 +252,11 @@ void main() {
     var d = OjasDatabase(NativeDatabase(file));
     await d.into(d.mealLogs).insert(MealLogsCompanion.insert(
         day: '2026-12-01', loggedAt: DateTime(2026, 12, 1), slot: 'Lunch', description: 'Dal', proteinG: 12));
-    for (final t in ['set_logs', 'workout_sessions', 'plan_exercises', 'workout_plans']) {
+    for (final t in ['set_logs', 'workout_sessions', 'plan_exercises', 'workout_plans',
+                     'prep_scores', 'practice_logs', 'focus_sessions', 'prep_cards', 'prep_lessons', 'prep_modules', 'prep_tracks']) {
       await d.customStatement('DROP TABLE $t');
     }
+    await d.customStatement('ALTER TABLE profiles DROP COLUMN study_target_min');
     await d.customStatement('PRAGMA user_version = 3');
     await d.close();
 

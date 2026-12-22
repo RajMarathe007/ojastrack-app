@@ -358,6 +358,166 @@ class TrainingRepository {
       updateSession(id, const WorkoutSessionsCompanion(deletedAt: Value(null)));
 }
 
+/// Study tracks with their modules, lessons and cards, focus time, practice
+/// and scores (the Prep tab).
+class PrepRepository {
+  PrepRepository(this._db);
+
+  final OjasDatabase _db;
+
+  DateTime get _now => DateTime.now();
+
+  Stream<List<PrepTrackRow>> watchTracks() => (_db.select(_db.prepTracks)
+        ..where((t) => t.deletedAt.isNull())
+        ..orderBy([(t) => OrderingTerm.asc(t.position), (t) => OrderingTerm.asc(t.createdAt)]))
+      .watch();
+
+  Stream<List<PrepModuleRow>> watchModules() => (_db.select(_db.prepModules)
+        ..where((m) => m.deletedAt.isNull())
+        ..orderBy([(m) => OrderingTerm.asc(m.position)]))
+      .watch();
+
+  Stream<List<PrepLessonRow>> watchLessons() => (_db.select(_db.prepLessons)
+        ..where((l) => l.deletedAt.isNull())
+        ..orderBy([(l) => OrderingTerm.asc(l.position)]))
+      .watch();
+
+  Stream<List<PrepCardRow>> watchCards() => (_db.select(_db.prepCards)
+        ..where((c) => c.deletedAt.isNull())
+        ..orderBy([(c) => OrderingTerm.asc(c.position)]))
+      .watch();
+
+  /// Focus time from [fromDay] ("yyyy-mm-dd") onwards, oldest first.
+  Stream<List<FocusRow>> watchFocus(String fromDay) => (_db.select(_db.focusSessions)
+        ..where((f) => f.deletedAt.isNull() & f.day.isBiggerOrEqualValue(fromDay))
+        ..orderBy([(f) => OrderingTerm.asc(f.startedAt)]))
+      .watch();
+
+  Stream<List<PracticeRow>> watchPractice() => (_db.select(_db.practiceLogs)
+        ..where((p) => p.deletedAt.isNull())
+        ..orderBy([(p) => OrderingTerm.asc(p.loggedAt)]))
+      .watch();
+
+  Stream<List<PrepScoreRow>> watchScores() => (_db.select(_db.prepScores)
+        ..where((s) => s.deletedAt.isNull())
+        ..orderBy([(s) => OrderingTerm.asc(s.day), (s) => OrderingTerm.asc(s.createdAt)]))
+      .watch();
+
+  /// Creates a track with its modules and their items; returns the track id.
+  Future<String> createTrack(PrepTracksCompanion track, List<(String, List<PrepLessonsCompanion>)> modules) =>
+      _db.transaction(() async {
+        final id = (await _db.into(_db.prepTracks).insertReturning(track)).id;
+        for (final (i, (title, items)) in modules.indexed) {
+          final moduleId = (await _db
+                  .into(_db.prepModules)
+                  .insertReturning(PrepModulesCompanion.insert(trackId: id, position: i, title: title)))
+              .id;
+          await _db.batch((b) => b.insertAll(_db.prepLessons, [
+                for (final (j, item) in items.indexed)
+                  item.copyWith(moduleId: Value(moduleId), trackId: Value(id), position: Value(j)),
+              ]));
+        }
+        return id;
+      });
+
+  Future<void> updateTrack(String id, PrepTracksCompanion changes) =>
+      (_db.update(_db.prepTracks)..where((t) => t.id.equals(id))).write(changes.copyWith(updatedAt: Value(_now)));
+
+  /// Soft-deletes a track with everything in it; returns the time used, for
+  /// [restoreTrack].
+  Future<DateTime> deleteTrack(String id) => _db.transaction(() async {
+        final at = _now;
+        final lessonIds = _db.selectOnly(_db.prepLessons)
+          ..addColumns([_db.prepLessons.id])
+          ..where(_db.prepLessons.trackId.equals(id));
+        await (_db.update(_db.prepCards)..where((c) => c.deletedAt.isNull() & c.lessonId.isInQuery(lessonIds)))
+            .write(PrepCardsCompanion(deletedAt: Value(at), updatedAt: Value(at)));
+        await (_db.update(_db.prepLessons)..where((l) => l.deletedAt.isNull() & l.trackId.equals(id)))
+            .write(PrepLessonsCompanion(deletedAt: Value(at), updatedAt: Value(at)));
+        await (_db.update(_db.prepModules)..where((m) => m.deletedAt.isNull() & m.trackId.equals(id)))
+            .write(PrepModulesCompanion(deletedAt: Value(at), updatedAt: Value(at)));
+        await updateTrack(id, PrepTracksCompanion(deletedAt: Value(at)));
+        return at;
+      });
+
+  /// Brings back a track and what was deleted with it at [at].
+  Future<void> restoreTrack(String id, DateTime at) => _db.transaction(() async {
+        final since = at.subtract(const Duration(seconds: 2));
+        final lessonIds = _db.selectOnly(_db.prepLessons)
+          ..addColumns([_db.prepLessons.id])
+          ..where(_db.prepLessons.trackId.equals(id));
+        await (_db.update(_db.prepCards)
+              ..where((c) => c.deletedAt.isBiggerOrEqualValue(since) & c.lessonId.isInQuery(lessonIds)))
+            .write(PrepCardsCompanion(deletedAt: const Value(null), updatedAt: Value(_now)));
+        await (_db.update(_db.prepLessons)..where((l) => l.deletedAt.isBiggerOrEqualValue(since) & l.trackId.equals(id)))
+            .write(PrepLessonsCompanion(deletedAt: const Value(null), updatedAt: Value(_now)));
+        await (_db.update(_db.prepModules)..where((m) => m.deletedAt.isBiggerOrEqualValue(since) & m.trackId.equals(id)))
+            .write(PrepModulesCompanion(deletedAt: const Value(null), updatedAt: Value(_now)));
+        await updateTrack(id, const PrepTracksCompanion(deletedAt: Value(null)));
+      });
+
+  Future<String> addModule(PrepModulesCompanion module) async =>
+      (await _db.into(_db.prepModules).insertReturning(module)).id;
+
+  Future<void> updateModule(String id, PrepModulesCompanion changes) =>
+      (_db.update(_db.prepModules)..where((m) => m.id.equals(id))).write(changes.copyWith(updatedAt: Value(_now)));
+
+  /// Soft-deletes a module and its items.
+  Future<void> deleteModule(String id) => _db.transaction(() async {
+        final at = _now;
+        await (_db.update(_db.prepLessons)..where((l) => l.deletedAt.isNull() & l.moduleId.equals(id)))
+            .write(PrepLessonsCompanion(deletedAt: Value(at), updatedAt: Value(at)));
+        await updateModule(id, PrepModulesCompanion(deletedAt: Value(at)));
+      });
+
+  Future<String> addLesson(PrepLessonsCompanion lesson) async =>
+      (await _db.into(_db.prepLessons).insertReturning(lesson)).id;
+
+  Future<void> updateLesson(String id, PrepLessonsCompanion changes) =>
+      (_db.update(_db.prepLessons)..where((l) => l.id.equals(id))).write(changes.copyWith(updatedAt: Value(_now)));
+
+  Future<void> updateLessons(Map<String, PrepLessonsCompanion> changes) => _db.batch((b) {
+        for (final e in changes.entries) {
+          b.update(_db.prepLessons, e.value.copyWith(updatedAt: Value(_now)), where: (l) => l.id.equals(e.key));
+        }
+      });
+
+  Future<void> deleteLesson(String id) => updateLesson(id, PrepLessonsCompanion(deletedAt: Value(_now)));
+
+  Future<void> restoreLesson(String id) => updateLesson(id, const PrepLessonsCompanion(deletedAt: Value(null)));
+
+  Future<void> addCards(List<PrepCardsCompanion> cards) => _db.batch((b) => b.insertAll(_db.prepCards, cards));
+
+  Future<void> updateCard(String id, PrepCardsCompanion changes) =>
+      (_db.update(_db.prepCards)..where((c) => c.id.equals(id))).write(changes.copyWith(updatedAt: Value(_now)));
+
+  Future<void> updateCards(Map<String, PrepCardsCompanion> changes) => _db.batch((b) {
+        for (final e in changes.entries) {
+          b.update(_db.prepCards, e.value.copyWith(updatedAt: Value(_now)), where: (c) => c.id.equals(e.key));
+        }
+      });
+
+  Future<String> addFocus(FocusSessionsCompanion focus) async =>
+      (await _db.into(_db.focusSessions).insertReturning(focus)).id;
+
+  Future<void> updateFocus(String id, FocusSessionsCompanion changes) =>
+      (_db.update(_db.focusSessions)..where((f) => f.id.equals(id))).write(changes.copyWith(updatedAt: Value(_now)));
+
+  Future<void> removeFocus(String id) => updateFocus(id, FocusSessionsCompanion(deletedAt: Value(_now)));
+
+  Future<void> restoreFocus(String id) => updateFocus(id, const FocusSessionsCompanion(deletedAt: Value(null)));
+
+  Future<String> addPractice(PracticeLogsCompanion p) async => (await _db.into(_db.practiceLogs).insertReturning(p)).id;
+
+  Future<void> setPracticeDeleted(String id, bool deleted) => (_db.update(_db.practiceLogs)..where((p) => p.id.equals(id)))
+      .write(PracticeLogsCompanion(deletedAt: Value(deleted ? _now : null), updatedAt: Value(_now)));
+
+  Future<String> addScore(PrepScoresCompanion s) async => (await _db.into(_db.prepScores).insertReturning(s)).id;
+
+  Future<void> setScoreDeleted(String id, bool deleted) => (_db.update(_db.prepScores)..where((s) => s.id.equals(id)))
+      .write(PrepScoresCompanion(deletedAt: Value(deleted ? _now : null), updatedAt: Value(_now)));
+}
+
 /// Deletes everything on this device.
 Future<void> eraseAllData(OjasDatabase db) => db.transaction(() async {
       for (final table in db.allTables.toList().reversed) {
