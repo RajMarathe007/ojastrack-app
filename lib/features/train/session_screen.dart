@@ -1,3 +1,5 @@
+import '../figures/exercise_figure.dart';
+import '../figures/exercise_info_sheet.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -456,6 +458,8 @@ class _ExerciseCard extends StatelessWidget {
                         style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w800, color: KColors.workout)),
               ),
               const SizedBox(width: 10),
+              ExerciseThumb(exercise: e.name, size: 40),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -470,6 +474,8 @@ class _ExerciseCard extends StatelessWidget {
                 icon: Icon(Icons.more_vert_rounded, color: k.inkMuted),
                 onSelected: (v) async {
                   switch (v) {
+                    case 'how':
+                      showExerciseInfo(context, e.name);
                     case 'history':
                       showExerciseHistory(context, e.name);
                     case 'remove':
@@ -480,6 +486,7 @@ class _ExerciseCard extends StatelessWidget {
                   }
                 },
                 itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'how', child: Text('How to do it')),
                   PopupMenuItem(value: 'history', child: Text('Progress')),
                   PopupMenuItem(value: 'remove', child: Text('Remove exercise')),
                 ],

@@ -1,3 +1,4 @@
+import '../figures/figures_gallery_screen.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -84,7 +85,8 @@ double devInitialScroll() =>
 /// weight trend, `?open=weighin` the weigh-in sheet, `?open=backup` backup
 /// and export, `?open=sync` cloud sync, `?open=interviews` the applications,
 /// `?open=mock` a mock interview, `?open=whatsnew` the news sheet,
-/// `?open=health` Samsung Health, `?open=emoji` the picture gallery.
+/// `?open=health` Samsung Health, `?open=emoji` the picture gallery,
+/// `?open=figures` every exercise's figure.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`,
 /// Fuel reads `?view=meals`, and Progress reads `?range=year` and
 /// `?open=day` (yesterday's day sheet).
@@ -127,6 +129,7 @@ void applyDevUrlParams(
       if (open == 'backup') navigator.currentState?.push(BackupScreen.route());
       if (open == 'health') navigator.currentState?.push(HealthScreen.route());
       if (open == 'emoji') navigator.currentState?.push(EmojiGalleryScreen.route());
+      if (open == 'figures') navigator.currentState?.push(FiguresGalleryScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
       if (open == 'remind' && ctx != null && ctx.mounted) showReminderSheet(ctx);

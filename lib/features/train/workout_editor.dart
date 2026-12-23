@@ -11,6 +11,7 @@ import '../../core/widgets/motion.dart';
 import '../../data/db/database.dart';
 import '../../domain/training.dart';
 import '../../domain/training_types.dart';
+import '../figures/exercise_figure.dart';
 import '../plan/activity_editor.dart' show DayToggles;
 import '../today/data/today_controller.dart';
 import 'train_sheets.dart';
@@ -302,7 +303,7 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
                 onTap: () => _editExercise(i),
                 child: Row(
                   children: [
-                    IconBubble(icon: muscleIcon(e.muscle), color: KColors.workout, size: 38),
+                    ExerciseThumb(exercise: e.name, size: 38),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

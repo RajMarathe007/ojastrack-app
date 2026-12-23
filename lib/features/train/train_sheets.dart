@@ -14,6 +14,7 @@ import '../../domain/schedule_types.dart';
 import '../../domain/training.dart';
 import '../../domain/training_types.dart';
 import '../../state/app_state.dart';
+import '../figures/exercise_figure.dart';
 import '../today/data/today_controller.dart';
 import 'train_widgets.dart';
 import 'training_controller.dart';
@@ -202,7 +203,7 @@ class _ExerciseEditorState extends State<_ExerciseEditor> {
           const SizedBox(height: 14),
           Row(
             children: [
-              IconBubble(icon: muscleIcon(e.muscle), color: KColors.workout, size: 44),
+              ExerciseThumb(exercise: e.name, size: 44),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -723,7 +724,7 @@ class _SessionDetail extends StatelessWidget {
             onTap: () => showExerciseHistory(context, e.name),
             child: Row(
               children: [
-                IconBubble(icon: muscleIcon(muscleOf(e.name)), color: KColors.workout, size: 30),
+                ExerciseThumb(exercise: e.name, size: 30, opensInfo: false),
                 const SizedBox(width: 10),
                 Expanded(child: Text(e.name, style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w800))),
                 Icon(Icons.show_chart_rounded, size: 18, color: k.inkMuted),
@@ -837,7 +838,7 @@ class _ExerciseHistory extends StatelessWidget {
         const SizedBox(height: 14),
         Row(
           children: [
-            IconBubble(icon: muscleIcon(muscleOf(exercise)), color: KColors.workout, size: 44),
+            ExerciseThumb(exercise: exercise, size: 44),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
