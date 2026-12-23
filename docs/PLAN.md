@@ -240,7 +240,7 @@ Built in one batch after Phases 7 and 8, together with Phase 9 (the sync server)
 - **Foods, activities, tracks and workouts** get Noto emoji pictures (177, bundled, nothing downloaded): each meal by its main food (Indian dishes included), activities by their title and category on Today and Plan, prep tracks on Prep, and workout plans on Train. Anything unknown keeps its icon.
 
 ### Your photos
-- Progress, meal, profile and exercise photos, taken or picked, kept in the database at up to 1600 px with a small thumbnail. They go into backups but never to the sync server. Removed photos give their space back the next time the app starts.
+- Progress, meal, profile and exercise photos, taken or picked, kept at up to 1600 px with a small thumbnail in their own file beside the database (`ojastrack_photos.sqlite`). They go into OjasTrack's backups but never to the sync server, and Android's cloud backup leaves that file out, so the database it does back up stays small. Removed photos give their space back the next time the app starts.
 
 ### Interviews
 - **Applications** from wishlist to offer, or closed: grouped by stage, with filters, reordering, a pipeline bar, the response rate and applications that have gone quiet for two weeks.
@@ -250,9 +250,9 @@ Built in one batch after Phases 7 and 8, together with Phase 9 (the sync server)
 
 ### Backup, restore and export
 - **One file holds everything:** every table and every photo in a zip with a manifest. Back up now, or let the weekly automatic backup run (the newest four are kept). Save a backup to Downloads/OjasTrack, share it, or delete it.
-- **Restore** checks the whole file first and then replaces everything in one step, so a broken file changes nothing; it takes a safety backup before it starts. A backup from a newer app is refused with a clear message. With sync on, a restore wins over what the server holds.
+- **Restore** checks the whole file first and then replaces everything in one step, so a broken file changes nothing; it takes a safety backup before it starts. A backup from a newer app is refused with a clear message. With sync on, a restore wins over what the server holds, while what another phone adds after it and what Samsung Health read are kept; sync waits while a restore runs, and Samsung Health is read again back to where the restored days end.
 - **Export** as spreadsheets (one CSV per table, with readable headers and local times) or JSON.
-- Settings for this phone only (app lock, sync, backups, Samsung Health) are never written into a backup, and a restore keeps the phone's own. Erase all data now says what it deletes, signs out of sync first and can delete the backups too.
+- Settings for this phone only (app lock, sync, backups, Samsung Health) are never written into a backup, and a restore keeps the phone's own. Erase all data now says what it deletes, signs out of sync first and can delete the backups too. Afterwards the home-screen widget goes back to "Open OjasTrack" and every scheduled alert is cancelled.
 
 ### Cloud sync (Phase 9)
 - **Your own server, optional:** sign in or create an account on the OjasTrack server you deploy (see [server/README.md](../server/README.md)), and the phone keeps a copy there: every table except photos and the settings for this phone only.
@@ -265,7 +265,7 @@ Built in one batch after Phases 7 and 8, together with Phase 9 (the sync server)
 - **Widget:** the Day Score, what's now and next, water and protein, with + water and Done buttons that work without opening the app. It moves on to the next item, and to the next day after midnight, while the app stays closed.
 - **What's new** shows once after an update.
 - **Alerts ring and buzz:** new notification channels with sound and vibration, a sound check on the Alerts screen that says what keeps alerts quiet when the phone does, and a test alert in 10 seconds.
-- **Smaller APK:** split builds per processor; the arm64 one is about 26 MB.
+- **Smaller APK:** split builds per processor; the arm64 one is about 31 MB.
 
 ## Debug-only preview tools
 

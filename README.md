@@ -14,7 +14,7 @@ A daily rhythm tracker for Android: your day's plan, water, meals and protein, w
 - **Voice:** say "drank 500 ml water and had 2 eggs" or "3 sets of 12 push-ups" and it's logged; study time, your weight and "done with gym" work too.
 - **Pictures:** foods, activities, study tracks and workouts get pictures, and your own photos stay on the phone.
 - **Alerts** for activities, water, protein, revision, interviews, the weekly review and timers, with Done, + water and Snooze buttons that work without opening the app, quiet hours, and a home-screen widget.
-- **Yours:** everything lives on the phone (SQLite). App lock with fingerprint, face or a PIN. Backups to one file (photos included), restore, and CSV or JSON export. Optional sync to your own free server ([server/](server/)); photos never leave the phone.
+- **Yours:** everything lives on the phone (SQLite). App lock with fingerprint, face or a PIN. Backups to one file (photos included), restore, and CSV or JSON export. Optional sync to your own free server ([server/](server/)); photos never leave the phone: sync and Android's cloud backup both leave them out.
 
 It costs nothing to run.
 
@@ -24,7 +24,7 @@ It costs nothing to run.
 flutter build apk --release --split-per-abi
 ```
 
-Copy `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (about 27 MB) to the phone and open it. Updates install the same way, over the old version, and keep your data.
+Copy `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (about 31 MB) to the phone and open it. Updates install the same way, over the old version, and keep your data.
 
 Keep to split builds: they carry a higher version code than a plain `flutter build apk`, and Android won't install a lower version code over a higher one.
 
