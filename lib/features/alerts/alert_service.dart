@@ -90,7 +90,7 @@ class AlertService extends ChangeNotifier {
     app.addListener(_changed);
     today.addListener(_changed);
     for (final s in sources) {
-      s.changes.addListener(_changed);
+      s.changes.addListener(_sourceChanged);
     }
     try {
       await engine.init(_onTap);
@@ -184,6 +184,15 @@ class AlertService extends ChangeNotifier {
     if (_disposed) return;
     _timer?.cancel();
     _timer = Timer(debounce, sync);
+  }
+
+  /// Another feature's data changed. That can make a snoozed alert of
+  /// its pointless (a week reviewed) without changing the plan, so the
+  /// phone's alerts are checked again even when the plan is the same.
+  void _sourceChanged() {
+    if (_disposed) return;
+    _force = true;
+    _changed();
   }
 
   /// Plans again and brings the phone's alerts in line. A call while one
@@ -339,7 +348,7 @@ class AlertService extends ChangeNotifier {
     app.removeListener(_changed);
     today.removeListener(_changed);
     for (final s in sources) {
-      s.changes.removeListener(_changed);
+      s.changes.removeListener(_sourceChanged);
     }
     _stopListening?.call();
     _lifecycle?.dispose();

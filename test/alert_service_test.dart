@@ -527,4 +527,48 @@ void main() {
     source.value = [];
     await eventually('cancelled', () => !r.engine.pendingById.containsKey(AlertIds.planned('iv:r1:eve')));
   });
+
+  test('a snoozed alert from another feature goes once its source says it is stale', () async {
+    final r = await Rig.open();
+    addTearDown(r.close);
+    final reviewed = ValueNotifier<Set<String>>({});
+    final service = AlertService(
+      app: r.app,
+      today: r.today,
+      clock: r.clock,
+      engine: r.engine,
+      debounce: Duration.zero,
+      sources: [
+        AlertSource(
+          reviewed,
+          (now, settings) => const [],
+          stale: (a) => a.kind == AlertKind.review && a.day != null && reviewed.value.contains(a.day),
+        ),
+      ],
+    );
+    addTearDown(service.dispose);
+    await service.start();
+    PlannedAlert snoozeFor(String week) => PlannedAlert(
+          id: 0,
+          key: 'v:$week',
+          kind: AlertKind.review,
+          at: r.clock.now,
+          title: 'Your week in review',
+          body: '',
+          channel: AlertChannel.nudges,
+          day: week,
+        ).snoozed(r.clock.now);
+    final thisWeek = snoozeFor('2026-12-21');
+    final lastWeek = snoozeFor('2026-12-14');
+    r.engine.pendingById
+      ..[thisWeek.id] = thisWeek.payload
+      ..[lastWeek.id] = lastWeek.payload;
+    await service.sync(force: true);
+    expect(r.engine.pendingById.keys, containsAll([thisWeek.id, lastWeek.id]));
+
+    // That week is reviewed: its snoozed reminder goes, the other stays.
+    reviewed.value = {'2026-12-21'};
+    await eventually('reviewed week\'s snooze gone', () => !r.engine.pendingById.containsKey(thisWeek.id));
+    expect(r.engine.pendingById.containsKey(lastWeek.id), isTrue);
+  });
 }
