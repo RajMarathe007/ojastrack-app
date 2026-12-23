@@ -240,7 +240,7 @@ Built in one batch after Phases 7 and 8, together with Phase 9 (the sync server)
 - **Foods, activities, tracks and workouts** get Noto emoji pictures (177, bundled, nothing downloaded): each meal by its main food (Indian dishes included), activities by their title and category on Today and Plan, prep tracks on Prep, and workout plans on Train. Anything unknown keeps its icon.
 
 ### Your photos
-- Progress, meal, profile and exercise photos, taken or picked, kept at up to 1600 px with a small thumbnail in their own file beside the database (`ojastrack_photos.sqlite`). They go into OjasTrack's backups but never to the sync server, and Android's cloud backup leaves that file out, so the database it does back up stays small. Removed photos give their space back the next time the app starts.
+- Progress, meal, profile and exercise photos, taken or picked, kept at up to 1600 px with a small thumbnail in their own file beside the database (`ojastrack_photos.sqlite`). They go into OjasTrack's backups but never to the sync server, and Android's cloud backup leaves that file out, so the database it does back up stays small. After a restore from Android's cloud backup, everything but the photos comes back (photos whose pictures didn't are dropped); OjasTrack's own backup brings the photos back too. Removed photos give their space back the next time the app starts.
 
 ### Interviews
 - **Applications** from wishlist to offer, or closed: grouped by stage, with filters, reordering, a pipeline bar, the response rate and applications that have gone quiet for two weeks.

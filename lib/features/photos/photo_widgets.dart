@@ -137,9 +137,12 @@ class _PhotoViewerState extends State<_PhotoViewer> {
                     tag: 'photo-${p.id}',
                     child: FutureBuilder<Uint8List?>(
                       future: store.image(p.id),
-                      builder: (context, snap) => snap.data == null
-                          ? const SizedBox.square(dimension: 48, child: CircularProgressIndicator(strokeWidth: 2))
-                          : Image.memory(snap.data!, fit: BoxFit.contain, gaplessPlayback: true),
+                      builder: (context, snap) => snap.data != null
+                          ? Image.memory(snap.data!, fit: BoxFit.contain, gaplessPlayback: true)
+                          : snap.connectionState == ConnectionState.done
+                              ? const Icon(Icons.broken_image_outlined,
+                                  color: Colors.white54, size: 48, semanticLabel: 'Picture missing')
+                              : const SizedBox.square(dimension: 48, child: CircularProgressIndicator(strokeWidth: 2)),
                     ),
                   ),
                 ),

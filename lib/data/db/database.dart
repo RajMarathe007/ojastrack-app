@@ -642,23 +642,30 @@ class OjasDatabase extends _$OjasDatabase {
           "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'photo_blobs'",
         ).get())
             .isNotEmpty;
-    if (!await inMain()) return;
-    // Copied, then dropped, each saved on its own: stopped in between, this
-    // runs again the next time and nothing is lost.
-    try {
-      await customStatement(
-        'INSERT OR REPLACE INTO photos.photo_blobs SELECT photo_id, image, thumb FROM main.photo_blobs',
-      );
-      await customStatement('DROP TABLE IF EXISTS main.photo_blobs');
-    } on Object {
-      // Another connection may have moved them meanwhile.
-      if (await inMain()) rethrow;
-      return;
+    if (await inMain()) {
+      // Copied, then dropped, each saved on its own: stopped in between,
+      // this runs again the next time and nothing is lost.
+      try {
+        await customStatement(
+          'INSERT OR REPLACE INTO photos.photo_blobs SELECT photo_id, image, thumb FROM main.photo_blobs',
+        );
+        await customStatement('DROP TABLE IF EXISTS main.photo_blobs');
+      } on Object {
+        // Another connection may have moved them meanwhile.
+        if (await inMain()) rethrow;
+        return;
+      }
+      try {
+        await customStatement('VACUUM main');
+      } on Object {
+        // Only space: it goes back the next time this runs.
+      }
     }
-    try {
-      await customStatement('VACUUM main');
-    } on Object {
-      // Only space: it goes back the next time this runs.
-    }
+    // Every picture is in the photo file now. The two files are saved one
+    // after the other, and Android's cloud backup brings back only the
+    // database: a photo may have lost its picture (it would show as a blank
+    // tile) or a picture its photo. Neither stays without the other.
+    await customStatement('DELETE FROM main.photos WHERE id NOT IN (SELECT photo_id FROM photos.photo_blobs)');
+    await customStatement('DELETE FROM photos.photo_blobs WHERE photo_id NOT IN (SELECT id FROM main.photos)');
   }
 }

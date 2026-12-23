@@ -68,6 +68,7 @@ void main() {
     expect(await count(db, "SELECT count(*) FROM main.sqlite_master WHERE name = 'photo_blobs'"), 0);
     PhotoStore.clearCache();
     expect(await PhotoStore(db).image(id), hasLength(300000));
+    expect(await PhotoStore(db).list(), hasLength(1), reason: 'the photo stays with its picture');
     await db.close();
     expect(file('ojastrack.sqlite').lengthSync(), lessThan(full - 250000), reason: 'the database gives the space back');
 
@@ -92,5 +93,46 @@ void main() {
     PhotoStore.clearCache();
     expect(await PhotoStore(db).thumb(photo), isNotNull);
     service.dispose();
+  });
+
+  test('when the photo file is lost, as in a restore from Android\'s cloud backup, its photos go too', () async {
+    final db = open();
+    await fillEverything(db);
+    await PhotoStore(db).add(picture(50000, 3), kind: PhotoKind.profile, at: DateTime(2026, 12, 23, 9));
+    final kept = await snapshot(db, withDeviceSettings: false);
+    expect(kept['photos'], hasLength(greaterThan(1)));
+    await db.close();
+    for (final end in ['', '-journal', '-wal', '-shm']) {
+      final f = file('$photoFileName$end');
+      if (f.existsSync()) f.deleteSync();
+    }
+
+    final again = open();
+    PhotoStore.clearCache();
+    expect(await count(again, 'SELECT count(*) FROM main.photos'), 0, reason: 'no blank tiles or avatar');
+    final now = await snapshot(again, withDeviceSettings: false);
+    for (final t in ['photos', 'photo_blobs']) {
+      kept.remove(t);
+      now.remove(t);
+    }
+    expect(now, kept, reason: 'everything else is as it was');
+    final id = await PhotoStore(again).add(picture(60000, 5), kind: PhotoKind.progress, at: DateTime(2026, 12, 23, 10));
+    expect(await PhotoStore(again).image(id), hasLength(60000));
+  });
+
+  test('a picture whose photo is gone is dropped the next time the app opens', () async {
+    final db = open();
+    final store = PhotoStore(db);
+    final keep = await store.add(picture(50000, 6), kind: PhotoKind.meal, refId: 'm1', at: DateTime(2026, 12, 23, 13));
+    final lost = await store.add(picture(50000, 7), kind: PhotoKind.meal, refId: 'm2', at: DateTime(2026, 12, 23, 14));
+    // As if only the database had been saved when a removal stopped halfway.
+    await db.customStatement('DELETE FROM main.photos WHERE id = ?', [lost]);
+    await db.close();
+
+    final again = open();
+    expect(await count(again, 'SELECT count(*) FROM photos.photo_blobs'), 1);
+    PhotoStore.clearCache();
+    expect(await PhotoStore(again).image(keep), hasLength(50000));
+    expect(await PhotoStore(again).image(lost), isNull);
   });
 }
