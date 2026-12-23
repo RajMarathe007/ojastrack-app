@@ -8,13 +8,22 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/RajMarathe007/ojastrack-app/server/internal/syncer"
 )
 
-// Request body limits. The sync limit is the contract's; auth bodies only
-// carry an email, a password and a device name.
+// Request body limits. Auth bodies only carry an email, a password and a
+// device name.
+//
+// The sync limit is set by what the app sends. It pushes batches of at most
+// 200 rows or about 1.5 MB (it counts each row's JSON plus 120 bytes for
+// the rest of the change), and never a row over 1,000,000 bytes, so its
+// largest body is a little over 1.5 MB. 2 MB leaves room for that and for
+// one row of the server's own 1 MB limit, while keeping what each request
+// can make the server hold small.
 const (
 	maxAuthBodyBytes = 64 << 10 // 64 KB
-	maxSyncBodyBytes = 8 << 20  // 8 MB
+	maxSyncBodyBytes = 2 << 20  // 2 MB
 )
 
 // decodeJSON reads the request body into dst. The body must be a single JSON
@@ -27,6 +36,14 @@ func decodeJSON(c *gin.Context, dst any, maxBytes int64) error {
 	dec := json.NewDecoder(body)
 
 	if err := dec.Decode(dst); err != nil {
+		// A type that decodes itself may refuse its value for a reason
+		// the client should hear as it is: syncer.Changes stops at the
+		// first change too many with too_many_changes, which is more
+		// useful than invalid_json.
+		var validation *syncer.ValidationError
+		if errors.As(err, &validation) {
+			return validation
+		}
 		return decodeError(err, maxBytes)
 	}
 	// Anything after the object, as in {"a":1}{"b":2}, is a client bug
@@ -50,8 +67,8 @@ func decodeError(err error, maxBytes int64) *apiError {
 	)
 	switch {
 	case errors.As(err, &tooLarge):
-		return &apiError{http.StatusRequestEntityTooLarge, "body_too_large",
-			fmt.Sprintf("The request body must be at most %s.", sizeText(maxBytes))}
+		return &apiError{status: http.StatusRequestEntityTooLarge, code: "body_too_large",
+			message: fmt.Sprintf("The request body must be at most %s.", sizeText(maxBytes))}
 	case errors.As(err, &syntaxErr):
 		return invalidJSON(fmt.Sprintf("The request body is not valid JSON (at byte %d).", syntaxErr.Offset))
 	case errors.As(err, &typeErr) && typeErr.Field != "":
@@ -64,7 +81,7 @@ func decodeError(err error, maxBytes int64) *apiError {
 }
 
 func invalidJSON(message string) *apiError {
-	return &apiError{http.StatusBadRequest, "invalid_json", message}
+	return &apiError{status: http.StatusBadRequest, code: "invalid_json", message: message}
 }
 
 // sizeText writes a byte count the way people say it: "64 KB", "8 MB".

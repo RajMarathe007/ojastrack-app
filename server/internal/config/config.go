@@ -20,9 +20,19 @@ const (
 	Production  = "production"
 )
 
+// Cloudflare is the TRUSTED_PLATFORM value for a server behind Cloudflare,
+// as Render's onrender.com addresses are.
+const Cloudflare = "cloudflare"
+
 // MinSecretBytes is the shortest JWT_SECRET accepted. HS256 signs with a
 // 256-bit key; a shorter secret makes tokens easier to forge than necessary.
 const MinSecretBytes = 32
+
+// MinAccountBytes is the smallest MAX_ACCOUNT_BYTES accepted, 4 MB: room
+// for one row of the largest size a change may carry. Its data may be 1 MB,
+// and store.SizeOf counts it at up to twice that (see there), a little over
+// 2 MB. Anything less would refuse some rows on every account.
+const MinAccountBytes = 4 << 20
 
 // Config holds every setting the server reads at startup.
 type Config struct {
@@ -32,6 +42,16 @@ type Config struct {
 	SQLitePath  string   // SQLITE_PATH: the SQLite file used when DatabaseURL is empty
 	JWTSecret   []byte   // JWT_SECRET: the key that signs access tokens
 	CORSOrigins []string // CORS_ORIGINS: browser origins allowed to call the API; "*" allows all
+
+	// TrustedPlatform is TRUSTED_PLATFORM: empty, or Cloudflare when the
+	// server is reached through Cloudflare, which puts the caller's address
+	// in the CF-Connecting-IP header.
+	TrustedPlatform string
+
+	// MaxAccountBytes is MAX_ACCOUNT_BYTES: how many bytes one account may
+	// keep, as store.SizeOf counts each record. Zero when not set, and the
+	// syncer then uses its default, syncer.DefaultMaxAccountBytes (100 MB).
+	MaxAccountBytes int64
 
 	// SecretGenerated is true when JWT_SECRET was not set in development and
 	// a random secret was made for this run. Access tokens then stop
@@ -66,6 +86,17 @@ func Load(getenv func(string) string) (Config, error) {
 		// restarts or sleeps, so a SQLite file there would quietly lose
 		// every account. Refusing to start is the safer failure.
 		return Config{}, errors.New("DATABASE_URL is required in production: a SQLite file on the host's disk does not survive restarts")
+	}
+	cfg.TrustedPlatform = strings.TrimSpace(getenv("TRUSTED_PLATFORM"))
+	if cfg.TrustedPlatform != "" && cfg.TrustedPlatform != Cloudflare {
+		return Config{}, fmt.Errorf("TRUSTED_PLATFORM must be empty or %q, got %q", Cloudflare, cfg.TrustedPlatform)
+	}
+	if value := strings.TrimSpace(getenv("MAX_ACCOUNT_BYTES")); value != "" {
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || n < MinAccountBytes {
+			return Config{}, fmt.Errorf("MAX_ACCOUNT_BYTES must be a whole number of bytes, at least %d (4 MB), got %q", MinAccountBytes, value)
+		}
+		cfg.MaxAccountBytes = n
 	}
 	if len(cfg.CORSOrigins) == 0 {
 		return Config{}, errors.New("CORS_ORIGINS must list at least one origin, or * for all")

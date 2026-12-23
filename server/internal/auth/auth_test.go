@@ -207,3 +207,47 @@ func TestNewServiceRefusesShortSecret(t *testing.T) {
 		t.Error("NewService accepted a 5-byte secret")
 	}
 }
+
+// At most MaxConcurrentHashes bcrypt calls run at once. A sign-in that
+// finds every slot taken waits, and gives up with ErrBusy when none frees
+// in time or its request ends; a password that is refused anyway needs no
+// slot.
+func TestHashingSlots(t *testing.T) {
+	s := newTestService(t) // no store: these calls never reach the database
+	ctx := context.Background()
+	s.hashWait = 50 * time.Millisecond
+	for range MaxConcurrentHashes {
+		s.hashSlots <- struct{}{} // every slot taken, as if by other sign-ins
+	}
+
+	if _, err := s.Register(ctx, "raj@example.com", "correct horse battery", "Pixel"); !errors.Is(err, ErrBusy) {
+		t.Errorf("Register with every slot taken: err = %v, want ErrBusy", err)
+	}
+	if _, err := s.Login(ctx, "not an email", "correct horse battery", "Pixel"); !errors.Is(err, ErrBusy) {
+		t.Errorf("Login with every slot taken: err = %v, want ErrBusy", err)
+	}
+	if _, err := s.Register(ctx, "raj@example.com", "short", "Pixel"); !errors.Is(err, ErrWeakPassword) {
+		t.Errorf("Register with a short password: err = %v, want ErrWeakPassword at once", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	s.hashWait = 10 * time.Second
+	start := time.Now()
+	if _, err := s.Login(cancelled, "not an email", "correct horse battery", "Pixel"); !errors.Is(err, ErrBusy) {
+		t.Errorf("Login of a cancelled request: err = %v, want ErrBusy", err)
+	}
+	if waited := time.Since(start); waited > time.Second {
+		t.Errorf("a cancelled request waited %v for a slot", waited)
+	}
+
+	// A slot that frees while a sign-in waits goes to it, and comes back.
+	time.AfterFunc(20*time.Millisecond, func() { <-s.hashSlots })
+	if _, err := s.Login(ctx, "not an email", "correct horse battery", "Pixel"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Errorf("Login after a slot freed: err = %v, want ErrInvalidCredentials", err)
+	}
+	select {
+	case s.hashSlots <- struct{}{}:
+	default:
+		t.Error("the check kept its slot after it finished")
+	}
+}

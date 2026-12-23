@@ -3,7 +3,10 @@ package httpapi
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -18,18 +21,50 @@ type apiError struct {
 	status  int
 	code    string
 	message string
+	// retryAfter, when set, goes out as the Retry-After header in whole
+	// seconds. The app treats a 429 with that header as "wait this long and
+	// try again", and shows the message of any other error.
+	retryAfter time.Duration
 }
 
 func (e *apiError) Error() string { return e.code + ": " + e.message }
 
 // Errors used by more than one handler or middleware.
 var (
-	errUnauthorized     = &apiError{http.StatusUnauthorized, "unauthorized", "Sign in again: the access token is missing, expired or invalid."}
-	errRateLimited      = &apiError{http.StatusTooManyRequests, "rate_limited", "Too many requests. Wait a moment and try again."}
-	errNotFound         = &apiError{http.StatusNotFound, "not_found", "There is no such endpoint."}
-	errMethodNotAllowed = &apiError{http.StatusMethodNotAllowed, "method_not_allowed", "This endpoint does not accept that method."}
-	errInternal         = &apiError{http.StatusInternalServerError, "internal_error", "Something went wrong on the server. Try again later."}
+	errUnauthorized     = &apiError{status: http.StatusUnauthorized, code: "unauthorized", message: "Sign in again: the access token is missing, expired or invalid."}
+	errNotFound         = &apiError{status: http.StatusNotFound, code: "not_found", message: "There is no such endpoint."}
+	errMethodNotAllowed = &apiError{status: http.StatusMethodNotAllowed, code: "method_not_allowed", message: "This endpoint does not accept that method."}
+	errInternal         = &apiError{status: http.StatusInternalServerError, code: "internal_error", message: "Something went wrong on the server. Try again later."}
+
+	// A second sync of the same account while one is running. The first
+	// one is usually done within a second.
+	errSyncInProgress = &apiError{status: http.StatusTooManyRequests, code: "sync_in_progress",
+		message: "Another sync of this account is still running. Try again in a moment.", retryAfter: time.Second}
+	// Every place for a sync in flight was taken when the request came
+	// (maxSyncsInFlight), or every slot for a sync's database transaction
+	// stayed taken while it waited for one (syncer.ErrBusy).
+	errSyncBusy = &apiError{status: http.StatusTooManyRequests, code: "server_busy",
+		message: "The server is busy with other syncs. Try again in a moment.", retryAfter: 2 * time.Second}
+
+	// A second export of the same account while one is running, or a
+	// third export from anyone while two are.
+	errExportInProgress = &apiError{status: http.StatusTooManyRequests, code: "export_in_progress",
+		message: "An export of this account is still running. Wait for it to finish.", retryAfter: 10 * time.Second}
+	errExportBusy = &apiError{status: http.StatusTooManyRequests, code: "server_busy",
+		message: "The server is busy with other exports. Try again in a moment.", retryAfter: 10 * time.Second}
+
+	// Every password hashing slot stayed taken: other sign-ins are being
+	// checked, a couple of seconds each.
+	errAuthBusy = &apiError{status: http.StatusTooManyRequests, code: "server_busy",
+		message: "The server is busy checking other sign-ins. Try again in a few seconds.", retryAfter: 5 * time.Second}
 )
+
+// rateLimited is the answer to a request over its rate limit; wait is how
+// long until the next one would pass.
+func rateLimited(wait time.Duration) *apiError {
+	return &apiError{status: http.StatusTooManyRequests, code: "rate_limited",
+		message: "Too many requests. Wait a moment and try again.", retryAfter: wait}
+}
 
 // errorBody is the JSON shape of every error response:
 // {"error": {"code": "...", "message": "..."}}.
@@ -53,6 +88,12 @@ func fail(c *gin.Context, err error) {
 	if apiErr.status >= http.StatusInternalServerError {
 		_ = c.Error(err) // read by logRequests
 	}
+	if apiErr.retryAfter > 0 {
+		// Whole seconds, rounded up, and at least one: "Retry-After: 0"
+		// would invite the client to try again at once.
+		seconds := max(1, int(math.Ceil(apiErr.retryAfter.Seconds())))
+		c.Header("Retry-After", strconv.Itoa(seconds))
+	}
 	c.AbortWithStatusJSON(apiErr.status, errorBody{Error: errorDetail{Code: apiErr.code, Message: apiErr.message}})
 }
 
@@ -63,28 +104,38 @@ func toAPIError(err error) *apiError {
 	var (
 		apiErr     *apiError
 		validation *syncer.ValidationError
+		quota      *syncer.QuotaError
 	)
 	switch {
 	case errors.As(err, &apiErr):
 		return apiErr
 	case errors.As(err, &validation):
-		return &apiError{http.StatusBadRequest, validation.Code, validation.Message}
+		return &apiError{status: http.StatusBadRequest, code: validation.Code, message: validation.Message}
+	case errors.As(err, &quota):
+		// The app shows this message as it is, and does not retry: the
+		// same push would be refused again.
+		return &apiError{status: http.StatusRequestEntityTooLarge, code: "quota_exceeded",
+			message: fmt.Sprintf("These changes would take this account past its storage limit of %s on the server, so they were not saved. The server's MAX_ACCOUNT_BYTES setting can raise the limit.", sizeText(quota.Limit))}
+	case errors.Is(err, syncer.ErrBusy):
+		return errSyncBusy
 
 	case errors.Is(err, auth.ErrInvalidEmail):
-		return &apiError{http.StatusBadRequest, "invalid_email", "Enter a valid email address."}
+		return &apiError{status: http.StatusBadRequest, code: "invalid_email", message: "Enter a valid email address."}
 	case errors.Is(err, auth.ErrWeakPassword):
-		return &apiError{http.StatusBadRequest, "weak_password",
-			fmt.Sprintf("The password must be %d to %d bytes long.", auth.MinPasswordBytes, auth.MaxPasswordBytes)}
+		return &apiError{status: http.StatusBadRequest, code: "weak_password",
+			message: fmt.Sprintf("The password must be %d to %d bytes long.", auth.MinPasswordBytes, auth.MaxPasswordBytes)}
 	case errors.Is(err, auth.ErrEmailTaken):
-		return &apiError{http.StatusConflict, "email_taken", "An account with this email already exists."}
+		return &apiError{status: http.StatusConflict, code: "email_taken", message: "An account with this email already exists."}
 	case errors.Is(err, auth.ErrInvalidCredentials):
-		return &apiError{http.StatusUnauthorized, "invalid_credentials", "The email or password is wrong."}
+		return &apiError{status: http.StatusUnauthorized, code: "invalid_credentials", message: "The email or password is wrong."}
 	case errors.Is(err, auth.ErrTokenReused):
-		return &apiError{http.StatusUnauthorized, "token_reused", "This refresh token was already used, so the sign-in was ended. Sign in again."}
+		return &apiError{status: http.StatusUnauthorized, code: "token_reused", message: "This refresh token was already used, so the sign-in was ended. Sign in again."}
 	case errors.Is(err, auth.ErrInvalidToken):
-		return &apiError{http.StatusUnauthorized, "invalid_token", "The refresh token is unknown, expired or revoked. Sign in again."}
+		return &apiError{status: http.StatusUnauthorized, code: "invalid_token", message: "The refresh token is unknown, expired or revoked. Sign in again."}
 	case errors.Is(err, auth.ErrInvalidAccessToken):
 		return errUnauthorized
+	case errors.Is(err, auth.ErrBusy):
+		return errAuthBusy
 
 	// Authenticated handlers only ever look up the signed-in user, so a
 	// missing row means the account was deleted after the token was issued.

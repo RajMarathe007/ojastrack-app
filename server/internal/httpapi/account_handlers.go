@@ -4,8 +4,6 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-
-	"github.com/RajMarathe007/ojastrack-app/server/internal/syncer"
 )
 
 // healthz handles GET /healthz. It does not touch the database on purpose:
@@ -56,21 +54,4 @@ func (h *handler) deleteMe(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
-}
-
-// exportResponse is the body of GET /v1/export.
-type exportResponse struct {
-	ExportedAt int64           `json:"exported_at"`
-	Records    []syncer.Change `json:"records"`
-}
-
-// export handles GET /v1/export: every record of the user, for their own
-// copy.
-func (h *handler) export(c *gin.Context) {
-	records, err := h.syncer.Export(c.Request.Context(), currentUserID(c))
-	if err != nil {
-		fail(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, exportResponse{ExportedAt: h.now().Unix(), Records: records})
 }

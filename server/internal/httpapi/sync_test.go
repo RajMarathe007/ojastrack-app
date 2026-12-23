@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/RajMarathe007/ojastrack-app/server/internal/store"
 	"github.com/RajMarathe007/ojastrack-app/server/internal/syncer"
 )
 
@@ -323,6 +324,7 @@ func TestSyncMalformedBodies(t *testing.T) {
 		{"cursor as text", `{"device_id":"` + phoneA + `","cursor":"5"}`},
 		{"updated_at with a fraction", `{"device_id":"` + phoneA + `","changes":[{"table":"t","id":"1","updated_at":1.5,"data":{}}]}`},
 		{"changes not a list", `{"device_id":"` + phoneA + `","changes":{}}`},
+		{"a change that is a number", `{"device_id":"` + phoneA + `","changes":[0]}`},
 		{"trailing data", `{"device_id":"` + phoneA + `"} x`},
 	}
 	for _, tt := range tests {
@@ -332,8 +334,28 @@ func TestSyncMalformedBodies(t *testing.T) {
 	}
 }
 
-// The whole body may be at most 8 MB, even when each row is within its
-// own 1 MB limit.
+// A body of hundreds of thousands of tiny elements is refused with the
+// error that says why, and without storing anything. (How little memory
+// that takes is tested in the syncer package.)
+func TestSyncHugeListOfTinyChanges(t *testing.T) {
+	s := newServer(t)
+	token := s.register("raj@example.com").AccessToken
+	list := func(element string, n int) string {
+		return `{"device_id":"` + phoneA + `","changes":[` + strings.TrimSuffix(strings.Repeat(element+",", n), ",") + `]}`
+	}
+
+	// 600,000 empty objects: 1.8 MB, under the body limit.
+	expectError(t, s.post("/v1/sync", token, list(`{}`, 600_000)), http.StatusBadRequest, "too_many_changes")
+	// 900,000 zeros: the first zero ends the decoding.
+	expectError(t, s.post("/v1/sync", token, list(`0`, 900_000)), http.StatusBadRequest, "invalid_json")
+
+	if n := decode[meView](t, s.get("/v1/me", token)).Records; n != 0 {
+		t.Errorf("a refused body stored %d records", n)
+	}
+}
+
+// The whole body may be at most 2 MB, even when each row is within its
+// own 1 MB limit, and the largest request the app sends fits.
 func TestSyncBodySize(t *testing.T) {
 	s := newServer(t)
 	token := s.register("raj@example.com").AccessToken
@@ -345,14 +367,53 @@ func TestSyncBodySize(t *testing.T) {
 		return map[string]any{"device_id": phoneA, "changes": changes}
 	}
 
-	expectError(t, s.post("/v1/sync", token, rows(9)), http.StatusRequestEntityTooLarge, "body_too_large")
+	rec := s.post("/v1/sync", token, rows(3))
+	expectError(t, rec, http.StatusRequestEntityTooLarge, "body_too_large")
+	if msg := decode[errorResponse](t, rec).Error.Message; !strings.Contains(msg, "2 MB") {
+		t.Errorf("message %q does not name the 2 MB limit", msg)
+	}
 	if n := decode[meView](t, s.get("/v1/me", token)).Records; n != 0 {
 		t.Errorf("a refused body stored %d records", n)
 	}
 
-	res := s.sync(token, rows(8)) // about 8,000,000 bytes: under 8 MB (8,388,608)
-	if res.Accepted != 8 {
-		t.Errorf("accepted %d of 8 rows", res.Accepted)
+	res := s.sync(token, rows(2)) // about 2,000,000 bytes: under 2 MB (2,097,152)
+	if res.Accepted != 2 {
+		t.Errorf("accepted %d of 2 rows", res.Accepted)
+	}
+
+	// One row of the server's own limit, 1 MB, fits too.
+	big := change("notes", "big", 100, `{"t":"`+strings.Repeat("x", syncer.MaxDataBytes-8)+`"}`)
+	if res := s.sync(token, map[string]any{"device_id": phoneA, "changes": []any{big}}); res.Accepted != 1 {
+		t.Errorf("a 1 MB row: accepted %d", res.Accepted)
+	}
+}
+
+// The app pushes batches of at most 200 rows or 1,500,000 bytes, counting
+// each row's JSON plus 120 bytes. Its fullest batch must fit in the body
+// limit, even with long ids (the app allows up to 128 characters).
+func TestSyncBodyFitsTheAppsLargestBatch(t *testing.T) {
+	s := newServer(t)
+	token := s.register("raj@example.com").AccessToken
+
+	// 200 rows whose JSON is 7,380 bytes each: 200 × (7,380 + 120) is
+	// exactly the app's 1,500,000 bytes. Data that is mostly escapes (\")
+	// or 4-byte characters would only make the body smaller, because the
+	// app counts the bytes of its own encoding.
+	const rows, rowBytes = 200, 1_500_000/200 - 120
+	changes := make([]any, rows)
+	for i := range changes {
+		id := fmt.Sprintf("%0128d", i)
+		data := `{"key":"` + id + `","t":"`
+		data += strings.Repeat("x", rowBytes-len(data)-2) + `"}`
+		changes[i] = change("custom_habit_entries", id, 100, data)
+	}
+	body, err := json.Marshal(map[string]any{"device_id": phoneA, "cursor": 123456789, "limit": 0, "changes": changes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("body of %d bytes", len(body))
+	if res := s.sync(token, string(body)); res.Accepted != rows {
+		t.Errorf("accepted %d of %d rows", res.Accepted, rows)
 	}
 }
 
@@ -363,4 +424,90 @@ func ids(changes []syncer.PulledChange) []string {
 		out = append(out, c.ID)
 	}
 	return out
+}
+
+// Rows come back as they were sent: <, > and & are not turned into
+// six-byte escapes such as \u003c, which would make a page bigger than its
+// byte budget. JSON readers see the same text either way.
+func TestSyncAnswerIsNotHTMLEscaped(t *testing.T) {
+	s := newServer(t)
+	token := s.register("raj@example.com").AccessToken
+	// Sent as text: json.Marshal in the test helpers would escape it already.
+	s.sync(token, `{"device_id":"`+phoneA+`","changes":[{"table":"notes","id":"n1","updated_at":100,"data":{"text":"<b>Tea & toast</b>"}}]}`)
+
+	rec := s.post("/v1/sync", token, map[string]any{"device_id": phoneB})
+	expectStatus(t, rec, http.StatusOK)
+	if body := rec.Body.String(); !strings.Contains(body, `{"text":"<b>Tea & toast</b>"}`) {
+		t.Errorf("the row was escaped in the answer: %s", body)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
+		t.Errorf("Content-Type = %q", ct)
+	}
+}
+
+// pageBudget is the syncer's maxPullBytes: the most one page of pulled
+// changes may hold, unless its single row is larger.
+const pageBudget = 2 << 20
+
+// U+2028 and U+2029 are valid in JSON text, and Dart's jsonEncode leaves
+// them as they are, three bytes each. Go's encoder writes them as six-byte
+// escapes such as \u2028, in the sync answer and the export alike, so the
+// server must count them at six bytes. Otherwise rows full of them would
+// make a page twice its budget, and an export twice the account's size.
+func TestSyncPageWithLineSeparatorsStaysInBudget(t *testing.T) {
+	s := newServer(t)
+	token := s.register("raj@example.com").AccessToken
+
+	// Three rows of 200,000 line separators: 600,008 bytes each as sent,
+	// 1,200,008 as the answer writes them. Counted as sent, all three
+	// would fit in one 2 MB page, 3.6 MB of answer.
+	data := `{"t":"` + strings.Repeat("\u2028", 200_000) + `"}`
+	var rows []string
+	var counted int64
+	for i := range 3 {
+		id := fmt.Sprintf("n%d", i)
+		rows = append(rows, `{"table":"notes","id":"`+id+`","updated_at":100,"data":`+data+`}`)
+		counted += store.SizeOf("notes", id, []byte(data))
+	}
+	// Sent as text: json.Marshal in the test helpers would escape them
+	// already.
+	if res := s.sync(token, `{"device_id":"`+phoneA+`","limit":0,"changes":[`+strings.Join(rows, ",")+`]}`); res.Accepted != 3 {
+		t.Fatalf("accepted %d of 3 rows", res.Accepted)
+	}
+
+	pulled, pages, cursor := 0, 0, int64(0)
+	for {
+		rec := s.post("/v1/sync", token, map[string]any{"device_id": phoneB, "cursor": cursor, "limit": 1000})
+		expectStatus(t, rec, http.StatusOK)
+		if n := rec.Body.Len(); n > pageBudget {
+			t.Fatalf("page %d is %d bytes, over the budget of %d", pages+1, n, pageBudget)
+		}
+		page := decode[syncer.Result](t, rec)
+		for _, ch := range page.Changes {
+			// The raw JSON holds escapes now; the text it stands for is
+			// the same.
+			var row struct{ T string }
+			if err := json.Unmarshal(ch.Data, &row); err != nil || row.T != strings.Repeat("\u2028", 200_000) {
+				t.Fatalf("row %s came back changed (%v)", ch.ID, err)
+			}
+		}
+		pulled += len(page.Changes)
+		pages++
+		cursor = page.Cursor
+		if !page.More {
+			break
+		}
+	}
+	// Two such rows are 2.4 MB in the answer, so each page holds one.
+	if pulled != 3 || pages != 3 {
+		t.Errorf("pulled %d rows in %d pages, want 3 in 3", pulled, pages)
+	}
+
+	// The export is never bigger than what the account counts against its
+	// storage limit, which is what its deadline is worked out from.
+	rec := s.get("/v1/export", token)
+	expectStatus(t, rec, http.StatusOK)
+	if n := int64(rec.Body.Len()); n > counted {
+		t.Errorf("the export is %d bytes, more than the %d the account counts", n, counted)
+	}
 }

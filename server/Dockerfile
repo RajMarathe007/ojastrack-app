@@ -30,6 +30,11 @@ COPY --from=build /out/server /server
 # requires DATABASE_URL and JWT_SECRET. The server listens on $PORT: Render
 # sets it (10000), and without it the server uses 8080.
 ENV APP_ENV=production
+# The free instance has 512 MB. Go's garbage collector normally lets the
+# heap grow to twice what is in use before it runs; with a memory limit it
+# works harder as the heap nears 400 MB, well before the instance's limit,
+# where the platform would stop the server.
+ENV GOMEMLIMIT=400MiB
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/server"]

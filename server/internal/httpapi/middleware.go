@@ -48,7 +48,9 @@ func logRequests(logger *slog.Logger) gin.HandlerFunc {
 			attrs = append(attrs, slog.String("user_id", userID))
 		}
 		level := slog.LevelInfo
-		if status >= http.StatusInternalServerError {
+		// An attached error is a failure even under a 200: an export that
+		// broke off after its first records had already sent that status.
+		if status >= http.StatusInternalServerError || len(c.Errors) > 0 {
 			level = slog.LevelError
 		}
 		if err := c.Errors.Last(); err != nil {

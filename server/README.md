@@ -106,8 +106,30 @@ Limits: `table` matches `^[a-z][a-z0-9_]{0,63}$`, `id` is 1 to 128
 characters, `updated_at` is Unix seconds from 1 to 9,999,999,999 (ten
 digits; a 13-digit value is milliseconds and is refused), `data` is a JSON
 object of at most 1 MB (1,048,576 bytes) in UTF-8, and the whole body is at
-most 8 MB. A page of pulled changes also stops at about 8 MB of row data,
-with `more: true`.
+most 2 MB. The app sends at most 200 rows or about 1.5 MB per request, so
+its largest body fits with room to spare, and so does a single row of 1 MB.
+A page of pulled changes also stops at about 2 MB, with `more: true`; a page
+always holds at least one row, however big. The app's usual page of 500
+rows is far smaller, so this only splits pages of unusually large rows.
+
+The server counts each record's size in bytes, for the page limit and for
+the storage limit below, as what it costs rather than only its data: the
+data, its table and id twice (the database stores them once in the row and
+again in the primary key's index), and 200 bytes for the rest (the other
+columns and the index entries). The characters U+2028 and U+2029 count six
+bytes each, not three, because the server's JSON encoder sends them as
+`\u2028` and `\u2029`. A row of `{}` with a short id counts about 220
+bytes.
+
+Each account may keep at most 100 MB (`MAX_ACCOUNT_BYTES` changes it),
+counted that way and including deleted rows, which keep their data. A push
+that would make the account bigger than that is refused with 413
+`quota_exceeded`, and none of it is stored. A push that does not make the
+account bigger always passes, so edits still sync on an account that is
+over the limit after the limit was lowered.
+
+One account syncs one request at a time: a second sync of the same account
+while one is running gets 429 `sync_in_progress` with `Retry-After: 1`.
 
 `device_id` must be unique per install. The server skips the rows a device
 wrote itself, so a phone restored with another phone's `device_id` would not
@@ -129,6 +151,30 @@ What the app must do for every device to end up with the same rows:
   cursor per account: a new account, or a phone whose database starts
   empty, starts again from cursor 0 (with a new `device_id` for an empty
   database). On an account's first sync, push every local row.
+
+### Export
+
+```jsonc
+// GET /v1/export
+{"exported_at": 1766455200,
+ "records": [{"table": "water_logs", "id": "row key", "updated_at": 1766455200,
+              "deleted": false, "data": {"...": "the full row"}}]}
+```
+
+Every record of the account, deleted rows included, oldest write first. The
+server sends the records as it reads them, a few MB at a time, so a large
+account is never in its memory all at once. If a phone syncs while the
+export runs, a row it changes may come twice; the later copy is the newer.
+If the export breaks off halfway (a database error, or its deadline: a
+minute plus the time to send the account's storage limit at 256 KB a
+second, under 8 minutes for 100 MB), the body ends without its closing
+brackets, so it cannot be taken for a whole export.
+
+Neither the sync answer nor the export escapes `<`, `>` and `&` as
+`\u003c` and the like: that is only needed for JSON pasted into web pages,
+and every JSON reader gets the same text either way. U+2028 and U+2029 are
+still sent as `\u2028` and `\u2029`, which Go's encoder always does; they
+read back as the same characters.
 
 ### Errors
 
@@ -153,18 +199,40 @@ Every error has the same shape, with the HTTP status:
 | 400 | `invalid_limit` | sync: `limit` is below 0 or above 1000 |
 | 400 | `too_many_changes` | sync: more than 500 changes |
 | 400 | `invalid_change` | sync: a change breaks a limit; the message names it, as in `changes[3]: ...` |
-| 413 | `body_too_large` | the body is over 8 MB (64 KB for the auth endpoints) |
+| 413 | `body_too_large` | the body is over 2 MB (64 KB for the auth endpoints) |
+| 413 | `quota_exceeded` | sync: the push would take the account past its storage limit |
 | 429 | `rate_limited` | too many requests; the `Retry-After` header says how many seconds to wait |
+| 429 | `sync_in_progress` | sync: another sync of the same account is still running |
+| 429 | `export_in_progress` | export: another export of the same account is still running |
+| 429 | `server_busy` | the server is busy with other syncs, exports or sign-ins |
 | 404 | `not_found` | no such endpoint |
 | 405 | `method_not_allowed` | the endpoint exists but not with this method |
 | 500 | `internal_error` | a bug or a database problem; the details are in the server log |
 
-A refused sync request changes nothing, not even its valid changes.
+A refused sync request changes nothing, not even its valid changes. Every
+429 carries a `Retry-After` header in seconds, which the app reads as "wait
+this long, then try again".
 
 Rate limits: the auth endpoints together allow 10 requests a minute per IP
-address, and `/v1/sync` 120 a minute per account. Both are token buckets: a
-burst up to the limit, then one request every 6 seconds (auth) or every half
-second (sync).
+address (per /64 network for IPv6), `/v1/sync` 120 a minute per account,
+and `/v1/export` 3 a minute per account. All are token buckets: a burst up
+to the limit, then one request every 6 seconds (auth), every half second
+(sync) or every 20 seconds (export).
+
+Load limits, so that no one, signed in or not, can tie up the free
+instance's half a gigabyte and tenth of a CPU:
+
+- **Syncs:** one at a time per account, and at most 8 syncs in flight
+  from everyone, each counted from reading its body until its answer is
+  written; a ninth gets 429 `server_busy` at once. Of those, at most 6 run
+  their database transaction at the same time, out of the 10 database
+  connections, so sign-ins and `/v1/me` always find one. A sync that finds
+  the 6 taken waits up to 5 seconds for one, then gets 429 `server_busy`.
+- **Password hashing:** at most 2 bcrypt hashes at once, for register and
+  login together (see [What "free" means here](#what-free-means-here)). A
+  sign-in that waits more than 10 seconds for one gets 429 `server_busy`.
+- **Exports:** one at a time per account and two at once from everyone;
+  more get 429 `export_in_progress` or `server_busy`.
 
 ## Run it on your computer
 
@@ -199,6 +267,8 @@ Settings come from environment variables:
 | `SQLITE_PATH` | `./ojastrack.db` | the SQLite file used without `DATABASE_URL` |
 | `JWT_SECRET` | random per start | the key that signs access tokens, at least 32 bytes |
 | `CORS_ORIGINS` | `*` | comma-separated browser origins allowed to call the API |
+| `MAX_ACCOUNT_BYTES` | `104857600` (100 MB) | the most one account may keep, in bytes, counted per record as described under [Sync](#sync); at least 4194304 (4 MB) |
+| `TRUSTED_PLATFORM` | empty | `cloudflare` when every request comes through Cloudflare, as on Render: the caller's address is then read from `CF-Connecting-IP` |
 
 Without `JWT_SECRET` in development, the server makes up a random secret at
 each start and warns about it: access tokens stop working at every restart,
@@ -238,6 +308,15 @@ That is all: the server creates its tables when it first starts.
    name is taken). Open `/healthz` on it to check.
 6. In the app, open the **Cloud sync** screen, paste that address, and
    create your account.
+7. Once, after this first deploy, check that the server sees the phone's
+   real address: open the service's **Logs** on Render and find the line
+   for the sign-up (`"path":"/v1/auth/register"`). Its `ip` field should be
+   the phone's public address, which a page such as "what is my IP" opened
+   on the phone shows (turn Wi-Fi off first if you want the mobile one).
+   If it is some other address that every request shares, the sign-in rate
+   limit is shared too: check that `TRUSTED_PLATFORM` is `cloudflare` in
+   the service's **Environment**, and see the rate limit note under
+   [Security notes](#security-notes).
 
 Every push to `master` that changes something in `server/` deploys again.
 Changes elsewhere in the repository do not.
@@ -252,8 +331,18 @@ Changes elsewhere in the repository do not.
   service, even awake all month.
 - **Slow sign-in.** The free instance has a tenth of a CPU, and a password
   hash (bcrypt, cost 12) takes about a quarter of a second of a full CPU,
-  so register and login take a couple of seconds. Syncing does no hashing
-  and stays quick.
+  so about 2.5 seconds there: register and login take a few seconds. Only
+  two hashes run at once, so that a burst of sign-ins, or of junk logins
+  from many addresses, cannot take all of the CPU: the rest wait their
+  turn, up to 10 seconds, and then get 429 `server_busy`. Syncing does no
+  hashing and stays quick.
+- **Little memory.** The free instance has 512 MB. A sync holds at most a
+  2 MB body and a 2 MB page of answer, some 10 to 15 MB of memory at its
+  peak, and only 8 run at once; an export holds one page of a few MB, and
+  only 2 run at once. That keeps the server's own use well under 200 MB.
+  The image also sets `GOMEMLIMIT=400MiB`: Go's garbage collector normally
+  lets the heap grow to twice what is in use before it runs, and with the
+  limit it works harder as the heap nears 400 MB instead.
 - **The database sleeps too.** Neon's free compute suspends after 5 minutes
   idle and wakes on the next query, adding a moment to the first request.
   The health check never touches the database, so Render's checks do not
@@ -269,6 +358,15 @@ Changes elsewhere in the repository do not.
 - **HTTPS** is handled by Render; the app must use the `https://` address.
 - **Passwords** are hashed with bcrypt at cost 12 and must be 8 to 72 bytes
   (bcrypt ignores anything past 72, so longer ones are refused, not cut).
+  Cost 12 stays even though it makes sign-in slow on the free instance: a
+  lower cost would make every stored hash cheaper to crack for as long as
+  it exists, while the slowness costs a few seconds once per phone. The
+  limit of two hashes at once keeps that slowness from becoming a way to
+  stall the server.
+- **No lockout per account.** Wrong passwords for one email are not counted
+  towards locking it: anyone could then lock the owner out by guessing
+  badly on purpose. Guessing is slowed by the per-address rate limit and
+  the bcrypt cost instead.
 - **Login** gives the same answer for a wrong password and an unknown email,
   and takes about as long: an unknown email is still checked against a
   dummy hash. Registering does reveal that an email has an account (409
@@ -290,9 +388,27 @@ Changes elsewhere in the repository do not.
 - **Rate limits** slow down password guessing. The per-IP limit takes the
   address from `X-Forwarded-For` only when the request comes from a private
   network, which is how Render's proxy connects; from anywhere else the
-  header could be invented to dodge the limit, so it is ignored.
-- **Body limits** cap memory per request: 8 MB for sync, 64 KB for auth,
-  and a pulled page stops at about 8 MB of row data.
+  header could be invented to dodge the limit, so it is ignored. On Render
+  that is not enough: Cloudflare stands in front of Render's proxy and adds
+  its own edge server's address to the header after the caller's, so the
+  last untrusted address, the one the server would take, is Cloudflare's.
+  With `TRUSTED_PLATFORM=cloudflare` (set in `render.yaml`) the server takes
+  the address from `CF-Connecting-IP` instead, which Cloudflare sets to the
+  caller's address, replacing any value the caller sent. Leave it unset
+  anywhere that is not behind Cloudflare: there the header could be made
+  up. IPv6 callers are limited per /64 network, since one customer usually
+  gets a whole /64 and could otherwise use a new address for every request.
+- **Body limits** cap memory per request: 2 MB for sync, 64 KB for auth,
+  and a pulled page stops at about 2 MB. A sync body is decoded one change
+  at a time and refused at the 501st, so even 2 MB of `{}` elements costs
+  little.
+- **Storage limit:** 100 MB per account by default (`MAX_ACCOUNT_BYTES`),
+  so that a single account cannot fill the free database, and its export
+  stays small enough to send. Each record counts what it costs, not only
+  its data, so rows of `{}` with long ids cannot slip under the limit:
+  100 MB is at most about half a million records. Several accounts can
+  still fill Neon's free 0.5 GB together; registration is limited only per
+  address, so watch the database size if the server's address is public.
 - **Logs** have one line per request: method, path, status, time taken, IP
   address and user id. No tokens, passwords, emails or bodies. GORM's own
   SQL logging is off, so query values never reach the log.
@@ -348,7 +464,14 @@ helper: `toAPIError` maps errors to responses with `errors.Is` (for
 sentinel errors like `auth.ErrEmailTaken`) and `errors.As` (for error types
 like `*syncer.ValidationError`). Anything unknown becomes a 500 whose real
 cause goes to the log, never to the client. `decodeJSON` shows
-`http.MaxBytesReader` and the JSON decoder's error types.
+`http.MaxBytesReader` and the JSON decoder's error types. `inflight.go`
+holds two small tools against overload: `keyedLocks`, a lock per user
+that refuses instead of waiting (`oneAtATime` uses it so one account syncs
+one request at a time), and `atMost`, a **buffered channel used as a
+counting semaphore**, where a `select` with a `default` case turns "no
+place left" into a refusal. `export` writes its answer a record at a time
+instead of building it whole, and uses `http.ResponseController` to move
+the connection's deadlines.
 
 **`internal/auth`.** No HTTP in here: plain values in, plain values and
 errors out. Passwords use `bcrypt`; access tokens use `golang-jwt` with a
@@ -358,17 +481,24 @@ function: it locks the token's row in a **transaction**, and when it
 detects reuse it must commit the revocation, so it records the outcome in a
 variable, returns nil to commit, and reports the error after the
 transaction. The clock is a `func() time.Time` field, so tests can expire
-tokens by moving a fake clock instead of waiting.
+tokens by moving a fake clock instead of waiting. Every bcrypt call takes
+a place in `hashSlots`, a channel semaphore, waiting in a `select` that
+also watches the request's `ctx.Done()` and a timer.
 
 **`internal/syncer`.** The heart of the server. `Sync` locks the user's row
 first (`SELECT ... FOR UPDATE` on Postgres) so that two devices syncing at
 once take turns: sequence numbers are then handed out, and committed, in
 order, and a device can never see seq 12 while seq 11 is still uncommitted
-and miss it. `push` decides last-write-wins in Go and writes all winners in
-one upsert. `pull` first reads only the sizes of the next rows, then loads
-as many as fit in 8 MB. `json.RawMessage` keeps each row's JSON as opaque
-bytes. `PulledChange` embeds `Change`, and the JSON encoder flattens
-embedded fields, which adds `seq` to the same object.
+and miss it. `push` decides last-write-wins in Go, checks the account's
+storage limit, and writes all winners in one upsert. `pull` first reads
+only the sizes of the next rows, then loads as many as fit in 2 MB.
+`json.RawMessage` keeps each row's JSON as opaque bytes. `PulledChange`
+embeds `Change`, and the JSON encoder flattens embedded fields, which adds
+`seq` to the same object. `Changes` is a slice type with its own
+`UnmarshalJSON`: it walks the array with a `json.Decoder`, one element at a
+time, and stops at the first one past the limit. `Export` takes a
+**callback**, `func(Change) error`, and calls it for each record as it reads
+the account page by page, so the handler can write each one out at once.
 
 **`internal/store`.** GORM models are structs with tags for the database
 (`gorm:"primaryKey"`, `uniqueIndex`, `constraint:OnDelete:CASCADE`). `Open`
@@ -379,7 +509,9 @@ turns GORM's errors into this package's sentinel errors (`ErrNotFound`,
 `ErrDuplicate`) and wraps the rest with `fmt.Errorf("%s: %w", op, err)`, so
 a log line says which operation failed and `errors.Is` still sees the
 cause. `Store` is a concrete type, not an interface: the tests run against
-real SQLite files, so there is nothing to mock.
+real SQLite files, so there is nothing to mock. Each record stores the
+size of its data in bytes, because SQL's `length()` counts characters, and
+a row of Devanagari text has three bytes per character.
 
 **Tests.** Most are **table-driven**: a slice of cases and one loop with
 `t.Run`, so adding a case is one line. The handler tests in
@@ -400,8 +532,9 @@ its own seq with no gaps.
 - **Error codes beyond the contract.** The contract names the auth errors;
   the sync validation codes (`invalid_device_id`, `invalid_cursor`,
   `invalid_limit`, `too_many_changes`, `invalid_change`) and `invalid_json`,
-  `body_too_large`, `not_found`, `method_not_allowed` and `internal_error`
-  come from this server, all listed above.
+  `body_too_large`, `quota_exceeded`, `sync_in_progress`,
+  `export_in_progress`, `server_busy`, `not_found`, `method_not_allowed`
+  and `internal_error` come from this server, all listed above.
 - **Two sync rules go beyond the contract's text.** `updated_at` must be
   ten-digit Unix seconds, and a `cursor` beyond the newest `seq` is answered
   with the newest `seq`. Both only change requests that would otherwise
@@ -411,9 +544,22 @@ its own seq with no gaps.
   unique key the plan asked for, without an extra id column. The unique
   index on `(user_id, seq)` serves the pull and guarantees no two writes
   share a number.
-- **GET /v1/export** builds its answer in memory. That is fine for one
-  person's data (tens of thousands of small rows); streaming it would be
-  the next step if it ever grew much larger.
+- **GET /v1/export streams its answer** page by page, each page a short
+  query of its own, rather than reading everything in one transaction or
+  through one long-lived database cursor. Either of those would hold a
+  database connection for as long as a slow phone takes to download the
+  export. The price is that the export is not a snapshot of one moment: a
+  row changed during it may appear twice, the newer copy last.
+- **The sync and export locks live in the server's memory.** That works
+  because the server runs as one instance; a second instance would need
+  them in the database instead.
+- **A sync keeps its place among the 8 in flight until its answer is
+  written**, because that is when its memory is freed. A phone on a slow
+  connection therefore holds a place for as long as its download takes,
+  up to the server's 90-second write timeout. Eight accounts that do this
+  on purpose can make other syncs wait (they get 429 `server_busy` and try
+  again), but they cannot make the server run out of memory, which would
+  stop it for everyone.
 - **Pooled Postgres connections** use the simple query protocol, because
   Neon's pooler (PgBouncer in transaction mode) can break the prepared
   statements that pgx caches by default.

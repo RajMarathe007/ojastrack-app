@@ -1,8 +1,7 @@
 package httpapi
 
 import (
-	"math"
-	"strconv"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -99,13 +98,35 @@ func rateLimit(l *keyedLimiter, keyOf func(*gin.Context) string) gin.HandlerFunc
 	return func(c *gin.Context) {
 		ok, wait := l.allow(keyOf(c))
 		if !ok {
-			c.Header("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-			fail(c, errRateLimited)
+			fail(c, rateLimited(wait))
 			return
 		}
 		c.Next()
 	}
 }
 
-// clientIP is the rate limit key for requests that are not signed in.
-func clientIP(c *gin.Context) string { return c.ClientIP() }
+// clientIP is the rate limit key for requests that are not signed in: the
+// client's address, as networkKey has it.
+func clientIP(c *gin.Context) string { return networkKey(c.ClientIP()) }
+
+// networkKey returns an IPv4 address as it is, and for an IPv6 address the
+// /64 network it belongs to, such as "2001:db8:1:2::/64". An internet
+// provider usually gives each IPv6 customer a whole /64, 2^64 addresses,
+// so a limit per IPv6 address would let one person use a fresh address,
+// and a fresh bucket, for every request. Anything that does not parse as
+// an address is returned unchanged.
+func networkKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap() // ::ffff:192.0.2.1 is the IPv4 address 192.0.2.1
+	if addr.Is4() {
+		return addr.String()
+	}
+	prefix, err := addr.WithZone("").Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
+}

@@ -53,3 +53,21 @@ func TestKeyedLimiterForgetsIdleKeys(t *testing.T) {
 		t.Errorf("buckets after the sweep = %d, want 1 (only c)", len(l.buckets))
 	}
 }
+
+func TestNetworkKey(t *testing.T) {
+	tests := []struct{ ip, want string }{
+		{"198.51.100.7", "198.51.100.7"},
+		{"::ffff:198.51.100.7", "198.51.100.7"},
+		{"2001:db8:1:2::1", "2001:db8:1:2::/64"},
+		{"2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::/64"},
+		{"2001:db8:1:3::1", "2001:db8:1:3::/64"},
+		{"fe80::1%eth0", "fe80::/64"},
+		{"not an address", "not an address"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := networkKey(tt.ip); got != tt.want {
+			t.Errorf("networkKey(%q) = %q, want %q", tt.ip, got, tt.want)
+		}
+	}
+}

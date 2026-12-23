@@ -25,3 +25,9 @@ services:
         generateValue: true # a random secret, made once and then kept
       - key: DATABASE_URL
         sync: false # entered by hand when the Blueprint is created
+      # Render's onrender.com addresses are served through Cloudflare, which
+      # puts the caller's address in the CF-Connecting-IP header. Without
+      # this, the rate limit for sign-ins would see a Cloudflare server as the
+      # caller and share one limit among everyone it serves.
+      - key: TRUSTED_PLATFORM
+        value: cloudflare

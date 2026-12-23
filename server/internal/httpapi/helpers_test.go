@@ -69,7 +69,14 @@ type server struct {
 	store   *store.Store
 }
 
-func newServer(t *testing.T) *server {
+// setup is what newServer builds the server from. Tests that need other
+// settings pass functions that change it.
+type setup struct {
+	syncer syncer.Config
+	router httpapi.Options
+}
+
+func newServer(t *testing.T, changes ...func(*setup)) *server {
 	t.Helper()
 	st, err := store.Open("", filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -91,14 +98,21 @@ func newServer(t *testing.T) *server {
 	if err != nil {
 		t.Fatalf("auth.NewService: %v", err)
 	}
-	handler := httpapi.New(httpapi.Options{
-		Auth:        authService,
-		Syncer:      syncer.New(st, clk.Now),
-		Store:       st,
-		Logger:      slog.New(slog.DiscardHandler),
-		CORSOrigins: []string{"*"},
-		Now:         clk.Now,
-	})
+	cfg := setup{
+		syncer: syncer.Config{Now: clk.Now},
+		router: httpapi.Options{
+			Auth:        authService,
+			Store:       st,
+			Logger:      slog.New(slog.DiscardHandler),
+			CORSOrigins: []string{"*"},
+			Now:         clk.Now,
+		},
+	}
+	for _, change := range changes {
+		change(&cfg)
+	}
+	cfg.router.Syncer = syncer.New(st, cfg.syncer)
+	handler := httpapi.New(cfg.router)
 	return &server{t: t, handler: handler, clock: clk, store: st}
 }
 

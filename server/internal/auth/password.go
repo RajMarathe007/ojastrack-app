@@ -17,9 +17,14 @@ const (
 	// shortening them.
 	MaxPasswordBytes = 72
 
-	// DefaultBcryptCost makes one hash take about a quarter of a second on
-	// a typical server: unnoticeable at sign-in, and slow for anyone trying
-	// millions of guesses against a stolen hash.
+	// DefaultBcryptCost makes one hash take about a quarter of a second of
+	// a full CPU core: slow for anyone trying millions of guesses against a
+	// stolen hash, and still only a moment at sign-in. On a free instance
+	// with a tenth of a core it takes about 2.5 seconds, which is why the
+	// Service lets only MaxConcurrentHashes run at once. A lower cost would
+	// make sign-in quicker there, but it would also make every stolen hash
+	// cheaper to crack, for good, while the slowness only costs a few
+	// seconds at sign-in, which happens once per phone.
 	DefaultBcryptCost = 12
 
 	maxEmailBytes      = 254 // the longest address SMTP can deliver to
@@ -46,10 +51,19 @@ func validEmail(email string) (string, error) {
 	return email, nil
 }
 
+// validPassword returns ErrWeakPassword when the password is too short or
+// too long.
+func validPassword(password string) error {
+	if len(password) < MinPasswordBytes || len(password) > MaxPasswordBytes {
+		return ErrWeakPassword
+	}
+	return nil
+}
+
 // hashPassword checks the password's length and returns its bcrypt hash.
 func hashPassword(password string, cost int) (string, error) {
-	if len(password) < MinPasswordBytes || len(password) > MaxPasswordBytes {
-		return "", ErrWeakPassword
+	if err := validPassword(password); err != nil {
+		return "", err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), cost)
 	if err != nil {

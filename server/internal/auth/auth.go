@@ -39,7 +39,23 @@ var (
 	ErrInvalidToken       = errors.New("refresh token unknown, expired or revoked")
 	ErrTokenReused        = errors.New("refresh token reused")
 	ErrInvalidAccessToken = errors.New("invalid access token")
+	// ErrBusy means every password hashing slot stayed taken while the
+	// request waited; the client should try again in a few seconds.
+	ErrBusy = errors.New("too many password checks at once")
 )
+
+// MaxConcurrentHashes is how many bcrypt hashes or checks run at once,
+// for everyone together. Each one keeps a CPU busy for its whole run, about
+// 2.5 seconds on a free instance's tenth of a core, and bcrypt cannot be
+// stopped once it has started, whatever the request's deadline says. The
+// rate limit is per IP address, so callers with many addresses could
+// otherwise start enough hashes to stall the whole server, syncs included.
+const MaxConcurrentHashes = 2
+
+// hashWait is how long a sign-in waits for a hashing slot before it gives
+// up with ErrBusy: enough for a few sign-ins ahead of it, short of the
+// app's own timeout.
+const hashWait = 10 * time.Second
 
 // User is the part of an account the app sees.
 type User struct {
@@ -81,6 +97,11 @@ type Service struct {
 	// with no account, so that answer takes as long as a wrong password and
 	// response times do not reveal which emails have accounts.
 	dummyHash []byte
+
+	// hashSlots is a counting semaphore of MaxConcurrentHashes places
+	// around every bcrypt call; see hashing.
+	hashSlots chan struct{}
+	hashWait  time.Duration // hashWait, shorter in tests
 }
 
 // NewService returns a Service that keeps its data in st.
@@ -104,6 +125,8 @@ func NewService(st *store.Store, cfg Config) (*Service, error) {
 		bcryptCost: cfg.BcryptCost,
 		now:        cfg.Now,
 		dummyHash:  dummyHash,
+		hashSlots:  make(chan struct{}, MaxConcurrentHashes),
+		hashWait:   hashWait,
 	}, nil
 }
 
@@ -113,7 +136,7 @@ func (s *Service) Register(ctx context.Context, email, password, deviceName stri
 	if err != nil {
 		return Session{}, err
 	}
-	hash, err := hashPassword(password, s.bcryptCost)
+	hash, err := s.hash(ctx, password)
 	if err != nil {
 		return Session{}, err
 	}
@@ -148,19 +171,27 @@ func (s *Service) Login(ctx context.Context, email, password, deviceName string)
 		// one: answer as for an unknown email. Checking first also keeps
 		// bytes such as NUL, which Postgres refuses in a query, out of the
 		// lookup, where they would cause a 500 instead of a 401.
-		passwordMatches(s.dummyHash, password)
+		if _, err := s.matches(ctx, s.dummyHash, password); err != nil {
+			return Session{}, err
+		}
 		return Session{}, ErrInvalidCredentials
 	}
 	user, err := s.store.UserByEmail(ctx, email)
 	if errors.Is(err, store.ErrNotFound) {
 		// Do the same bcrypt work as for a real account; see dummyHash.
-		passwordMatches(s.dummyHash, password)
+		if _, err := s.matches(ctx, s.dummyHash, password); err != nil {
+			return Session{}, err
+		}
 		return Session{}, ErrInvalidCredentials
 	}
 	if err != nil {
 		return Session{}, fmt.Errorf("login: %w", err)
 	}
-	if !passwordMatches([]byte(user.PasswordHash), password) {
+	ok, err := s.matches(ctx, []byte(user.PasswordHash), password)
+	if err != nil {
+		return Session{}, err
+	}
+	if !ok {
 		return Session{}, ErrInvalidCredentials
 	}
 
@@ -273,4 +304,46 @@ func (s *Service) newSession(user store.User, refreshToken string, now time.Time
 		RefreshToken: refreshToken,
 		ExpiresIn:    int64(AccessTokenTTL / time.Second),
 	}, nil
+}
+
+// hashing waits for one of the MaxConcurrentHashes slots and takes it. It
+// returns ErrBusy when none frees within s.hashWait or the request ends
+// first. Call release, exactly once, when the bcrypt call is done.
+func (s *Service) hashing(ctx context.Context) (release func(), err error) {
+	timer := time.NewTimer(s.hashWait)
+	defer timer.Stop()
+	select {
+	case s.hashSlots <- struct{}{}:
+		return func() { <-s.hashSlots }, nil
+	case <-ctx.Done():
+		return nil, ErrBusy
+	case <-timer.C:
+		return nil, ErrBusy
+	}
+}
+
+// hash checks the password's length and returns its bcrypt hash, made in
+// one of the hashing slots.
+func (s *Service) hash(ctx context.Context, password string) (string, error) {
+	// A password that will be refused needs no slot.
+	if err := validPassword(password); err != nil {
+		return "", err
+	}
+	release, err := s.hashing(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return hashPassword(password, s.bcryptCost)
+}
+
+// matches reports whether password matches the bcrypt hash, checked in one
+// of the hashing slots.
+func (s *Service) matches(ctx context.Context, hash []byte, password string) (bool, error) {
+	release, err := s.hashing(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	return passwordMatches(hash, password), nil
 }

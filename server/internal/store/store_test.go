@@ -3,9 +3,12 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -101,5 +104,172 @@ func TestCreateUserDuplicateEmail(t *testing.T) {
 	})
 	if !errors.Is(err, ErrDuplicate) {
 		t.Fatalf("CreateUser with a taken email: err = %v, want ErrDuplicate", err)
+	}
+}
+
+// RecordVersions finds the stored versions of keys from many tables at
+// once, and leaves out keys that have no record.
+func TestRecordVersions(t *testing.T) {
+	st := openTestStore(t, filepath.Join(t.TempDir(), "test.db"))
+	seed(t, st) // water_logs/w1 at 100
+	ctx := context.Background()
+	more := []Record{
+		{UserID: userID, Table: "meals", RowID: "m1", UpdatedAt: 200, Data: `{}`, Size: 2, Seq: 2, DeviceID: deviceID},
+		{UserID: userID, Table: "notes", RowID: "w1", UpdatedAt: 300, Data: `{}`, Size: 2, Seq: 3, DeviceID: deviceID},
+	}
+	if err := st.UpsertRecords(ctx, more); err != nil {
+		t.Fatalf("UpsertRecords: %v", err)
+	}
+
+	keys := []RecordKey{
+		{Table: "water_logs", RowID: "w1"},
+		{Table: "meals", RowID: "m1"},
+		{Table: "notes", RowID: "w1"},
+		{Table: "meals", RowID: "w1"},       // an id stored only under another table
+		{Table: "habits", RowID: "missing"}, // nothing stored
+	}
+	got, err := st.RecordVersions(ctx, userID, keys)
+	if err != nil {
+		t.Fatalf("RecordVersions: %v", err)
+	}
+	want := map[RecordKey]RecordVersion{
+		keys[0]: {UpdatedAt: 100, Size: oldSize(`{"ml":250}`, "water_logs", "w1")}, // seeded without a size: estimated by sizeSQL
+		keys[1]: {UpdatedAt: 200, Size: 2},
+		keys[2]: {UpdatedAt: 300, Size: 2},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("RecordVersions = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("version of %v = %+v, want %+v", k, got[k], v)
+		}
+	}
+	if got, err := st.RecordVersions(ctx, userID, nil); err != nil || len(got) != 0 {
+		t.Errorf("RecordVersions of no keys = %v, %v", got, err)
+	}
+}
+
+// A database from before the size column gets it on the next start, and
+// each old record's size is filled in then, in bytes, with nothing else
+// about the record changed.
+func TestMigrateAddsSizeToOldRecords(t *testing.T) {
+	const otherUserID = "c4d5e6f7-0a1b-4c2d-8e3f-4a5b6c7d8e99"
+	path := filepath.Join(t.TempDir(), "test.db")
+	st := openTestStore(t, path)
+	seed(t, st) // water_logs/w1 at seq 1
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := st.CreateUser(ctx, &User{ID: otherUserID, Email: "c@d.co", PasswordHash: "x", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	// Make the database look like one from before the column: drop it and
+	// add records the way the old code wrote them. The first account gets
+	// exactly two batches' worth, the other a few.
+	if err := st.db.Exec("ALTER TABLE records DROP COLUMN size").Error; err != nil {
+		t.Fatalf("dropping the size column: %v", err)
+	}
+	old := `{"text":"नमस्ते"}` // 17 characters (नमस्ते is six), 29 bytes
+	insert := func(owner string, n int) {
+		for i := 0; i < n; i++ {
+			err := st.db.Exec("INSERT INTO records (user_id, tbl, row_id, updated_at, deleted, data, seq, device_id) VALUES (?, 'notes', ?, 100, false, ?, ?, ?)",
+				owner, fmt.Sprintf("n%d", i+1), old, i+2, deviceID).Error
+			if err != nil {
+				t.Fatalf("inserting an old record: %v", err)
+			}
+		}
+	}
+	insert(userID, 2*fillSizesBatch-1)
+	insert(otherUserID, 3)
+
+	type row struct {
+		UserID, Tbl, RowID, Data, DeviceID string
+		UpdatedAt, Seq                     int64
+		Deleted                            bool
+	}
+	rows := func() []row {
+		var got []row
+		err := st.db.Raw("SELECT user_id, tbl, row_id, data, device_id, updated_at, seq, deleted FROM records ORDER BY user_id, seq").Scan(&got).Error
+		if err != nil {
+			t.Fatalf("reading the records: %v", err)
+		}
+		return got
+	}
+	before := rows()
+	if len(before) != 2*fillSizesBatch+3 {
+		t.Fatalf("%d records before the migration, want %d", len(before), 2*fillSizesBatch+3)
+	}
+	st.Close()
+
+	st = openTestStore(t, path) // migrates again, adding the column and filling it in
+	if after := rows(); !reflect.DeepEqual(after, before) {
+		t.Fatalf("the migration changed the records:\n%v\nwant\n%v", after, before)
+	}
+	type stored struct {
+		Tbl, RowID, Data string
+		Size             int64
+	}
+	var sized []stored
+	if err := st.db.Raw("SELECT tbl, row_id, data, size FROM records").Scan(&sized).Error; err != nil {
+		t.Fatalf("reading the sizes: %v", err)
+	}
+	for _, r := range sized {
+		if want := SizeOf(r.Tbl, r.RowID, []byte(r.Data)); r.Size != want {
+			t.Errorf("%s/%s has size %d, want %d", r.Tbl, r.RowID, r.Size, want)
+		}
+	}
+	// The note is counted in bytes, which the estimate from its characters
+	// would not do.
+	sizes, err := st.NextRecordSizes(ctx, userID, "00000000-0000-4000-8000-000000000000", 0, 2)
+	if err != nil {
+		t.Fatalf("NextRecordSizes: %v", err)
+	}
+	want := []RecordSize{{Seq: 1, Size: SizeOf("water_logs", "w1", []byte(`{"ml":250}`))}, {Seq: 2, Size: SizeOf("notes", "n1", []byte(old))}}
+	if len(sizes) != 2 || sizes[0] != want[0] || sizes[1] != want[1] || want[1].Size == oldSize(old, "notes", "n1") {
+		t.Fatalf("sizes = %v, want %v", sizes, want)
+	}
+
+	// A record rewritten now stores its new size, at the next free seq.
+	edited := `{"text":"नमस्ते, नमस्ते"}`
+	newSize := SizeOf("notes", "n1", []byte(edited))
+	next := int64(2*fillSizesBatch + 1)
+	if err := st.UpsertRecords(ctx, []Record{{UserID: userID, Table: "notes", RowID: "n1", UpdatedAt: 200, Data: edited, Size: newSize, Seq: next, DeviceID: deviceID}}); err != nil {
+		t.Fatalf("UpsertRecords: %v", err)
+	}
+	sizes, err = st.NextRecordSizes(ctx, userID, "00000000-0000-4000-8000-000000000000", next-1, 10)
+	if err != nil || len(sizes) != 1 || sizes[0] != (RecordSize{Seq: next, Size: newSize}) || newSize == want[1].Size {
+		t.Fatalf("size after a new write = %v, %v; want %d at seq %d", sizes, err, newSize, next)
+	}
+}
+
+// oldSize is what sizeSQL estimates for a record written before the size
+// column: characters, not bytes, in the same sum as SizeOf.
+func oldSize(data, table, rowID string) int64 {
+	return int64(utf8.RuneCountInString(data) + 2*(len(table)+len(rowID)) + RecordOverheadBytes)
+}
+
+// SizeOf counts a record at least at what it costs: its data as the JSON
+// encoder sends it, its table and id twice (the row and the primary key's
+// index), and a fixed overhead for the rest.
+func TestSizeOf(t *testing.T) {
+	tests := []struct {
+		name         string
+		table, rowID string
+		data         string
+		want         int
+	}{
+		{"an empty row still costs its key and the overhead", "notes", "n1", `{}`, 2 + 2*7 + RecordOverheadBytes},
+		{"bytes, not characters", "notes", "n1", `{"t":"नमस्ते"}`, 26 + 2*7 + RecordOverheadBytes}, // 6 characters, 18 bytes
+		// Each U+2028 or U+2029 goes out as \u2028: six bytes, not three.
+		{"line and paragraph separators", "notes", "n1", "{\"t\":\"\u2028\u2029\"}", 14 + 2*3 + 2*7 + RecordOverheadBytes},
+		// \u2028 written as an escape by the app is six bytes already.
+		{"an escape stays as it is", "notes", "n1", `{"t":"\u2028"}`, 14 + 2*7 + RecordOverheadBytes},
+		// An id counts as the encoder writes it: \u0001, \" and \u2028.
+		{"an id with characters that are escaped", "notes", "a\x01\"\u2028", `{}`, 2 + 2*(5+1+6+2+6) + RecordOverheadBytes},
+	}
+	for _, tt := range tests {
+		if got := SizeOf(tt.table, tt.rowID, []byte(tt.data)); got != int64(tt.want) {
+			t.Errorf("%s: SizeOf = %d, want %d", tt.name, got, tt.want)
+		}
 	}
 }

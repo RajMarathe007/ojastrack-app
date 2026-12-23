@@ -77,19 +77,21 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	// request log below replaces all of that.
 	gin.SetMode(gin.ReleaseMode)
 	handler := httpapi.New(httpapi.Options{
-		Auth:        authService,
-		Syncer:      syncer.New(st, time.Now),
-		Store:       st,
-		Logger:      logger,
-		CORSOrigins: cfg.CORSOrigins,
+		Auth:             authService,
+		Syncer:           syncer.New(st, syncer.Config{MaxAccountBytes: cfg.MaxAccountBytes}),
+		Store:            st,
+		Logger:           logger,
+		CORSOrigins:      cfg.CORSOrigins,
+		BehindCloudflare: cfg.TrustedPlatform == config.Cloudflare,
 	})
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
 		Handler: handler,
 		// Timeouts keep slow or stalled clients from holding connections
-		// forever. Reading a full 8 MB sync body over a weak phone signal
+		// forever. Reading a full 2 MB sync body over a weak phone signal
 		// can take a while, so the read and write limits are generous.
+		// GET /v1/export extends both for itself: see its handler.
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      90 * time.Second,

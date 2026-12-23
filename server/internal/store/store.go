@@ -27,6 +27,12 @@ var (
 	ErrDuplicate = errors.New("store: duplicate key")
 )
 
+// MaxOpenConns is how many Postgres connections the store opens at most.
+// A request that needs one while all are busy waits for one to be freed,
+// so the syncer runs fewer transactions than this at once and leaves the
+// rest for sign-ins and the other endpoints.
+const MaxOpenConns = 10
+
 // Store runs the server's queries. It is safe for concurrent use. Get one
 // from Open; inside Tx, the Store passed to the callback runs its queries in
 // the transaction.
@@ -75,7 +81,7 @@ func Open(databaseURL, sqlitePath string) (*Store, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	if databaseURL != "" {
-		pool.SetMaxOpenConns(10)
+		pool.SetMaxOpenConns(MaxOpenConns)
 		pool.SetMaxIdleConns(5)
 		// Neon suspends an idle database after five minutes and drops every
 		// connection when it does. Closing our idle connections a little
@@ -104,10 +110,57 @@ func sqliteDSN(path string) string {
 	return path + "?" + params.Encode()
 }
 
-// Migrate creates or updates the tables and indexes to match the models.
+// Migrate creates or updates the tables and indexes to match the models,
+// then fills in the size of any record that has none (see fillSizes).
 func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.db.WithContext(ctx).AutoMigrate(&User{}, &RefreshToken{}, &Record{}); err != nil {
 		return fmt.Errorf("migrate: %w", err)
+	}
+	return s.fillSizes(ctx)
+}
+
+// fillSizesBatch is how many records fillSizes reads at a time. A record's
+// data can be up to 1 MB, so this keeps a batch under about 20 MB.
+const fillSizesBatch = 20
+
+// fillSizes stores SizeOf for each record whose size is 0: those written
+// before the size column existed. Until then sizeSQL estimates them from
+// their data, which every push that adds to the account reads again to
+// check its storage limit, while it holds the account's lock.
+//
+// It goes through one account at a time, a batch at a time in seq order,
+// and saves each size as it goes, so a start that stops halfway loses
+// nothing. Only the size changes: updated_at and seq stay as they were.
+// Once every record has its size, this is one query that finds nothing.
+func (s *Store) fillSizes(ctx context.Context) error {
+	db := s.db.WithContext(ctx)
+	var users []string
+	if err := db.Model(&Record{}).Where("size = 0").Distinct().Pluck("user_id", &users).Error; err != nil {
+		return check("find records without a size", err)
+	}
+	for _, userID := range users {
+		after := int64(0)
+		for {
+			var batch []Record
+			err := db.Select("tbl", "row_id", "seq", "data").
+				Where("user_id = ? AND size = 0 AND seq > ?", userID, after).
+				Order("seq").Limit(fillSizesBatch).Find(&batch).Error
+			if err != nil {
+				return check("read records without a size", err)
+			}
+			for _, r := range batch {
+				err := db.Model(&Record{}).
+					Where("user_id = ? AND tbl = ? AND row_id = ? AND size = 0", userID, r.Table, r.RowID).
+					Update("size", SizeOf(r.Table, r.RowID, []byte(r.Data))).Error
+				if err != nil {
+					return check("store a record's size", err)
+				}
+			}
+			if len(batch) < fillSizesBatch {
+				break
+			}
+			after = batch[len(batch)-1].Seq
+		}
 	}
 	return nil
 }
