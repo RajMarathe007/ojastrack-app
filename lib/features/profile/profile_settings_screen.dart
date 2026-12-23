@@ -22,6 +22,8 @@ import '../alerts/alerts_screen.dart';
 import '../backup/backup_screen.dart';
 import '../backup/backup_service.dart';
 import '../body/body_screen.dart';
+import '../health/health_screen.dart';
+import '../health/health_service.dart';
 import '../meals/targets_sheet.dart';
 import '../photos/profile_avatar.dart';
 import '../sync/sync_screen.dart';
@@ -217,6 +219,8 @@ class ProfileSettingsScreen extends StatelessWidget {
             () => Navigator.push(context, BackupScreen.route())),
         _Row(Icons.cloud_sync_rounded, KColors.water, 'Cloud sync', SyncScope.maybeWatch(context)?.summary ?? 'Off',
             () => Navigator.push(context, SyncScreen.route())),
+        _Row(Icons.monitor_heart_rounded, KColors.success, 'Samsung Health', healthStatusLabel(HealthScope.maybeWatch(context)),
+            () => Navigator.push(context, HealthScreen.route())),
         _Row(Icons.delete_forever_rounded, KColors.danger, 'Erase all data', '', () => _confirmErase(context, app)),
       ]),
       Center(

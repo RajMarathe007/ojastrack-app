@@ -22,6 +22,7 @@ import '../../state/app_state.dart';
 import '../alerts/alerts_screen.dart';
 import '../alerts/reminder_sheet.dart';
 import '../backup/backup_screen.dart';
+import '../health/health_screen.dart';
 import '../body/body_repository.dart';
 import '../body/body_screen.dart';
 import '../body/weigh_in_sheet.dart';
@@ -81,7 +82,8 @@ double devInitialScroll() =>
 /// import, `?open=practice` / `?open=score` their logs, `?open=body` the
 /// weight trend, `?open=weighin` the weigh-in sheet, `?open=backup` backup
 /// and export, `?open=sync` cloud sync, `?open=interviews` the applications,
-/// `?open=mock` a mock interview, `?open=whatsnew` the news sheet.
+/// `?open=mock` a mock interview, `?open=whatsnew` the news sheet,
+/// `?open=health` Samsung Health.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`,
 /// Fuel reads `?view=meals`, and Progress reads `?range=year` and
 /// `?open=day` (yesterday's day sheet).
@@ -122,6 +124,7 @@ void applyDevUrlParams(
       if (open == 'interviews') navigator.currentState?.push(InterviewsScreen.route());
       if (open == 'mock') navigator.currentState?.push(MockInterviewScreen.route());
       if (open == 'backup') navigator.currentState?.push(BackupScreen.route());
+      if (open == 'health') navigator.currentState?.push(HealthScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
       if (open == 'remind' && ctx != null && ctx.mounted) showReminderSheet(ctx);

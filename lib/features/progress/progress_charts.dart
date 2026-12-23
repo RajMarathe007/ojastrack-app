@@ -338,6 +338,13 @@ class ScoreLine extends StatefulWidget {
 class _ScoreLineState extends State<ScoreLine> {
   int? _at;
 
+  @override
+  void didUpdateWidget(covariant ScoreLine old) {
+    super.didUpdateWidget(old);
+    // Another range has other days: forget the one picked in the old range.
+    if (old.days.length != widget.days.length) _at = null;
+  }
+
   void _pick(Offset p, double width) {
     final n = widget.days.length;
     if (n == 0) return;
@@ -550,6 +557,13 @@ class TrendBars extends StatefulWidget {
 
 class _TrendBarsState extends State<TrendBars> {
   int? _at;
+
+  @override
+  void didUpdateWidget(covariant TrendBars old) {
+    super.didUpdateWidget(old);
+    // Another range has other bars: forget the one picked in the old range.
+    if (old.values.length != widget.values.length) _at = null;
+  }
 
   @override
   Widget build(BuildContext context) {
