@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/art/emoji_art.dart';
+import '../../core/art/pictures.dart';
 import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/theme.dart';
@@ -141,7 +143,7 @@ class _StarterCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              IconBubble(icon: trackIcon(t.iconKey), color: KColors.study, size: 48),
+              EmojiArt(trackPicture(t.name, iconKey: t.iconKey), size: 48, backdrop: KColors.study, fallback: trackIcon(t.iconKey)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -853,7 +855,10 @@ class _TrackRow extends StatelessWidget {
               fraction: p.frac,
               size: 46,
               stroke: 5,
-              child: Icon(trackIcon(t.iconKey), size: 20, color: t.status == TrackStatus.next ? k.inkMuted : KColors.study),
+              child: Opacity(
+                opacity: t.status == TrackStatus.next ? 0.6 : 1,
+                child: EmojiArt(trackPicture(t.name, iconKey: t.iconKey), size: 24, fallback: trackIcon(t.iconKey)),
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(

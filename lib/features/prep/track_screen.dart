@@ -1,3 +1,5 @@
+import '../../core/art/emoji_art.dart';
+import '../../core/art/pictures.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -220,7 +222,7 @@ class _TopBar extends StatelessWidget {
           child: Icon(Icons.arrow_back_rounded, color: k.ink, size: 24),
         ),
         const SizedBox(width: 12),
-        IconBubble(icon: trackIcon(t.iconKey), color: KColors.study, size: 40),
+        EmojiArt(trackPicture(t.name, iconKey: t.iconKey), size: 40, backdrop: KColors.study, fallback: trackIcon(t.iconKey)),
         const SizedBox(width: 10),
         Expanded(
           child: Column(

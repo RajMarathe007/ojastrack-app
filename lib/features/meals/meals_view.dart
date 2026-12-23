@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/art/emoji_art.dart';
+import '../../core/art/pictures.dart';
 import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/theme.dart';
@@ -484,9 +486,14 @@ class _DayMeals extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                   onTap: () => showMealEntrySheet(context, entry: l),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(40, 6, 2, 6),
+                    padding: const EdgeInsets.fromLTRB(0, 6, 2, 6),
                     child: Row(
                       children: [
+                        SizedBox(
+                          width: 30,
+                          child: Center(child: EmojiArt(foodPicture(l.description), size: 24, fallback: slotIcon(slot))),
+                        ),
+                        const SizedBox(width: 10),
                         if (photos[l.id]?.firstOrNull case final photo?) ...[
                           PhotoThumb(id: photo.id, size: 40, radius: 10, hero: false),
                           const SizedBox(width: 10),
@@ -884,7 +891,7 @@ class _SavedMeals extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
                   child: Row(
                     children: [
-                      IconBubble(icon: slotIcon(s.slot ?? ''), color: KColors.protein, size: 34),
+                      EmojiArt(foodPicture(s.description), size: 34, backdrop: KColors.protein, fallback: slotIcon(s.slot ?? '')),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(

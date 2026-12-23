@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/art/emoji_art.dart';
+import '../../core/art/pictures.dart';
 import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/theme.dart';
@@ -884,7 +886,8 @@ class _PlansCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 7),
                   child: Row(
                     children: [
-                      const IconBubble(icon: Icons.fitness_center_rounded, color: KColors.workout, size: 40),
+                      EmojiArt(workoutPicture(p.name, kind: WorkoutKind.strength),
+                          size: 40, backdrop: KColors.workout, fallback: Icons.fitness_center_rounded),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(

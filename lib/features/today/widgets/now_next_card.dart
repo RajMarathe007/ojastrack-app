@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/art/emoji_art.dart';
+import '../../../core/art/pictures.dart';
 import '../../../core/format.dart';
 import '../../../core/theme/theme.dart';
 import '../../../core/theme/tokens.dart';
@@ -91,7 +93,7 @@ class _Now extends StatelessWidget {
           const SizedBox(height: 14),
           Row(
             children: [
-              IconBubble(icon: item.displayIcon, color: color, size: 50),
+              EmojiArt(activityPicture(item.title, item.category, iconKey: item.iconKey), size: 50, backdrop: color, fallback: item.displayIcon),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -253,7 +255,7 @@ class _FreeTime extends StatelessWidget {
               ],
             ),
           ),
-          IconBubble(icon: n.displayIcon, color: color, size: 56),
+          EmojiArt(activityPicture(n.title, n.category, iconKey: n.iconKey), size: 56, backdrop: color, fallback: n.displayIcon),
         ],
       ),
     );

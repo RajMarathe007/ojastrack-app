@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/art/emoji_art.dart';
+import '../../core/art/pictures.dart';
 import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/tokens.dart';
@@ -128,7 +130,7 @@ class _TrackLibrary extends StatelessWidget {
               },
               child: Row(
                 children: [
-                  IconBubble(icon: trackIcon(t.iconKey), color: KColors.study, size: 42),
+                  EmojiArt(trackPicture(t.name, iconKey: t.iconKey), size: 42, backdrop: KColors.study, fallback: trackIcon(t.iconKey)),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/art/emoji_art.dart';
+import '../../core/art/pictures.dart';
 import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/theme.dart';
@@ -250,7 +252,8 @@ class _AgendaRow extends StatelessWidget {
               child: Text(fmtMinutes(item.startMin),
                   style: context.text.labelMedium?.copyWith(color: k.inkMuted, fontWeight: FontWeight.w600)),
             ),
-            IconBubble(icon: activityIcons[a.iconKey] ?? a.category.icon, color: color, size: 34),
+            EmojiArt(activityPicture(a.title, a.category, iconKey: a.iconKey),
+                size: 34, backdrop: color, fallback: activityIcons[a.iconKey] ?? a.category.icon),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -375,7 +378,8 @@ class _RoutineRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
           child: Row(
             children: [
-              IconBubble(icon: activityIcons[a.iconKey] ?? a.category.icon, color: color, size: 38),
+              EmojiArt(activityPicture(a.title, a.category, iconKey: a.iconKey),
+                  size: 38, backdrop: color, fallback: activityIcons[a.iconKey] ?? a.category.icon),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(

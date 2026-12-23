@@ -55,6 +55,7 @@ import '../../core/theme/tokens.dart';
 import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
+import 'emoji_gallery_screen.dart';
 
 /// The time-preview tool is for development only; release builds hide it.
 const kShowTimePreview = !kReleaseMode;
@@ -83,7 +84,7 @@ double devInitialScroll() =>
 /// weight trend, `?open=weighin` the weigh-in sheet, `?open=backup` backup
 /// and export, `?open=sync` cloud sync, `?open=interviews` the applications,
 /// `?open=mock` a mock interview, `?open=whatsnew` the news sheet,
-/// `?open=health` Samsung Health.
+/// `?open=health` Samsung Health, `?open=emoji` the picture gallery.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`,
 /// Fuel reads `?view=meals`, and Progress reads `?range=year` and
 /// `?open=day` (yesterday's day sheet).
@@ -125,6 +126,7 @@ void applyDevUrlParams(
       if (open == 'mock') navigator.currentState?.push(MockInterviewScreen.route());
       if (open == 'backup') navigator.currentState?.push(BackupScreen.route());
       if (open == 'health') navigator.currentState?.push(HealthScreen.route());
+      if (open == 'emoji') navigator.currentState?.push(EmojiGalleryScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
       if (open == 'remind' && ctx != null && ctx.mounted) showReminderSheet(ctx);

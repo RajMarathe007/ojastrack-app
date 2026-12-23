@@ -356,6 +356,7 @@ class TodayController extends ChangeNotifier {
       durationMin: a.durationMin,
       category: a.category,
       icon: activityIcons[a.iconKey],
+      iconKey: a.iconKey,
       proteinG: proteinG,
       movedFrom: moved != null && moved != a.startMin ? a.startMin : null,
     );

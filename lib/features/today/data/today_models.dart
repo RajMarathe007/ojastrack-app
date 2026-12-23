@@ -67,6 +67,7 @@ class TimelineItem {
     required this.category,
     this.subtitle,
     this.icon,
+    this.iconKey,
     this.proteinG = 0,
     this.movedFrom,
   });
@@ -81,6 +82,9 @@ class TimelineItem {
   final int durationMin;
   final KCategory category;
   final IconData? icon;
+
+  /// The icon chosen in the activity editor, a hint for its picture.
+  final String? iconKey;
 
   /// Logged protein for meal items (filled in by meal logging).
   final int proteinG;

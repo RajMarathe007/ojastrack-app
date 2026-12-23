@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'core/art/emoji_art.dart';
 
 void main() {
   // Fonts are bundled in assets/fonts: never download them at runtime.
@@ -16,5 +17,6 @@ void main() {
       );
     }
   });
+  registerArtLicenses();
   runApp(const OjasApp());
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/art/emoji_art.dart';
+import '../../../core/art/pictures.dart';
 import '../../../core/format.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/theme/tokens.dart';
@@ -95,7 +97,7 @@ class _ItemSheet extends StatelessWidget {
           const SizedBox(height: 16),
           Row(
             children: [
-              IconBubble(icon: item.displayIcon, color: color, size: 52),
+              EmojiArt(activityPicture(item.title, item.category, iconKey: item.iconKey), size: 52, backdrop: color, fallback: item.displayIcon),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
