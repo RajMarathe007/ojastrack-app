@@ -26,8 +26,8 @@ class WhatsNewItem {
 const whatsNew = <WhatsNewItem>[
   WhatsNewItem(Icons.monitor_weight_rounded, KColors.progress, 'Weight trend and progress photos',
       'A smooth trend through the daily ups and downs, and before-and-after photos.'),
-  WhatsNewItem(Icons.directions_walk_rounded, KColors.success, 'Steps and sleep from Samsung Health',
-      'Read through Health Connect, with their own goals and streaks.'),
+  WhatsNewItem(Icons.directions_walk_rounded, KColors.success, 'Steps, sleep and weight from Samsung Health',
+      'Read only, through Health Connect: steps and sleep with their own goals and streaks, weigh-ins in your weight trend.'),
   WhatsNewItem(Icons.event_note_rounded, KColors.routine, 'Sunday review',
       'Look back at the week and pick one focus for the next.'),
   WhatsNewItem(Icons.work_outline_rounded, KColors.focus, 'Interviews',

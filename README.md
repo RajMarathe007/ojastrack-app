@@ -4,16 +4,16 @@ A daily rhythm tracker for Android: your day's plan, water, meals and protein, w
 
 ## What it does
 
-- **Today:** what's now and next, a Day Score and nudges that follow the time of day, over a sky that follows the real sun. Steps, sleep and weight from Samsung Health show here too.
+- **Today:** what's now and next, a Day Score and nudges that follow the time of day, over a sky that follows the real sun. Steps and sleep from Samsung Health (read only, through Health Connect) show here too.
 - **Plan:** activities with day rules (daily, weekdays, weekends, chosen days or once). Mark them done or missed, or move them to a free slot, with undo everywhere.
 - **Fuel:** water paced through your waking hours, and meals typed the way you'd say them ("2 rotis and a bowl of dal"), with protein and calories from a built-in table of common foods, Indian staples included.
 - **Train:** workouts and ready-made splits, progressive overload, a rest timer, and a moving figure and muscle map for every exercise.
 - **Prep:** study tracks and roadmaps (import Markdown, Word or PDF), a focus timer, a notes reader, revision cards that come back when they're due, practice and scores, and interviews with mock interviews.
 - **Progress:** every day scored by the same rules, a heatmap, streaks, trends, what stands out, and a short review of the week on Sunday evening.
-- **Body:** a smoothed weight trend and progress photos.
+- **Body:** a smoothed weight trend (Samsung Health weigh-ins included) and progress photos.
 - **Voice:** say "drank 500 ml water and had 2 eggs" or "3 sets of 12 push-ups" and it's logged; study time, your weight and "done with gym" work too.
 - **Pictures:** foods, activities, study tracks and workouts get pictures, and your own photos stay on the phone.
-- **Alerts** for activities, water, protein, revision, interviews, the weekly review and timers, with Done, + water and Snooze buttons that work without opening the app, quiet hours, and a home-screen widget.
+- **Alerts** that ring and vibrate, for activities, water, protein, revision, interviews, the weekly review and timers, with Done, + water and Snooze buttons that work without opening the app, quiet hours, and a home-screen widget.
 - **Yours:** everything lives on the phone (SQLite). App lock with fingerprint, face or a PIN. Backups to one file (photos included), restore, and CSV or JSON export. Optional sync to your own free server ([server/](server/)); photos never leave the phone: sync and Android's cloud backup both leave them out.
 
 It costs nothing to run.
