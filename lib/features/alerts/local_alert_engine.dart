@@ -8,6 +8,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../core/theme/colors.dart';
 import '../../data/db/database.dart';
 import '../../domain/alerts.dart';
+import '../widget/home_widget_service.dart' show refreshWidgetFrom;
 import 'alert_actions.dart';
 import 'alert_bridge.dart';
 import 'alert_engine.dart';
@@ -238,16 +239,31 @@ Future<void> alertButtonInBackground(NotificationResponse response) async {
   final tap = _tapOf(response);
   if (tap == null || tap.button == null) return;
   final db = OjasDatabase();
+  var redraw = false;
   try {
     final again = await runAlertButton(db, tap, DateTime.now());
     if (again != null) {
       final engine = LocalAlertEngine();
       await engine.schedule(again, exact: (await engine.access()).exact);
     }
+    // Water and Done change what the home-screen widget shows.
+    redraw = tap.button != AlertButton.snooze;
   } on Object catch (e, st) {
     debugPrint('Alert button failed: $e\n$st');
-  } finally {
-    await db.close();
   }
   tellAppAlertsChanged();
+  if (redraw) {
+    try {
+      // Closes the database when done.
+      await refreshWidgetFrom(db, DateTime.now());
+      return;
+    } on Object catch (e) {
+      debugPrint('Widget not redrawn: $e');
+    }
+  }
+  try {
+    await db.close();
+  } on Object {
+    // Already closed.
+  }
 }

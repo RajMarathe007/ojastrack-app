@@ -73,7 +73,7 @@ class AlertService extends ChangeNotifier {
   bool _force = false;
   String? _applied;
   bool _cleared = false;
-  void Function()? _stopListening;
+  AlertChanges? _listening;
   AppLifecycleListener? _lifecycle;
 
   bool get ready =>
@@ -105,7 +105,7 @@ class AlertService extends ChangeNotifier {
     if (_disposed) return;
     if (engine.supported) {
       try {
-        _stopListening = listenForAlertChanges(_onBackgroundChange);
+        _listening = AlertChanges(_onBackgroundChange);
       } on Object catch (e) {
         debugPrint('Alert buttons will show on the next resume: $e');
       }
@@ -138,6 +138,7 @@ class AlertService extends ChangeNotifier {
 
   Future<void> _onResume() async {
     if (_disposed) return;
+    _listening?.claim();
     _reload();
     await refreshAccess();
     await sync(force: true);
@@ -376,7 +377,7 @@ class AlertService extends ChangeNotifier {
     for (final s in sources) {
       s.changes.removeListener(_sourceChanged);
     }
-    _stopListening?.call();
+    _listening?.stop();
     _lifecycle?.dispose();
     taps.dispose();
     super.dispose();

@@ -125,6 +125,8 @@ class PlannedAlert {
         't': title,
         'b': body,
         'c': channel.name,
+        // Copies scheduled on older channels differ, so they are scheduled again.
+        'ch': channel.id,
         if (buttons.isNotEmpty) 'x': [for (final b in buttons) b.name],
         'aid': ?activityId,
         'd': ?day,

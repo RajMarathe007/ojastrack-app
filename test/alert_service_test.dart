@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
@@ -231,6 +232,18 @@ void main() {
       day: '2026-12-21',
       ml: 300,
     );
+    // Before onboarding, or after Erase all data, the buttons do nothing.
+    expect(await runAlertButton(db, AlertTap(check, button: AlertButton.water), now), isNull);
+    expect(await runAlertButton(db, AlertTap(check, button: AlertButton.snooze), now), isNull);
+    expect(await db.select(db.waterLogs).get(), isEmpty);
+    await ProfileRepository(db).create(ProfilesCompanion.insert(
+      name: 'Test',
+      weightKg: 70,
+      heightCm: const Value(170),
+      goal: Goal.maintain,
+      activityLevel: ActivityLevel.light,
+    ));
+
     expect(await runAlertButton(db, AlertTap(check, button: AlertButton.water), now), isNull);
     final logs = await db.select(db.waterLogs).get();
     expect((logs.single.ml, logs.single.day, logs.single.loggedAt), (300, '2026-12-21', now));
@@ -326,6 +339,24 @@ void main() {
     // Alerts off: snoozes go too.
     await r.app.setAlertPref(AlertPrefs.keyOn, false);
     await eventually('alerts off', () => e.pendingById.keys.toList().join() == '${AlertIds.test}');
+  });
+
+  test('alerts scheduled by the first version move to the new channels', () async {
+    final r = await Rig.open();
+    addTearDown(r.close);
+    await r.addSoon('Gym');
+    await r.alerts.start();
+    final e = r.engine;
+    await eventually('scheduled', () => e.pendingById.isNotEmpty && e.pendingById.length == r.alerts.upcoming.length);
+
+    // A copy from 1.0: the same alert, without the channel it rings on.
+    final a = r.alerts.upcoming.first;
+    final old = jsonEncode((jsonDecode(a.payload) as Map<String, dynamic>)..remove('ch'));
+    e.pendingById[a.id] = old;
+    final sent = e.scheduled.length;
+    await r.alerts.sync(force: true);
+    expect(e.pendingById[a.id], a.payload);
+    expect(e.scheduled.length, sent + 1, reason: 'only that one is scheduled again');
   });
 
   test('erasing everything takes every scheduled alert away', () async {

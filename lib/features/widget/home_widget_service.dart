@@ -224,11 +224,7 @@ Future<void> widgetActionInBackground(Uri? uri) async {
 /// buttons do. Without a profile (not set up yet, or everything erased)
 /// the buttons do nothing.
 Future<void> runWidgetAction(OjasDatabase db, WidgetAction action, DateTime now) async {
-  final profile = await (db.select(db.profiles)
-        ..where((p) => p.deletedAt.isNull())
-        ..limit(1))
-      .getSingleOrNull();
-  if (profile == null) return;
+  if (!await hasLiveProfile(db)) return;
   await switch (action) {
     WaterAction(:final ml) => logWaterNow(db, ml, now),
     DoneAction(:final activityId, :final day) => markActivityDone(db, activityId, day),

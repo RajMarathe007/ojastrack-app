@@ -10,6 +10,7 @@ import 'alert_engine.dart';
 /// Carries out an alert button against the database, the way the same tap
 /// in the app would. Returns the alert to show again when snoozed.
 Future<PlannedAlert?> runAlertButton(OjasDatabase db, AlertTap tap, DateTime now) async {
+  if (!await hasLiveProfile(db)) return null;
   final a = tap.alert;
   switch (tap.button) {
     case AlertButton.done:
@@ -29,6 +30,15 @@ Future<PlannedAlert?> runAlertButton(OjasDatabase db, AlertTap tap, DateTime now
   }
   return null;
 }
+
+/// Whether there is a profile. Before onboarding, and after Erase all data,
+/// the buttons on alerts and on the widget do nothing.
+Future<bool> hasLiveProfile(OjasDatabase db) async =>
+    await (db.select(db.profiles)
+          ..where((p) => p.deletedAt.isNull())
+          ..limit(1))
+        .getSingleOrNull() !=
+    null;
 
 /// Marks the activity done on [day], keeping a time it was moved to. Used by
 /// alert buttons and the home-screen widget, which run without the app.
