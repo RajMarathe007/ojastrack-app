@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and later: the cloud backup leaves out the backup files
-     OjasTrack makes (they can pass the 25 MB quota on their own); a direct
-     phone-to-phone transfer has no quota and keeps them. -->
+<!-- Android 12 and later. The cloud backup leaves out your photos (they stay
+     on the phone, and OjasTrack's own backups carry them) and the backup
+     files OjasTrack makes (they can pass the 25 MB quota on their own). It is
+     off on a phone that can't encrypt it. A direct phone-to-phone transfer
+     has no quota and keeps both. -->
 <data-extraction-rules>
-    <cloud-backup>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
         <exclude domain="root" path="app_flutter/backups/" />
+        <exclude domain="root" path="app_flutter/ojastrack_photos.sqlite" />
+        <exclude domain="root" path="app_flutter/ojastrack_photos.sqlite-journal" />
+        <exclude domain="root" path="app_flutter/ojastrack_photos.sqlite-wal" />
+        <exclude domain="root" path="app_flutter/ojastrack_photos.sqlite-shm" />
         <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
         <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
     </cloud-backup>

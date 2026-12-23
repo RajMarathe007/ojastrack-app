@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android's own backup (Android 11 and older): everything but the backup
-     files OjasTrack makes, which can pass the 25 MB quota on their own. -->
+<!-- Android's own backup (Android 11 and older): everything but your photos,
+     which stay on the phone (OjasTrack's own backups carry them), and the
+     backup files OjasTrack makes, which can pass the 25 MB quota on their
+     own. -->
 <full-backup-content>
     <exclude domain="root" path="app_flutter/backups/" />
+    <exclude domain="root" path="app_flutter/ojastrack_photos.sqlite" />
+    <exclude domain="root" path="app_flutter/ojastrack_photos.sqlite-journal" />
+    <exclude domain="root" path="app_flutter/ojastrack_photos.sqlite-wal" />
+    <exclude domain="root" path="app_flutter/ojastrack_photos.sqlite-shm" />
     <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
     <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
 </full-backup-content>

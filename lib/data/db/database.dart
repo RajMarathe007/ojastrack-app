@@ -618,6 +618,47 @@ class OjasDatabase extends _$OjasDatabase {
         },
         // A notification button can write from a background isolate while
         // the app is open: wait for the other connection instead of failing.
-        beforeOpen: (_) => customStatement('PRAGMA busy_timeout = 5000'),
+        beforeOpen: (_) async {
+          await customStatement('PRAGMA busy_timeout = 5000');
+          await _keepPhotosApart();
+        },
       );
+
+  /// Where the connection opened a photo file beside the database
+  /// (attachPhotoFile), the bytes of your photos live there, so Android's
+  /// cloud backup, which takes the database, leaves them on the phone. This
+  /// makes the table there and moves any bytes kept in the database itself
+  /// over to it. In the browser and in tests they stay in the database.
+  Future<void> _keepPhotosApart() async {
+    final schemas = await customSelect('PRAGMA database_list').get();
+    if (!schemas.any((r) => r.data['name'] == 'photos')) return;
+    // Before the table is made: space of deleted photos goes back at once.
+    await customStatement('PRAGMA photos.auto_vacuum = FULL');
+    await customStatement(
+      'CREATE TABLE IF NOT EXISTS photos.photo_blobs '
+      '("photo_id" TEXT NOT NULL, "image" BLOB NOT NULL, "thumb" BLOB NOT NULL, PRIMARY KEY ("photo_id"))',
+    );
+    Future<bool> inMain() async => (await customSelect(
+          "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'photo_blobs'",
+        ).get())
+            .isNotEmpty;
+    if (!await inMain()) return;
+    // Copied, then dropped, each saved on its own: stopped in between, this
+    // runs again the next time and nothing is lost.
+    try {
+      await customStatement(
+        'INSERT OR REPLACE INTO photos.photo_blobs SELECT photo_id, image, thumb FROM main.photo_blobs',
+      );
+      await customStatement('DROP TABLE IF EXISTS main.photo_blobs');
+    } on Object {
+      // Another connection may have moved them meanwhile.
+      if (await inMain()) rethrow;
+      return;
+    }
+    try {
+      await customStatement('VACUUM main');
+    } on Object {
+      // Only space: it goes back the next time this runs.
+    }
+  }
 }
