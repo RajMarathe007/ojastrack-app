@@ -3,9 +3,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/art/ojas_mark.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/tokens.dart';
-import '../profile/profile_inputs.dart' show OjasLogo;
 import 'authenticator.dart';
 import 'lock_service.dart';
 import 'pin_pad.dart';
@@ -234,7 +234,7 @@ class _LockScreenState extends State<_LockScreen> {
                             tween: Tween(end: logo),
                             duration: const Duration(milliseconds: 420),
                             curve: Curves.easeOutCubic,
-                            builder: (context, size, _) => OjasLogo(size: size),
+                            builder: (context, size, _) => LivingOjasMark(size: size),
                           ),
                           const SizedBox(height: 22),
                           Text(

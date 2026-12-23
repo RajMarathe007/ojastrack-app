@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'core/art/ojas_mark.dart';
 import 'core/theme/theme.dart';
 import 'core/time/ojas_clock.dart';
-import 'core/widgets/ambient_background.dart';
 import 'core/widgets/phone_preview_frame.dart';
 import 'data/db/database.dart';
 import 'data/photo_store.dart';
@@ -21,7 +21,6 @@ import 'features/prep/focus_screen.dart' show openFocus;
 import 'features/prep/prep_controller.dart';
 import 'features/prep/revision_screen.dart' show openRevision;
 import 'features/profile/onboarding_screen.dart';
-import 'features/profile/profile_inputs.dart';
 import 'features/quotes/quote_gate.dart';
 import 'features/review/review_controller.dart';
 import 'features/shell/home_shell.dart';
@@ -226,9 +225,12 @@ class _Root extends StatelessWidget {
 class _Splash extends StatelessWidget {
   const _Splash();
 
+  // Android's start-up screen (values-v31/styles.xml, launch_background.xml)
+  // in the same colour, with the mark the same size and place, so the app
+  // takes over from it without a jump.
   @override
   Widget build(BuildContext context) => const Scaffold(
-    backgroundColor: Colors.transparent,
-    body: AmbientBackground(child: Center(child: OjasLogo(size: 110))),
+    backgroundColor: OjasMarkPainter.splashNight,
+    body: Center(child: OjasMark(size: OjasMark.splashSize, tile: false)),
   );
 }

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -339,71 +337,3 @@ class _Stat extends StatelessWidget {
 }
 
 String _group(int n) => fmtMl(n).replaceAll(' ml', '');
-
-/// Animated OjasTrack mark: four orbiting arcs in the tracking colors.
-class OjasLogo extends StatefulWidget {
-  const OjasLogo({super.key, this.size = 120});
-
-  final double size;
-
-  @override
-  State<OjasLogo> createState() => _OjasLogoState();
-}
-
-class _OjasLogoState extends State<OjasLogo> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(seconds: 8))..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-        dimension: widget.size,
-        child: CustomPaint(painter: _LogoPainter(_c, context.k.glow)),
-      );
-}
-
-class _LogoPainter extends CustomPainter {
-  _LogoPainter(this.anim, this.glow) : super(repaint: anim);
-
-  final Animation<double> anim;
-  final Color glow;
-
-  static const _colors = [KColors.routine, KColors.water, KColors.protein, KColors.workout];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final t = anim.value * 2 * math.pi;
-    canvas.drawCircle(
-      c,
-      size.width * 0.5,
-      Paint()
-        ..shader = RadialGradient(colors: [glow.withValues(alpha: 0.4), glow.withValues(alpha: 0)])
-            .createShader(Rect.fromCircle(center: c, radius: size.width * 0.5)),
-    );
-    for (var i = 0; i < 4; i++) {
-      final r = size.width * (0.42 - i * 0.08);
-      final dir = i.isEven ? 1 : -1;
-      canvas.drawArc(
-        Rect.fromCircle(center: c, radius: r),
-        t * dir * (1 + i * 0.25) + i,
-        math.pi * (1.1 + 0.15 * math.sin(t + i)),
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = size.width * 0.045
-          ..strokeCap = StrokeCap.round
-          ..color = _colors[i],
-      );
-    }
-    canvas.drawCircle(c, size.width * 0.06, Paint()..color = Colors.white);
-  }
-
-  @override
-  bool shouldRepaint(_LogoPainter oldDelegate) => false;
-}

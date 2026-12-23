@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/art/ojas_mark.dart';
 import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/theme.dart';
@@ -210,7 +211,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final k = context.k;
     return _page([
       const SizedBox(height: 24),
-      const Center(child: OjasLogo(size: 150)),
+      const Center(child: LivingOjasMark(size: 150)),
       const SizedBox(height: 24),
       Center(
         child: Text('OjasTrack',
@@ -379,7 +380,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final (lo, hi) = TargetCalculator.proteinRange[_draft.goal]!;
     return _page([
       const SizedBox(height: 8),
-      Center(child: OjasLogo(size: 90)),
+      const Center(child: LivingOjasMark(size: 90)),
       const SizedBox(height: 16),
       Center(
         child: Text('Your daily targets, ${_draft.name.trim()}',

@@ -39,6 +39,13 @@ class OjasMark extends StatelessWidget {
   /// already says it.
   final String? semanticLabel;
 
+  /// The size of the bare mark on Android's start-up screen: the front layer
+  /// of the icon drawn 288 dp wide (values-v31/styles.xml and
+  /// launch_background.xml), of which the ring takes 52 of 108 units. The
+  /// app's own start-up screen draws it this size so it takes over without
+  /// a jump.
+  static const splashSize = 288 * 52 / 108;
+
   @override
   Widget build(BuildContext context) {
     final one = !monochrome
@@ -49,6 +56,95 @@ class OjasMark extends StatelessWidget {
       painter: OjasMarkPainter(frame: tile ? OjasMarkFrame.tile : OjasMarkFrame.bare, color: one),
     );
     final label = semanticLabel;
+    return label == null ? mark : Semantics(image: true, label: label, child: mark);
+  }
+}
+
+/// [OjasMark] coming to life, for the screens that greet you (the lock
+/// screen and the welcome page): the sun rises into the O as the mark first
+/// shows, then its glow breathes slowly. With animations turned off on the
+/// phone it is the still mark.
+class LivingOjasMark extends StatefulWidget {
+  const LivingOjasMark({super.key, this.size = 120, this.tile = true, this.semanticLabel});
+
+  /// Width and height in logical pixels.
+  final double size;
+
+  /// Whether the night-blue tile is drawn behind the mark.
+  final bool tile;
+
+  /// What a screen reader says. Leave it null when the text beside the mark
+  /// already says it.
+  final String? semanticLabel;
+
+  /// How long the sun takes to rise.
+  static const riseFor = Duration(milliseconds: 1100);
+
+  /// One breath of the glow, out and back in.
+  static const breathFor = Duration(milliseconds: 4500);
+
+  /// How far the glow dims at the bottom of a breath.
+  static const breathDepth = 0.3;
+
+  @override
+  State<LivingOjasMark> createState() => _LivingOjasMarkState();
+}
+
+class _LivingOjasMarkState extends State<LivingOjasMark> with TickerProviderStateMixin {
+  late final _rise = AnimationController(vsync: this, duration: LivingOjasMark.riseFor)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed && _still == false) _breathe();
+    });
+  // Half a breath each way: repeat(reverse: true) runs it out, then back.
+  late final _breath = AnimationController(vsync: this, duration: LivingOjasMark.breathFor ~/ 2);
+  late final _motion = Listenable.merge([_rise, _breath]);
+
+  /// Whether animations are off on the phone; null until first looked at.
+  bool? _still;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (still == _still) return;
+    _still = still;
+    if (still) {
+      _rise.value = 1;
+      _breath
+        ..stop()
+        ..value = 0;
+    } else if (_rise.isCompleted) {
+      _breathe();
+    } else {
+      _rise.forward();
+    }
+  }
+
+  void _breathe() => _breath.repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _rise.dispose();
+    _breath.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mark = RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _motion,
+        builder: (context, _) => CustomPaint(
+          size: Size.square(widget.size),
+          painter: OjasMarkPainter(
+            frame: widget.tile ? OjasMarkFrame.tile : OjasMarkFrame.bare,
+            rise: Curves.easeOutCubic.transform(_rise.value),
+            glow: 1 - LivingOjasMark.breathDepth * Curves.easeInOut.transform(_breath.value),
+          ),
+        ),
+      ),
+    );
+    final label = widget.semanticLabel;
     return label == null ? mark : Semantics(image: true, label: label, child: mark);
   }
 }
@@ -78,13 +174,25 @@ enum OjasMarkFrame {
 /// adaptive icon, so a change here belongs there too. The PNG icons are
 /// drawn from this painter by test/app_icon_capture_test.dart.
 class OjasMarkPainter extends CustomPainter {
-  const OjasMarkPainter({this.frame = OjasMarkFrame.tile, this.color});
+  const OjasMarkPainter({this.frame = OjasMarkFrame.tile, this.color, this.rise = 1, this.glow = 1});
 
   /// What is drawn behind the mark.
   final OjasMarkFrame frame;
 
   /// The one colour every shape is drawn in, or null for the mark's own.
   final Color? color;
+
+  /// How far the sun has risen, from 0 (still below the horizon) to 1 (in
+  /// its place); [LivingOjasMark] animates it.
+  final double rise;
+
+  /// How bright the glow is, from 0 to 1 (full); [LivingOjasMark] lets it
+  /// breathe.
+  final double glow;
+
+  /// The night blue of Android's start-up screen (ojas_night in
+  /// res/values/colors.xml), about the middle of the tile's gradient.
+  static const splashNight = Color(0xFF151B42);
 
   /// The tile's night blue, from the top (the night sky of the Living Sky
   /// theme) to the bottom (its sky at twilight).
@@ -170,7 +278,9 @@ class OjasMarkPainter extends CustomPainter {
 
     final one = color;
     final sunCentre = Offset(_centre.dx, _sunBase);
-    if (one == null) {
+    final up = rise.clamp(0.0, 1.0);
+    final bright = glow.clamp(0.0, 1.0) * up;
+    if (one == null && bright > 0) {
       final horizonY = _horizon.center.dy;
       canvas.drawPath(
         _halfDisc(_centre.dx, horizonY, _glowReach),
@@ -178,7 +288,7 @@ class OjasMarkPainter extends CustomPainter {
           ..shader = ui.Gradient.radial(
             sunCentre,
             _glowRadius,
-            [sunTop.withValues(alpha: glowAlpha), sunTop.withValues(alpha: 0)],
+            [sunTop.withValues(alpha: glowAlpha * bright), sunTop.withValues(alpha: 0)],
           ),
       );
     }
@@ -202,11 +312,26 @@ class OjasMarkPainter extends CustomPainter {
     }
     canvas
       ..drawPath(_ring(), cream)
-      ..drawRRect(_horizonShape, cream)
-      ..drawPath(_halfDisc(_centre.dx, _sunBase, _sunRadius), sun)
-      ..restore();
+      ..drawRRect(_horizonShape, cream);
+    if (up >= 1) {
+      canvas.drawPath(_halfDisc(_centre.dx, _sunBase, _sunRadius), sun);
+    } else if (up > 0) {
+      // Still rising: lower down, and hidden below its own base line, so it
+      // comes up from behind the horizon.
+      canvas
+        ..save()
+        ..clipRect(Rect.fromLTRB(_centre.dx - _ringInner, _centre.dy - _ringInner, _centre.dx + _ringInner, _sunBase))
+        ..translate(0, (1 - up) * (_sunRadius + 0.5))
+        ..drawPath(_halfDisc(_centre.dx, _sunBase, _sunRadius), sun)
+        ..restore();
+    }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(OjasMarkPainter oldDelegate) => oldDelegate.frame != frame || oldDelegate.color != color;
+  bool shouldRepaint(OjasMarkPainter oldDelegate) =>
+      oldDelegate.frame != frame ||
+      oldDelegate.color != color ||
+      oldDelegate.rise != rise ||
+      oldDelegate.glow != glow;
 }
