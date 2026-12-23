@@ -328,6 +328,17 @@ void main() {
     await eventually('alerts off', () => e.pendingById.keys.toList().join() == '${AlertIds.test}');
   });
 
+  test('erasing everything takes every scheduled alert away', () async {
+    final r = await Rig.open();
+    addTearDown(r.close);
+    await r.addSoon('Gym');
+    await r.alerts.start();
+    await eventually('scheduled', () => r.engine.pendingById.isNotEmpty && r.engine.pendingById.length == r.alerts.upcoming.length);
+    await eraseAllData(r.app.db);
+    await eventually('all gone', () => r.engine.pendingById.isEmpty);
+    expect(r.alerts.upcoming, isEmpty);
+  });
+
   test('a timer alert waits while its own screen sounds the timer', () async {
     final r = await Rig.open();
     addTearDown(r.close);

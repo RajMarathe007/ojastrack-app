@@ -1,4 +1,3 @@
-import '../lock/lock_service.dart';
 import 'dart:async';
 import 'dart:ui' show DartPluginRegistrant;
 
@@ -14,6 +13,7 @@ import '../../domain/schedule_types.dart';
 import '../../state/app_state.dart';
 import '../alerts/alert_actions.dart';
 import '../alerts/alert_bridge.dart';
+import '../lock/lock_service.dart';
 import '../meals/meal_controller.dart';
 import '../prep/prep_controller.dart';
 import '../today/data/today_controller.dart';
@@ -50,6 +50,15 @@ Future<void> saveWidgetState(WidgetSnapshot state, DateTime now) async {
   await HomeWidget.updateWidget(qualifiedAndroidName: kWidgetProvider);
   await HomeWidget.scheduleWidgetUpdates(state.redrawTimes(now), qualifiedAndroidName: kWidgetProvider);
 }
+
+/// Puts the widget back to "Open OjasTrack", as before onboarding, so
+/// nothing erased stays on the home screen.
+Future<void> clearWidgetState() async {
+  await HomeWidget.saveWidgetData<String>(kWidgetStateKey, _empty);
+  await HomeWidget.updateWidget(qualifiedAndroidName: kWidgetProvider);
+}
+
+const _empty = '{}';
 
 /// Keeps the home-screen widget up to date while the app runs and hands its
 /// taps to the app. Android only; elsewhere it does nothing.
@@ -112,7 +121,17 @@ class HomeWidgetService {
     if (_disposed || !app.loaded || !today.loaded || clock.isPreviewing) return;
     final now = clock.now;
     final state = widgetStateOf(app, today, now);
-    if (state == null) return;
+    if (state == null) {
+      // No profile: not set up yet, or everything was just erased.
+      if (app.profile != null || _saved == _empty) return;
+      try {
+        await clearWidgetState();
+        _saved = _empty;
+      } on Object catch (e) {
+        debugPrint('Widget not cleared: $e');
+      }
+      return;
+    }
     final json = state.toJson();
     if (json == _saved) return;
     try {
@@ -202,11 +221,19 @@ Future<void> widgetActionInBackground(Uri? uri) async {
 }
 
 /// Carries out a widget button against the database, the same way the alert
-/// buttons do.
-Future<void> runWidgetAction(OjasDatabase db, WidgetAction action, DateTime now) => switch (action) {
-      WaterAction(:final ml) => logWaterNow(db, ml, now),
-      DoneAction(:final activityId, :final day) => markActivityDone(db, activityId, day),
-    };
+/// buttons do. Without a profile (not set up yet, or everything erased)
+/// the buttons do nothing.
+Future<void> runWidgetAction(OjasDatabase db, WidgetAction action, DateTime now) async {
+  final profile = await (db.select(db.profiles)
+        ..where((p) => p.deletedAt.isNull())
+        ..limit(1))
+      .getSingleOrNull();
+  if (profile == null) return;
+  await switch (action) {
+    WaterAction(:final ml) => logWaterNow(db, ml, now),
+    DoneAction(:final activityId, :final day) => markActivityDone(db, activityId, day),
+  };
+}
 
 /// Rebuilds the widget's state from the database the way the running app
 /// would, with the app's own controllers, then saves it. Owns [db]: it is
@@ -215,6 +242,7 @@ Future<void> refreshWidgetFrom(
   OjasDatabase db,
   DateTime now, {
   Future<void> Function(WidgetSnapshot snapshot, DateTime now) save = saveWidgetState,
+  Future<void> Function() clear = clearWidgetState,
   Duration timeout = const Duration(seconds: 12),
 }) async {
   final app = AppState(db);
@@ -234,7 +262,11 @@ Future<void> refreshWidgetFrom(
       today.wakeMin = profile.wakeMin;
     }
     final state = widgetStateOf(app, today, now);
-    if (state != null) await save(state, now);
+    if (state != null) {
+      await save(state, now);
+    } else if (profile == null) {
+      await clear();
+    }
   } finally {
     today.dispose();
     prep.dispose();

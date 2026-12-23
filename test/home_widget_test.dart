@@ -95,7 +95,7 @@ void main() {
     expect(s.nextItems.map((i) => i.title), containsAll(['Evening walk', 'Morning run']));
   });
 
-  test('widget buttons log water and tick off the activity', () async {
+  test('widget buttons log water and tick off the activity, once there is a profile', () async {
     final db = OjasDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final id = await ScheduleRepository(db).add(ActivitiesCompanion.insert(
@@ -106,6 +106,20 @@ void main() {
       repeat: RepeatKind.days,
     ));
     final now = DateTime(2026, 12, 23, 9, 5);
+
+    // Not set up yet, or everything erased: the buttons do nothing.
+    await runWidgetAction(db, const WaterAction(250), now);
+    await runWidgetAction(db, DoneAction(id, '2026-12-23'), now);
+    expect(await db.select(db.waterLogs).get(), isEmpty);
+    expect(await db.select(db.occurrences).get(), isEmpty);
+
+    await ProfileRepository(db).create(ProfilesCompanion.insert(
+      name: 'Test',
+      weightKg: 70,
+      heightCm: const Value(170),
+      goal: Goal.maintain,
+      activityLevel: ActivityLevel.light,
+    ));
     await runWidgetAction(db, const WaterAction(250), now);
     final logs = await db.select(db.waterLogs).get();
     expect(logs.single.ml, 250);
@@ -115,6 +129,18 @@ void main() {
     final o = await db.select(db.occurrences).getSingle();
     expect(o.activityId, id);
     expect(o.status, OccurrenceStatus.done);
+  });
+
+  test('with no profile, as after Erase all data, the widget is cleared', () async {
+    WidgetSnapshot? saved;
+    var cleared = 0;
+    await refreshWidgetFrom(
+      OjasDatabase(NativeDatabase.memory()),
+      DateTime.now(),
+      save: (s, _) async => saved = s,
+      clear: () async => cleared++,
+    );
+    expect((saved, cleared), (null, 1));
   });
 
   test('in the background the widget is rebuilt from the database', () async {

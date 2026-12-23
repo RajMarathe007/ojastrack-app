@@ -72,6 +72,7 @@ class AlertService extends ChangeNotifier {
   bool _again = false;
   bool _force = false;
   String? _applied;
+  bool _cleared = false;
   void Function()? _stopListening;
   AppLifecycleListener? _lifecycle;
 
@@ -214,7 +215,12 @@ class AlertService extends ChangeNotifier {
   }
 
   Future<void> _run() async {
-    if (_disposed || !ready) return;
+    if (_disposed) return;
+    if (!ready) {
+      if (app.loaded && app.profile == null) await _clearAll();
+      return;
+    }
+    _cleared = false;
     final plan = planAlerts(inputs(clock.now));
     upcoming = plan;
     notifyListeners();
@@ -248,6 +254,26 @@ class AlertService extends ChangeNotifier {
     } on Object catch (e, st) {
       _applied = null;
       debugPrint('Could not update alerts: $e\n$st');
+    }
+  }
+
+  /// No profile (everything was erased, or nothing is set up yet): no alert
+  /// planned before may still ring. Done once until there is a profile again.
+  Future<void> _clearAll() async {
+    if (upcoming.isNotEmpty) {
+      upcoming = const [];
+      notifyListeners();
+    }
+    if (_cleared || !engine.supported || clock.isPreviewing) return;
+    _cleared = true;
+    _applied = null;
+    try {
+      for (final p in await engine.pending()) {
+        await engine.cancel(p.id);
+      }
+    } on Object catch (e) {
+      _cleared = false;
+      debugPrint('Could not clear alerts: $e');
     }
   }
 

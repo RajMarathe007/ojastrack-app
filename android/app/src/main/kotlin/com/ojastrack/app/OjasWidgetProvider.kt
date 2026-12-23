@@ -104,12 +104,18 @@ class OjasWidgetProvider : HomeWidgetProvider() {
             views.setViewVisibility(R.id.done, View.GONE)
         }
 
-        views.setTextViewText(R.id.water_text, "${litres(waterMl)} of ${litres(waterGoalMl)} L water")
-        views.setProgressBar(R.id.water_bar, maxOf(waterGoalMl, 1), waterMl.coerceIn(0, maxOf(waterGoalMl, 1)), false)
-        views.setOnClickPendingIntent(
-            R.id.add_water,
-            HomeWidgetBackgroundIntent.getBroadcast(context, Uri.parse("ojastrack://widget/water?ml=250")),
-        )
+        // No goal means nothing to show yet: not set up, or everything erased.
+        if (waterGoalMl > 0) {
+            views.setViewVisibility(R.id.water_row, View.VISIBLE)
+            views.setTextViewText(R.id.water_text, "${litres(waterMl)} of ${litres(waterGoalMl)} L water")
+            views.setProgressBar(R.id.water_bar, waterGoalMl, waterMl.coerceIn(0, waterGoalMl), false)
+            views.setOnClickPendingIntent(
+                R.id.add_water,
+                HomeWidgetBackgroundIntent.getBroadcast(context, Uri.parse("ojastrack://widget/water?ml=250")),
+            )
+        } else {
+            views.setViewVisibility(R.id.water_row, View.GONE)
+        }
 
         if (state.optBoolean("proteinOn", false) && proteinGoalG > 0) {
             views.setViewVisibility(R.id.protein_row, View.VISIBLE)
