@@ -541,12 +541,10 @@ Future<void> _confirmErase(BuildContext context, AppState app) async {
   Navigator.of(context).popUntil((r) => r.isFirst);
   // Sign out of sync first, or the next sync would bring everything back.
   await sync?.signOut();
-  if (withBackups && backup != null) {
-    for (final b in [...backup.list]) {
-      await backup.delete(b);
-    }
-  }
   await app.eraseEverything();
+  // Afterwards, so no automatic backup starts again, and one being written
+  // now is finished first and then deleted too.
+  if (withBackups && backup != null) await backup.deleteAll();
 }
 
 Future<int?> _pickTime(BuildContext context, int minute) async {

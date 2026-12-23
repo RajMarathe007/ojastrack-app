@@ -131,12 +131,13 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
-  /// A tap on the home-screen widget opens Today (or the tab it names).
+  /// A tap on the home-screen widget opens Today (or the tab it names). A
+  /// screen that refuses to close keeps its place, and the tap does nothing.
   void _onWidgetTap() {
     final open = _widget?.opens.value;
     if (open == null || !mounted) return;
     _widget!.opens.value = null;
-    Navigator.of(context).popUntil((r) => r.isFirst);
+    if (!backToTabs(context)) return;
     _goTo(open.tab ?? HomeTab.today);
   }
 
@@ -146,7 +147,7 @@ class _HomeShellState extends State<HomeShell> {
     final tap = alerts?.taps.value;
     if (tap == null || !mounted) return;
     alerts!.taps.value = null;
-    Navigator.of(context).popUntil((r) => r.isFirst);
+    if (!backToTabs(context)) return;
     switch (tap.alert.kind) {
       case AlertKind.water:
         FuelScreen.view.value = FuelView.water;
@@ -332,4 +333,19 @@ class _NavItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Closes what is open above the tabs, as a tap on an alert or the widget
+/// does, but never a screen that refuses to close (a mock interview under
+/// way, a restore that is running): Navigator.popUntil alone would close
+/// those without asking. Returns whether the tabs are on top now.
+bool backToTabs(BuildContext context) {
+  final nav = Navigator.of(context);
+  nav.popUntil((r) => r.isFirst || r.popDisposition == RoutePopDisposition.doNotPop);
+  var onTop = true;
+  nav.popUntil((r) {
+    onTop = r.isFirst;
+    return true;
+  });
+  return onTop;
 }

@@ -444,6 +444,23 @@ class BackupService extends ChangeNotifier {
         }));
   }
 
+  /// Completes once the backup work started so far is done.
+  Future<void> get idle => _queue;
+
+  /// Deletes every backup on this phone, after one being written now is
+  /// done, so none is left behind (Erase all data).
+  Future<void> deleteAll() async {
+    await _ready;
+    _autoTimer?.cancel();
+    return _serial(() async {
+      _refresh();
+      for (final b in _list) {
+        _delete(b);
+      }
+      _refresh();
+    });
+  }
+
   /// Deletes [backup] from this phone.
   Future<void> delete(BackupInfo backup) async {
     await _ready;

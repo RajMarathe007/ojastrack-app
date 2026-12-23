@@ -168,6 +168,18 @@ void main() {
     expect((holds, held, heldAfter), (1, false, true));
   });
 
+  test('deleting every backup waits for one being written, and leaves none', () async {
+    await fillEverything(db);
+    await service.backUpNow();
+    final writing = service.backUpNow();
+    final listed = [...service.list];
+    await service.deleteAll();
+    await writing;
+    expect(listed, hasLength(1), reason: 'the one being written wasn’t listed yet');
+    expect(await service.backups(), isEmpty);
+    expect(Directory('${dir.path}/backups').listSync(), isEmpty);
+  });
+
   test('a backup picked from elsewhere restores from its bytes', () async {
     await fillEverything(db);
     final backup = await service.backUpNow();
