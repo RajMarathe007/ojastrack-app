@@ -148,6 +148,26 @@ void main() {
     expect((inside.count('water_logs'), inside.count('meal_logs')), (2, 0));
   });
 
+  test('a restore and what follows it run with sync on hold', () async {
+    await fillEverything(db);
+    final backup = await service.backUpNow();
+    var holds = 0;
+    var held = false;
+    service.holdSync = <T>(Future<T> Function() task) async {
+      holds++;
+      held = true;
+      try {
+        return await task();
+      } finally {
+        held = false;
+      }
+    };
+    bool? heldAfter;
+    service.afterRestore = () async => heldAfter = held;
+    await service.restore(file: backup.file);
+    expect((holds, held, heldAfter), (1, false, true));
+  });
+
   test('a backup picked from elsewhere restores from its bytes', () async {
     await fillEverything(db);
     final backup = await service.backUpNow();

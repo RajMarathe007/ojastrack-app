@@ -302,6 +302,18 @@ class HealthService extends ChangeNotifier {
   /// Puts the invitation on Today away for good.
   Future<void> dismissInvite() => app.setSetting(HealthKeys.inviteDismissed, true);
 
+  /// After a backup is restored: what was read since that backup is gone
+  /// from this phone, so this reads back to where the restored days end
+  /// (at least 30 days), and the next reads start from scratch too.
+  Future<void> rereadAfterRestore() async {
+    _readNow = null;
+    await app.setSetting(HealthKeys.lastRead, '');
+    if (_disposed || !on || repo.inMemory) return;
+    final newest = await repo.newestDay();
+    final since = newest == null ? 0 : (dayOf(clock.now).difference(parseDateKey(newest)).inHours / 24).round();
+    await sync(days: math.max(30, since + 2), force: true);
+  }
+
   /// Reads Health Connect and saves the last [days] days (by default since
   /// the last read, at least 3 and at most 30). Without [force] it waits
   /// [minGap] after the last read. A call while a read runs waits for it

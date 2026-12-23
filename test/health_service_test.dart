@@ -2,12 +2,14 @@ import 'dart:async' show Completer;
 import 'dart:ui' show AppLifecycleState;
 
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ojastrack/data/db/database.dart';
 import 'package:ojastrack/domain/body_types.dart';
 import 'package:ojastrack/domain/health_stats.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
+import 'package:ojastrack/features/health/health_repository.dart';
 import 'package:ojastrack/features/health/health_service.dart';
 import 'package:ojastrack/features/health/health_source.dart';
 
@@ -157,6 +159,56 @@ void main() {
     expect(logs, hasLength(3));
     expect([for (final l in logs) if (l.deletedAt == null) l.externalId], ['w1', null]);
     expect(logs.last.weightKg, 71.5, reason: 'the typed weigh-in is never changed');
+  });
+
+  test('the same reading is one weigh-in on every phone, however often it comes', () async {
+    final one = OjasDatabase(NativeDatabase.memory());
+    final two = OjasDatabase(NativeDatabase.memory());
+    final three = OjasDatabase(NativeDatabase.memory());
+    addTearDown(one.close);
+    addTearDown(two.close);
+    addTearDown(three.close);
+    final at = DateTime(2026, 12, 20, 7, 4, 31);
+    // Health Connect gives a reading its own id on each phone, and may
+    // hand the same one over twice.
+    expect(
+      await HealthRepository(one).importWeights([
+        WeightReading(at: at, kg: 72.34, id: 'phone-1'),
+        WeightReading(at: at, kg: 72.31, id: 'phone-1-again'),
+      ]),
+      1,
+    );
+    expect(await HealthRepository(two).importWeights([WeightReading(at: at, kg: 72.34, id: 'phone-2')]), 1);
+    final mine = await one.select(one.bodyLogs).getSingle();
+    final theirs = await two.select(two.bodyLogs).getSingle();
+    expect(mine.id, theirs.id, reason: 'so sync keeps one');
+    expect(mine.id, healthWeighInId(at, 72.3));
+
+    // One saved before under another id doesn't come in again.
+    await three.into(three.bodyLogs).insert(BodyLogsCompanion.insert(
+          day: '2026-12-20',
+          loggedAt: at,
+          weightKg: 72.3,
+          source: const Value(BodySource.health),
+          externalId: const Value('old'),
+        ));
+    expect(await HealthRepository(three).importWeights([WeightReading(at: at, kg: 72.3, id: 'new')]), 0);
+  });
+
+  test('after a restore it reads again, back to where the restored days end', () async {
+    await openRig();
+    await r.health.connect();
+    expect(source.stepReads, hasLength(30));
+    // The restored backup's days end 44 days ago.
+    await r.db.delete(r.db.healthDays).go();
+    await r.db.into(r.db.healthDays).insert(HealthDaysCompanion.insert(
+          day: dateKey(r.daysAgo(44)),
+          readAt: r.daysAgo(44),
+          steps: const Value(6000),
+        ));
+    await r.health.rereadAfterRestore();
+    expect(source.stepReads, hasLength(30 + 46));
+    expect(r.health.lastRead, isNotNull);
   });
 
   test('reads on its own at most every 15 minutes; Read now always reads', () async {

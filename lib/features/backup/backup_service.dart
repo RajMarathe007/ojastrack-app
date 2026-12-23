@@ -121,6 +121,10 @@ class BackupService extends ChangeNotifier {
   /// place to reset sync, for one.
   Future<void> Function()? afterRestore;
 
+  /// Runs the restore itself and [afterRestore] with sync on hold, so no
+  /// sync run writes into the data while it is replaced. app.dart sets it.
+  Future<T> Function<T>(Future<T> Function() task) holdSync = _runNow;
+
   /// Wraps the share sheet, which takes the app away for a while, so app
   /// lock counts that trip as the app's own screen. app.dart sets it.
   Future<T> Function<T>(Future<T> flow) suspend = _passThrough;
@@ -414,25 +418,27 @@ class BackupService extends ChangeNotifier {
               'There’s no room for a safety backup, so nothing was restored. Free up some space and try again.',
             );
           }
-          BackupSummary? restored;
-          try {
-            await _read(file, bytes, (codec, input) async => restored = await codec.restore(input));
-          } on Object {
-            // Nothing changed, so the safety backup isn't needed. Once the
-            // restore went through it stays, even if closing the file failed.
-            if (restored == null) {
-              _delete(safety);
-              _refresh();
-              rethrow;
+          final summary = await holdSync(() async {
+            BackupSummary? restored;
+            try {
+              await _read(file, bytes, (codec, input) async => restored = await codec.restore(input));
+            } on Object {
+              // Nothing changed, so the safety backup isn't needed. Once the
+              // restore went through it stays, even if closing the file failed.
+              if (restored == null) {
+                _delete(safety);
+                _refresh();
+                rethrow;
+              }
             }
-          }
-          final summary = restored!;
-          PhotoStore.clearCache();
-          try {
-            await afterRestore?.call();
-          } on Object catch (e) {
-            debugPrint('After restore: $e');
-          }
+            PhotoStore.clearCache();
+            try {
+              await afterRestore?.call();
+            } on Object catch (e) {
+              debugPrint('After restore: $e');
+            }
+            return restored!;
+          });
           _refresh();
           return summary;
         }));
@@ -569,3 +575,5 @@ class BackupScope extends InheritedNotifier<BackupService> {
 
 /// With no app lock to tell, a flow just runs.
 Future<T> _passThrough<T>(Future<T> flow) => flow;
+
+Future<T> _runNow<T>(Future<T> Function() task) => task();

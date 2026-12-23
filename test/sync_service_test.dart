@@ -323,6 +323,47 @@ void main() {
     expect(server.syncBodies[before]['device_id'], isNot(device));
   });
 
+  test('a restore holds sync: a run going stops first, none starts during it, one runs after', () async {
+    final sync = await signedIn(changeDelay: const Duration(minutes: 5));
+    final slow = Completer<void>();
+    server.intercept = (req) async {
+      if (req.url.path == '/v1/sync' && !slow.isCompleted) await slow.future;
+      return null;
+    };
+    await WaterRepository(db).add('2026-12-21', 250, DateTime(2026, 12, 21, 9));
+    final going = sync.syncNow();
+    await waitUntil('a run going', () => sync.status == SyncStatus.syncing);
+
+    final began = Completer<void>();
+    final gate = Completer<void>();
+    final restore = sync.pausedFor(() async {
+      began.complete();
+      await gate.future;
+      return 7;
+    });
+    await began.future;
+    expect(sync.status, isNot(SyncStatus.syncing), reason: 'the run going was stopped first');
+    await going;
+    server.intercept = null;
+    final calls = server.syncCalls;
+
+    // A tap on Sync now and a change while the restore runs start nothing.
+    await sync.syncNow();
+    await WaterRepository(db).add('2026-12-21', 300, DateTime(2026, 12, 21, 10));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(server.syncCalls, calls);
+
+    gate.complete();
+    expect(await restore, 7);
+    await waitUntil('ran after', () => server.syncCalls > calls && sync.status == SyncStatus.idle);
+
+    // A restore that fails lets go of sync too.
+    await expectLater(sync.pausedFor<void>(() async => throw StateError('no')), throwsStateError);
+    final after = server.syncCalls;
+    await sync.syncNow();
+    expect(server.syncCalls, greaterThan(after));
+  });
+
   test('a server check tells awake, asleep, wrong and unreachable apart', () async {
     final sync = open();
     await sync.start();

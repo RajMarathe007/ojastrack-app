@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../data/db/database.dart';
 import '../../domain/body_types.dart';
@@ -155,21 +156,49 @@ class HealthRepository {
   static bool _sameSecond(DateTime? a, DateTime? b) =>
       a == null || b == null ? a == b : a.millisecondsSinceEpoch ~/ 1000 == b.millisecondsSinceEpoch ~/ 1000;
 
+  /// The latest day with something read, or null.
+  Future<String?> newestDay() async {
+    final db = _db;
+    if (db == null) return null;
+    final row = await (db.select(db.healthDays)
+          ..where((h) => h.deletedAt.isNull())
+          ..orderBy([(h) => OrderingTerm.desc(h.day)])
+          ..limit(1))
+        .getSingleOrNull();
+    return row?.day;
+  }
+
   /// Adds new weigh-ins from Health Connect, rounded to 0.1 kg like typed
   /// ones. A reading brought in before is skipped, even when you deleted it
   /// since, and so is any reading on a day with a weigh-in you typed: yours
-  /// always wins and is never changed. Returns how many were added; always
-  /// none in memory (see [HealthRepository.memory]).
+  /// always wins and is never changed. Each one's row id comes from the
+  /// reading itself ([healthWeighInId]), so the same reading read on two
+  /// phones, or again after a restore, is one weigh-in once they sync.
+  /// Returns how many were added; always none in memory (see
+  /// [HealthRepository.memory]).
   Future<int> importWeights(Iterable<WeightReading> readings) async {
     final db = _db;
     if (db == null) return 0;
     return db.transaction(() async {
       final list = [for (final r in readings) if (r.id.isNotEmpty && r.kg > 0) r]..sort((a, b) => a.at.compareTo(b.at));
       if (list.isEmpty) return 0;
-      final known = <String>{
-        for (final row in await (db.select(db.bodyLogs)..where((b) => b.externalId.isIn([for (final r in list) r.id])))
-            .get())
-          ?row.externalId,
+      // What is here already, deleted or not: by Health Connect's id on
+      // this phone, by the reading's own row id, or by time and weight.
+      final found = await (db.select(db.bodyLogs)
+            ..where((b) =>
+                b.externalId.isIn([for (final r in list) r.id]) |
+                b.id.isIn([for (final r in list) healthWeighInId(r.at, r.kg)]) |
+                (b.source.equals(BodySource.health) &
+                    b.loggedAt.isBetweenValues(
+                      list.first.at.subtract(const Duration(seconds: 1)),
+                      list.last.at.add(const Duration(seconds: 1)),
+                    ))))
+          .get();
+      final known = {for (final row in found) ?row.externalId};
+      final ids = {for (final row in found) row.id};
+      final seen = {
+        for (final row in found)
+          if (row.source == BodySource.health) _readingKey(row.loggedAt, row.weightKg),
       };
       final days = {for (final r in list) dateKey(r.at)};
       final typed = {
@@ -181,8 +210,11 @@ class HealthRepository {
       var added = 0;
       for (final r in list) {
         final day = dateKey(r.at);
-        if (known.contains(r.id) || typed.contains(day)) continue;
+        final id = healthWeighInId(r.at, r.kg);
+        final reading = _readingKey(r.at, r.kg);
+        if (known.contains(r.id) || ids.contains(id) || seen.contains(reading) || typed.contains(day)) continue;
         await db.into(db.bodyLogs).insert(BodyLogsCompanion.insert(
+              id: Value(id),
               day: day,
               loggedAt: r.at,
               weightKg: (r.kg * 10).round() / 10,
@@ -190,6 +222,8 @@ class HealthRepository {
               externalId: Value(r.id),
             ));
         known.add(r.id);
+        ids.add(id);
+        seen.add(reading);
         added++;
       }
       return added;
@@ -199,3 +233,12 @@ class HealthRepository {
   /// Stops telling listeners about days kept in memory.
   void dispose() => _memoryChanges.close();
 }
+
+/// The row id of a weigh-in read from Health Connect: the same on every
+/// phone for the same reading (its second, and its weight to 0.1 kg).
+String healthWeighInId(DateTime at, double kg) => const Uuid().v5(_weighInSpace, _readingKey(at, kg));
+
+/// Where [healthWeighInId] ids come from; any fixed id would do.
+const _weighInSpace = '5d0f6c2a-8a41-4b7e-9c35-1e2f7a6b3d90';
+
+String _readingKey(DateTime at, double kg) => '${at.millisecondsSinceEpoch ~/ 1000}/${(kg * 10).round()}';

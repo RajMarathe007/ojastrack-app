@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:ojastrack/data/db/database.dart';
 import 'package:ojastrack/data/repositories.dart';
 import 'package:ojastrack/data/rows.dart';
+import 'package:ojastrack/domain/body_types.dart';
 import 'package:ojastrack/domain/nutrition.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/settings.dart';
@@ -573,6 +574,72 @@ void main() {
     await b.sync();
     expect(await contents(b.db), await contents(a.db));
     expect((await b.db.select(b.db.occurrences).get()).single.status, OccurrenceStatus.done);
+  });
+
+  test('a restore keeps what another phone does after it, before its first run', () async {
+    final a = await Phone.signIn(server);
+    final b = await Phone.signIn(server);
+    final walk = await ScheduleRepository(a.db).add(ActivitiesCompanion.insert(
+      title: 'Morning walk',
+      category: KCategory.routine,
+      startMin: 7 * 60,
+      durationMin: 30,
+      repeat: RepeatKind.days,
+    ));
+    await a.sync();
+    await b.sync();
+
+    // A restores a backup that marks the walk done on the 21st.
+    await ScheduleRepository(a.db).setOutcome(walk, '2026-12-21', status: OccurrenceStatus.done);
+    final at = nowSeconds() + 60;
+    await SyncEngine.claimRestore(a.db, now: fromUnixSeconds(at));
+
+    // Before A's first run, B logs water and marks that day missed.
+    final w = await WaterRepository(b.db).add('2026-12-22', 500, DateTime(2026, 12, 22, 8));
+    await edit(b.db, 'water_logs', w, {}, at + 30);
+    await ScheduleRepository(b.db).setOutcome(walk, '2026-12-21', status: OccurrenceStatus.missed);
+    await b.db.customStatement('UPDATE occurrences SET updated_at = ?', [at + 30]);
+    await b.sync();
+
+    final restored = await a.sync();
+    expect(restored.buried, 0, reason: 'nothing here was taken away by the restore');
+    await b.sync();
+
+    expect(await contents(b.db), await contents(a.db));
+    final water = await a.db.select(a.db.waterLogs).get();
+    expect(water.single.deletedAt, isNull, reason: 'the water logged after the restore stays');
+    expect((await a.db.select(a.db.occurrences).get()).single.status, OccurrenceStatus.missed);
+  });
+
+  test('a restore leaves what Samsung Health read since the backup', () async {
+    final a = await Phone.signIn(server);
+    final b = await Phone.signIn(server);
+    // Since A's backup, B read a day and a weigh-in, and logged water.
+    await b.db.into(b.db.healthDays).insert(HealthDaysCompanion.insert(
+          day: '2026-12-22',
+          readAt: DateTime(2026, 12, 22, 21),
+          steps: const Value(8400),
+        ));
+    await b.db.into(b.db.bodyLogs).insert(BodyLogsCompanion.insert(
+          day: '2026-12-22',
+          loggedAt: DateTime(2026, 12, 22, 7),
+          weightKg: 72.3,
+          source: const Value(BodySource.health),
+          externalId: const Value('hc-1'),
+        ));
+    final w = await WaterRepository(b.db).add('2026-12-22', 500, DateTime(2026, 12, 22, 8));
+    await b.sync();
+
+    // A restores a backup that has none of them.
+    await SyncEngine.claimRestore(a.db, now: fromUnixSeconds(nowSeconds() + 60));
+    final restored = await a.sync();
+    expect(restored.buried, 1, reason: 'only the water goes');
+    await b.sync();
+
+    expect(await contents(b.db), await contents(a.db));
+    expect((await a.db.select(a.db.healthDays).get()).single.deletedAt, isNull);
+    expect((await a.db.select(a.db.bodyLogs).get()).single.deletedAt, isNull);
+    expect((await (b.db.select(b.db.waterLogs)..where((x) => x.id.equals(w))).getSingle()).deletedAt, isNotNull);
   });
 
   test('signing in again forgets an unfinished restore', () async {

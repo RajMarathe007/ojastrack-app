@@ -171,6 +171,8 @@ class SyncService extends ChangeNotifier {
   bool _started = false;
   bool _disposed = false;
   bool _deleting = false;
+  int _holds = 0;
+  bool _heldBack = false;
   int _generation = 0;
   Future<void>? _running;
   bool _again = false;
@@ -426,6 +428,24 @@ class SyncService extends ChangeNotifier {
     if (signedIn) _plan(_now(), byChange: false);
   }
 
+  /// Runs [task] with sync on hold: a run that is going stops first, and
+  /// none starts until [task] is over; one that was asked for meanwhile
+  /// then goes ahead. A restore goes through here, so no sync run writes
+  /// into the data while it is replaced.
+  Future<T> pausedFor<T>(Future<T> Function() task) async {
+    _holds++;
+    try {
+      await _stopRun();
+      return await task();
+    } finally {
+      _holds--;
+      if (_holds == 0 && _heldBack) {
+        _heldBack = false;
+        _plan(_now(), byChange: false);
+      }
+    }
+  }
+
   void _resumed() => _plan(_now(), byChange: false);
 
   /// Leaving the app with changes waiting: send them while it still can.
@@ -482,6 +502,10 @@ class SyncService extends ChangeNotifier {
 
   Future<void> _sync() {
     if (!signedIn || _disposed || _deleting) return Future.value();
+    if (_holds > 0) {
+      _heldBack = true;
+      return Future.value();
+    }
     final running = _running;
     if (running != null) {
       _again = true;

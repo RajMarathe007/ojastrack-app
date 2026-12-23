@@ -79,8 +79,14 @@ class _OjasAppState extends State<OjasApp> {
   late final _health = HealthService(app: _app, clock: _clock);
   late final _lock = LockService(app: _app, clock: _clock);
   late final _backup = BackupService(_app.db, _clock, folder: appBackupFolder())
-    // A restore becomes the copy that sync keeps, instead of being undone.
-    ..afterRestore = _sync.resetAfterRestore
+    // No sync run writes into a restore while it happens, and afterwards
+    // the restored data is the copy that sync keeps, instead of being undone.
+    ..holdSync = _sync.pausedFor
+    ..afterRestore = () async {
+      await _sync.resetAfterRestore();
+      // What Samsung Health had since the backup is read again.
+      _health.rereadAfterRestore().ignore();
+    }
     // The share sheet is the app's own screen: going there doesn't lock it.
     ..suspend = _lock.suspendWhile;
   final _navigator = GlobalKey<NavigatorState>();

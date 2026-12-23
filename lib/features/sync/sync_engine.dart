@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories.dart';
 import '../../data/rows.dart';
+import '../../domain/body_types.dart' show BodySource;
 import '../../domain/settings.dart';
 import 'sync_api.dart';
 
@@ -142,10 +143,10 @@ class SyncEngine {
     _seenFrom = toUnixSeconds(_now()) - margin.inSeconds;
     final report = SyncReport();
     final deviceId = await deviceIdOf(db);
-    final restoring = await _readInt(db, SyncKeys.restore) != null;
+    final restoreAt = await _readInt(db, SyncKeys.restore);
     await _push(deviceId, report, onProgress);
-    await _pull(deviceId, report, onProgress, restoring: restoring);
-    if (restoring) {
+    await _pull(deviceId, report, onProgress, restoreAt: restoreAt);
+    if (restoreAt != null) {
       // The rows the restore took away, marked deleted while pulling.
       if (report.buried > 0) await _push(deviceId, report, onProgress);
       await (db.delete(db.appSettings)..where((s) => s.key.equals(SyncKeys.restore))).go();
@@ -245,14 +246,14 @@ class SyncEngine {
     String deviceId,
     SyncReport report,
     void Function(SyncProgress)? onProgress, {
-    bool restoring = false,
+    int? restoreAt,
   }) async {
     var cursor = await _readInt(db, SyncKeys.cursor) ?? 0;
     while (true) {
       final page = await api.sync(deviceId: deviceId, cursor: cursor, limit: pageSize);
       report.pages++;
       await db.transaction(() async {
-        report.applied += await _apply(page.changes, report, restoring: restoring);
+        report.applied += await _apply(page.changes, report, restoreAt: restoreAt);
         // Saved with the rows: a page is either applied and passed, or neither.
         await _put(db, SyncKeys.cursor, page.cursor);
       });
@@ -266,10 +267,12 @@ class SyncEngine {
   }
 
   /// Writes the changes that are newer than this phone's copy; returns how
-  /// many were written. While [restoring], a row this phone doesn't have was
-  /// taken away by the restore: it is stored as deleted, to be sent back,
-  /// instead of coming back.
-  Future<int> _apply(List<SyncChange> changes, SyncReport report, {bool restoring = false}) async {
+  /// many were written. After a restore stamped at second [restoreAt], a
+  /// row this phone doesn't have that is no newer than the restore was
+  /// taken away by it: it is stored as deleted, to be sent back, instead of
+  /// coming back. One written later, on another phone, is new and is kept,
+  /// and so is what was read from Samsung Health ([_readFromHealth]).
+  Future<int> _apply(List<SyncChange> changes, SyncReport report, {int? restoreAt}) async {
     final byTable = <String, Map<String, SyncChange>>{};
     for (final c in changes) {
       final table = _tables[c.table];
@@ -297,7 +300,7 @@ class SyncEngine {
           continue;
         }
         final mine = local[c.id];
-        if (restoring && mine == null) {
+        if (restoreAt != null && mine == null && c.updatedAt <= restoreAt && !_readFromHealth(table, row)) {
           final tomb = c.deleted ? null : _bury(table, key, row, c.updatedAt);
           if (tomb != null && !await _clashes(table, key, tomb) && await _write(table, [tomb], report) > 0) {
             report.buried++;
@@ -326,6 +329,12 @@ class SyncEngine {
     }
     return written;
   }
+
+  /// Rows read from Samsung Health: Health Connect, not a backup, is where
+  /// they come from, so a restore doesn't take them away.
+  bool _readFromHealth(TableInfo<Table, dynamic> table, Map<String, Object?> row) =>
+      table.actualTableName == db.healthDays.actualTableName ||
+      (table.actualTableName == db.bodyLogs.actualTableName && row['source'] == BodySource.health);
 
   /// [row] marked deleted, stamped after the server's copy so it wins there
   /// too; null for a table without deletes (settings: the restored ones were
