@@ -91,6 +91,7 @@ double devInitialScroll() =>
 /// weight trend, `?open=weighin` the weigh-in sheet, `?open=backup` backup
 /// and export, `?open=sync` cloud sync, `?open=interviews` the applications,
 /// `?open=mock` a mock interview, `?open=whatsnew` the news sheet,
+/// `?open=quote` the opening quote (it stays until tapped),
 /// `?open=health` Samsung Health, `?open=emoji` the picture gallery,
 /// `?open=figures` every exercise's figure, `?open=review` the week's
 /// review, `?open=reviews` the past reviews, `?open=voice` voice logging.

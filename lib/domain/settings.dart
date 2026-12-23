@@ -229,10 +229,14 @@ const deviceOnlyPrefixes = ['lock_', 'sync_', 'backup_', 'health_'];
 /// (OjasDatabase.giveSpaceBack).
 const vacuumFailedKey = 'db_vacuum_failed';
 
+/// Which opening quotes this phone has shown in the current round
+/// (QuoteBag in lib/domain/quotes.dart), so none comes back before the rest.
+const quoteBagKey = 'quote_bag';
+
 /// Single setting keys that stay on this phone: whether the app has asked
-/// for permission to notify is a question for each phone, and so is its
-/// own database file.
-const deviceOnlyKeys = {AlertPrefs.keyAsked, vacuumFailedKey};
+/// for permission to notify is a question for each phone, and so are its
+/// own database file and the quotes it has shown.
+const deviceOnlyKeys = {AlertPrefs.keyAsked, vacuumFailedKey, quoteBagKey};
 
 /// Whether the setting [key] belongs to this phone alone.
 bool isDeviceOnlySetting(String key) => deviceOnlyKeys.contains(key) || deviceOnlyPrefixes.any(key.startsWith);

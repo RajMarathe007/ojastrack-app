@@ -17,6 +17,7 @@ import '../prep/prep_controller.dart';
 import '../prep/prep_screen.dart';
 import '../prep/revision_screen.dart' show openRevision;
 import '../progress/progress_screen.dart';
+import '../quotes/quote_gate.dart';
 import '../review/review_flow_screen.dart' show openWeekReview;
 import '../today/today_screen.dart';
 import '../train/session_screen.dart' show openWorkout;
@@ -101,7 +102,10 @@ class _HomeShellState extends State<HomeShell> {
         if (mounted) showWhatsNew(context);
       });
     } else if (!(kShowTimePreview && q.containsKey('open'))) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        // The opening quote first, when one is due, then the news.
+        await QuoteGate.settled(context);
         if (mounted) maybeShowWhatsNew(context);
       });
     }

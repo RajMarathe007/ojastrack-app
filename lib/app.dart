@@ -22,6 +22,7 @@ import 'features/prep/prep_controller.dart';
 import 'features/prep/revision_screen.dart' show openRevision;
 import 'features/profile/onboarding_screen.dart';
 import 'features/profile/profile_inputs.dart';
+import 'features/quotes/quote_gate.dart';
 import 'features/review/review_controller.dart';
 import 'features/shell/home_shell.dart';
 import 'features/sync/sync_service.dart';
@@ -33,13 +34,17 @@ import 'features/widget/home_widget_service.dart';
 import 'state/app_state.dart';
 
 class OjasApp extends StatefulWidget {
-  const OjasApp({super.key, this.database, this.alertEngine});
+  const OjasApp({super.key, this.database, this.alertEngine, this.quotes = true});
 
   /// Injected in tests; the real app opens the on-device database.
   final OjasDatabase? database;
 
   /// Injected in tests; the real app uses Android notifications.
   final AlertEngine? alertEngine;
+
+  /// Whether a quote greets you as the app opens (QuoteGate). Tests that
+  /// open the whole app can turn it off.
+  final bool quotes;
 
   @override
   State<OjasApp> createState() => _OjasAppState();
@@ -142,7 +147,9 @@ class _OjasAppState extends State<OjasApp> {
           themeAnimationDuration: const Duration(milliseconds: 1200),
           themeAnimationCurve: Curves.easeInOut,
           builder: (context, child) => PhonePreviewFrame(child: LockGate(child: child!)),
-          home: const _Root(),
+          // Under the lock gate, so the quote always comes after the lock,
+          // and after the screen a tapped alert or the widget opens.
+          home: QuoteGate(enabled: widget.quotes, taps: [_alerts.taps, _widget.opens], child: const _Root()),
         ),
       ),
     );
