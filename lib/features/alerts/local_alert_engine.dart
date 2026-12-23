@@ -173,6 +173,9 @@ class LocalAlertEngine implements AlertEngine {
 
   @override
   Future<void> cancel(int id) => _plugin.cancel(id: id);
+
+  @override
+  Future<void> cancelAll() => _plugin.cancelAll();
 }
 
 /// Activities and timers pop up over what you're doing; check-ins ring and
@@ -254,8 +257,9 @@ Future<void> alertButtonInBackground(NotificationResponse response) async {
   tellAppAlertsChanged();
   if (redraw) {
     try {
-      // Closes the database when done.
-      await refreshWidgetFrom(db, DateTime.now());
+      // Plans the alerts again too, in case the app is closed. Closes the
+      // database when done.
+      await refreshWidgetFrom(db, DateTime.now(), alerts: LocalAlertEngine());
       return;
     } on Object catch (e) {
       debugPrint('Widget not redrawn: $e');

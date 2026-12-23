@@ -6,9 +6,9 @@ import 'core/widgets/ambient_background.dart';
 import 'core/widgets/phone_preview_frame.dart';
 import 'data/db/database.dart';
 import 'data/photo_store.dart';
-import 'domain/alerts.dart' show AlertKind, interviewAlerts, reviewAlerts;
 import 'features/alerts/alert_engine.dart';
 import 'features/alerts/alert_service.dart';
+import 'features/alerts/alert_sources.dart';
 import 'features/backup/backup_service.dart';
 import 'features/body/body_controller.dart';
 import 'features/interviews/interviews_controller.dart';
@@ -63,15 +63,7 @@ class _OjasAppState extends State<OjasApp> {
     today: _today,
     clock: _clock,
     engine: widget.alertEngine ?? AlertEngine.forPlatform(),
-    sources: [
-      AlertSource(_interviews, (now, settings) => interviewAlerts(_interviews.reminders(now), settings, now)),
-      AlertSource(
-        _reviews,
-        (now, settings) => reviewAlerts(_reviews.doneWeekStarts, settings, now),
-        // A snoozed reminder goes once that week is reviewed.
-        stale: (a) => a.kind == AlertKind.review && a.day != null && _reviews.doneWeekStarts.contains(a.day),
-      ),
-    ],
+    sources: featureAlertSources(_interviews, _reviews),
   );
   late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock);
   late final _body = BodyController(_app, _clock);

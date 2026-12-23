@@ -13,9 +13,14 @@ import '../../domain/schedule_types.dart';
 import '../../state/app_state.dart';
 import '../alerts/alert_actions.dart';
 import '../alerts/alert_bridge.dart';
+import '../alerts/alert_engine.dart';
+import '../alerts/alert_service.dart';
+import '../alerts/alert_sources.dart';
+import '../interviews/interviews_controller.dart';
 import '../lock/lock_service.dart';
 import '../meals/meal_controller.dart';
 import '../prep/prep_controller.dart';
+import '../review/review_controller.dart';
 import '../today/data/today_controller.dart';
 import '../train/training_controller.dart';
 import '../water/water_controller.dart';
@@ -214,7 +219,7 @@ Future<void> widgetActionInBackground(Uri? uri) async {
   }
   tellAppAlertsChanged();
   try {
-    await refreshWidgetFrom(db, now);
+    await refreshWidgetFrom(db, now, alerts: AlertEngine.forPlatform());
   } on Object catch (e) {
     debugPrint('Widget not redrawn: $e');
   }
@@ -232,11 +237,15 @@ Future<void> runWidgetAction(OjasDatabase db, WidgetAction action, DateTime now)
 }
 
 /// Rebuilds the widget's state from the database the way the running app
-/// would, with the app's own controllers, then saves it. Owns [db]: it is
-/// closed at the end.
+/// would, with the app's own controllers, then saves it. With [alerts] it
+/// also plans the alerts again, as the app does after a change: a button
+/// tapped while the app is closed would otherwise leave check-ins and
+/// snoozed alerts planned from the old numbers. Owns [db]: it is closed at
+/// the end.
 Future<void> refreshWidgetFrom(
   OjasDatabase db,
   DateTime now, {
+  AlertEngine? alerts,
   Future<void> Function(WidgetSnapshot snapshot, DateTime now) save = saveWidgetState,
   Future<void> Function() clear = clearWidgetState,
   Duration timeout = const Duration(seconds: 12),
@@ -248,22 +257,38 @@ Future<void> refreshWidgetFrom(
   final training = TrainingController(db, clock);
   final prep = PrepController(db, clock);
   final today = TodayController(db, clock, water, meals, training, prep);
-  bool ready() => app.loaded && today.loaded && water.loaded && meals.loaded && training.loaded && prep.loaded;
+  final interviews = InterviewsController(db, clock);
+  final reviews = ReviewController(db, clock);
+  bool ready() =>
+      app.loaded &&
+      today.loaded &&
+      water.loaded &&
+      meals.loaded &&
+      training.loaded &&
+      prep.loaded &&
+      interviews.loaded &&
+      reviews.loaded;
   try {
-    await _whenReady([app, today, water, meals, training, prep], ready, timeout);
+    await _whenReady([app, today, water, meals, training, prep, interviews, reviews], ready, timeout);
     final profile = app.profile;
     if (profile != null) {
       // As app.dart does: free time ends at bedtime.
       today.dayEndMin = profile.sleepMin < 12 * 60 ? 24 * 60 - 1 : profile.sleepMin;
       today.wakeMin = profile.wakeMin;
     }
-    final state = widgetStateOf(app, today, now);
-    if (state != null) {
-      await save(state, now);
-    } else if (profile == null) {
-      await clear();
+    try {
+      final state = widgetStateOf(app, today, now);
+      if (state != null) {
+        await save(state, now);
+      } else if (profile == null) {
+        await clear();
+      }
+    } finally {
+      if (alerts != null) await _planAlerts(app, today, clock, alerts, featureAlertSources(interviews, reviews));
     }
   } finally {
+    reviews.dispose();
+    interviews.dispose();
     today.dispose();
     prep.dispose();
     training.dispose();
@@ -278,6 +303,25 @@ Future<void> refreshWidgetFrom(
     } on Object {
       // Already closed.
     }
+  }
+}
+
+/// One planning pass without the app (see AlertService.background).
+Future<void> _planAlerts(
+  AppState app,
+  TodayController today,
+  OjasClock clock,
+  AlertEngine engine,
+  List<AlertSource> sources,
+) async {
+  final alerts = AlertService(app: app, today: today, clock: clock, engine: engine, sources: sources, background: true);
+  try {
+    alerts.access = await engine.access();
+    await alerts.sync(force: true);
+  } on Object catch (e) {
+    debugPrint('Alerts not planned again: $e');
+  } finally {
+    alerts.dispose();
   }
 }
 

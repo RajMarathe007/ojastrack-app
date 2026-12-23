@@ -81,6 +81,9 @@ abstract class AlertEngine {
 
   Future<void> cancel(int id);
 
+  /// Takes away every alert: the planned ones and those already showing.
+  Future<void> cancelAll();
+
   static AlertEngine forPlatform() =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android ? LocalAlertEngine() : const NoAlertEngine();
 }
@@ -121,4 +124,7 @@ class NoAlertEngine implements AlertEngine {
 
   @override
   Future<void> cancel(int id) async {}
+
+  @override
+  Future<void> cancelAll() async {}
 }

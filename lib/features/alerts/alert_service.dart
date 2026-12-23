@@ -38,6 +38,7 @@ class AlertService extends ChangeNotifier {
     required this.engine,
     this.sources = const [],
     this.debounce = const Duration(milliseconds: 600),
+    this.background = false,
   });
 
   final AppState app;
@@ -46,6 +47,12 @@ class AlertService extends ChangeNotifier {
   final AlertEngine engine;
   final List<AlertSource> sources;
   final Duration debounce;
+
+  /// A single pass for a widget or alert button, run while the app may be
+  /// closed (see refreshWidgetFrom): it asks for nothing, as there is no
+  /// screen to ask from, and leaves the timers' alerts alone, since only
+  /// the open app knows its timers.
+  final bool background;
 
   AlertAccess access = AlertAccess.unknown;
 
@@ -227,7 +234,7 @@ class AlertService extends ChangeNotifier {
     notifyListeners();
     // The time preview in debug builds only changes what the app shows.
     if (!engine.supported || clock.isPreviewing) return;
-    if (!app.settings.alerts.asked) await _askOnce();
+    if (!app.settings.alerts.asked && !background) await _askOnce();
     // Outcomes, logs and the master switch count too: they can make a
     // snoozed alert pointless without changing the plan.
     final signature = [
@@ -242,7 +249,7 @@ class AlertService extends ChangeNotifier {
       final pending = await engine.pending();
       final wanted = {for (final a in plan) a.id};
       for (final p in pending) {
-        if (p.id == AlertIds.test) continue;
+        if (p.id == AlertIds.test || (background && AlertIds.isTimer(p.id))) continue;
         final stale = AlertIds.isSnooze(p.id) ? _snoozeIsStale(p) : !wanted.contains(p.id);
         if (stale) await engine.cancel(p.id);
       }
@@ -269,9 +276,8 @@ class AlertService extends ChangeNotifier {
     _cleared = true;
     _applied = null;
     try {
-      for (final p in await engine.pending()) {
-        await engine.cancel(p.id);
-      }
+      // The ones already showing too: what they say was erased.
+      await engine.cancelAll();
     } on Object catch (e) {
       _cleared = false;
       debugPrint('Could not clear alerts: $e');

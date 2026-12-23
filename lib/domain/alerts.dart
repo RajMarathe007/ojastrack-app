@@ -64,6 +64,9 @@ abstract final class AlertIds {
   static int snooze(String key) => _snoozeBase + _hash(key) % (1 << 28);
   static bool isSnooze(int id) => id >= _snoozeBase;
 
+  /// The timers' own alerts, whose state lives only in the open app.
+  static bool isTimer(int id) => id == focusEnd || id == breakEnd || id == restEnd;
+
   /// Small multiplier so the numbers stay exact on the web too.
   static int _hash(String s) {
     var h = 7;

@@ -26,6 +26,8 @@ import 'package:ojastrack/features/prep/prep_controller.dart';
 import 'package:ojastrack/features/today/data/today_controller.dart';
 import 'package:ojastrack/features/train/training_controller.dart';
 import 'package:ojastrack/features/water/water_controller.dart';
+import 'package:ojastrack/features/widget/home_widget_service.dart';
+import 'package:ojastrack/features/widget/widget_snapshot.dart';
 import 'package:ojastrack/state/app_state.dart';
 
 import 'revision_screen_test.dart' show settle, until, waitFor;
@@ -82,6 +84,12 @@ class FakeEngine implements AlertEngine {
     cancelled.add(id);
     pendingById.remove(id);
   }
+
+  @override
+  Future<void> cancelAll() async {
+    pendingById.clear();
+    shown.clear();
+  }
 }
 
 /// The app's state on an in-memory database, with only activity alerts on.
@@ -96,9 +104,9 @@ class Rig {
   late final AlertService alerts;
   final engine = FakeEngine();
 
-  static Future<Rig> open() async {
+  static Future<Rig> open({OjasDatabase? database}) async {
     final r = Rig();
-    r.app = AppState(OjasDatabase(NativeDatabase.memory()));
+    r.app = AppState(database ?? OjasDatabase(NativeDatabase.memory()));
     r.clock = OjasClock();
     final db = r.app.db;
     r.water = WaterController(db, r.clock);
@@ -359,15 +367,45 @@ void main() {
     expect(e.scheduled.length, sent + 1, reason: 'only that one is scheduled again');
   });
 
-  test('erasing everything takes every scheduled alert away', () async {
+  test('erasing everything takes every alert away, planned or showing', () async {
     final r = await Rig.open();
     addTearDown(r.close);
     await r.addSoon('Gym');
     await r.alerts.start();
     await eventually('scheduled', () => r.engine.pendingById.isNotEmpty && r.engine.pendingById.length == r.alerts.upcoming.length);
+    await r.alerts.sendTest();
+    expect(r.engine.shown, hasLength(1));
     await eraseAllData(r.app.db);
-    await eventually('all gone', () => r.engine.pendingById.isEmpty);
+    await eventually('all gone', () => r.engine.pendingById.isEmpty && r.engine.shown.isEmpty);
     expect(r.alerts.upcoming, isEmpty);
+  });
+
+  test('a button tapped while the app is closed plans the alerts again, and leaves the timers be', () async {
+    final dir = await Directory.systemTemp.createTemp('ojas_alerts');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/ojas.sqlite');
+    final r = await Rig.open(database: OjasDatabase(NativeDatabase(file)));
+    final gym = await r.addSoon('Gym');
+    await r.alerts.start();
+    await eventually('planned', () => r.alerts.upcoming.any((a) => a.activityId == gym) && r.engine.pendingById.length == r.alerts.upcoming.length);
+    final alert = r.alerts.upcoming.firstWhere((a) => a.activityId == gym);
+    final e = r.engine
+      // Snoozed once already, and a rest timer only the app knows about.
+      ..pendingById[AlertIds.snooze(alert.key)] = alert.payload
+      ..pendingById[AlertIds.restEnd] = 'rest';
+    final asks = e.asks;
+    await r.close();
+
+    // Done on the widget with the app gone, before it ever asked to notify.
+    final db = OjasDatabase(NativeDatabase(file));
+    await (db.delete(db.appSettings)..where((s) => s.key.equals(AlertPrefs.keyAsked))).go();
+    await runWidgetAction(db, DoneAction(gym, alert.day!), DateTime.now());
+    await refreshWidgetFrom(db, DateTime.now(), save: (snapshot, at) async {}, alerts: e);
+
+    expect(e.pendingById.keys.where((id) => id == alert.id || id == AlertIds.snooze(alert.key)), isEmpty,
+        reason: 'a done activity rings no more, snoozed or not');
+    expect(e.pendingById, contains(AlertIds.restEnd), reason: 'the open app sounds its own timers');
+    expect(e.asks, asks, reason: 'no screen to ask from');
   });
 
   test('a timer alert waits while its own screen sounds the timer', () async {

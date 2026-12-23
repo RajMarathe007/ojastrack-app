@@ -195,7 +195,7 @@ Built after the Progress tab.
 - **Protein:** check-ins at 2 PM and 8 PM (or your own times), only when you're behind for that point of the day.
 - **Revision:** once a day at 8:30 PM when lessons are due, with how many and about how long.
 - **Timers:** the end of a focus block, a break or a rest rings even with the app in the background.
-- **Buttons that work without opening the app:** Done, + your usual glass (logs the water and ticks off the drink), and Snooze (5 to 30 minutes). They run in the background, write to the database and tell the open app to refresh. Tapping an alert opens where it points: Today, the water or meals view, revision, or the focus or workout screen.
+- **Buttons that work without opening the app:** Done, + your usual glass (logs the water and ticks off the drink), and Snooze (5 to 30 minutes). They run in the background, write to the database, plan the alerts again (so a check-in or a snoozed alert made pointless by the tap goes, even with the app closed; running timers stay with the app) and tell the open app to refresh. Tapping an alert opens where it points: Today, the water or meals view, revision, or the focus or workout screen.
 - **Quiet hours:** activity alerts arrive without sound, water check-ins wait, and timers you start always ring.
 - **Alerts screen** (Settings › Alerts & quiet hours): the next alert with a live countdown and the week's alerts by kind, help when the phone holds alerts back, a switch and options for each kind, quiet hours, snooze length, what's coming up by day, and a test alert. In the Chrome preview nothing rings, but the plan shows.
 - **Remind me** on the (+) sheet: a one-off item in your plan that alerts on time.
@@ -252,7 +252,7 @@ Built in one batch after Phases 7 and 8, together with Phase 9 (the sync server)
 - **One file holds everything:** every table and every photo in a zip with a manifest. Back up now, or let the weekly automatic backup run (the newest four are kept). Save a backup to Downloads/OjasTrack, share it, or delete it.
 - **Restore** checks the whole file first and then replaces everything in one step, so a broken file changes nothing; it takes a safety backup before it starts. A backup from a newer app is refused with a clear message. With sync on, a restore wins over what the server holds, while what another phone adds after it and what Samsung Health read are kept; sync waits while a restore runs, and Samsung Health is read again back to where the restored days end.
 - **Export** as spreadsheets (one CSV per table, with readable headers and local times) or JSON.
-- Settings for this phone only (app lock, sync, backups, Samsung Health) are never written into a backup, and a restore keeps the phone's own. Erase all data now says what it deletes, signs out of sync first and can delete the backups too. Afterwards the home-screen widget goes back to "Open OjasTrack" and every scheduled alert is cancelled.
+- Settings for this phone only (app lock, sync, backups, Samsung Health) are never written into a backup, and a restore keeps the phone's own. Erase all data now says what it deletes, signs out of sync first and can delete the backups too. Afterwards the home-screen widget goes back to "Open OjasTrack" and every alert is cancelled, scheduled or already showing.
 
 ### Cloud sync (Phase 9)
 - **Your own server, optional:** sign in or create an account on the OjasTrack server you deploy (see [server/README.md](../server/README.md)), and the phone keeps a copy there: every table except photos and the settings for this phone only.
