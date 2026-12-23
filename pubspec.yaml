@@ -49,6 +49,7 @@ dependencies:
   share_plus: ^13.3.1
   flutter_secure_storage: ^11.2.0
   local_auth: ^3.0.4
+  crypto: ^3.0.8
   health: 13.3.2
   speech_to_text: ^7.5.0
   home_widget: ^0.11.0

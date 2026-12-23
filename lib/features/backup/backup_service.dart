@@ -121,6 +121,10 @@ class BackupService extends ChangeNotifier {
   /// place to reset sync, for one.
   Future<void> Function()? afterRestore;
 
+  /// Wraps the share sheet, which takes the app away for a while, so app
+  /// lock counts that trip as the app's own screen. app.dart sets it.
+  Future<T> Function<T>(Future<T> flow) suspend = _passThrough;
+
   late final Future<void> _ready;
   Directory? _folder;
   bool _loaded = false;
@@ -486,11 +490,11 @@ class BackupService extends ChangeNotifier {
   }
 
   Future<void> _share(File file, String title) async {
-    await SharePlus.instance.share(ShareParams(
+    await suspend(SharePlus.instance.share(ShareParams(
       files: [XFile(file.path, mimeType: _zipMime)],
       title: title,
       subject: title,
-    ));
+    )));
   }
 
   /// Writes an export in [format] and saves it to Downloads/OjasTrack (or
@@ -562,3 +566,6 @@ class BackupScope extends InheritedNotifier<BackupService> {
   static BackupService watch(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<BackupScope>()!.notifier!;
 }
+
+/// With no app lock to tell, a flow just runs.
+Future<T> _passThrough<T>(Future<T> flow) => flow;

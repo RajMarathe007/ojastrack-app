@@ -14,6 +14,7 @@ import '../../core/widgets/motion.dart';
 import '../../domain/alerts.dart';
 import '../../domain/settings.dart';
 import '../../state/app_state.dart';
+import '../lock/lock_service.dart';
 import '../profile/profile_inputs.dart' show PillChoice;
 import 'alert_engine.dart';
 import 'alert_service.dart';
@@ -453,7 +454,7 @@ class _AccessCard extends StatelessWidget {
               label: action,
               color: color,
               filled: true,
-              onTap: () => alerts.requestAccess(exact: exact),
+              onTap: () => LockScope.suspendForLaunch(context, alerts.requestAccess(exact: exact)),
             ),
           ],
         ],
@@ -518,7 +519,7 @@ class _SoundCardState extends State<_SoundCard> {
           'Do not disturb is on',
           'Alerts stay silent until it’s off. Samsung’s sleep mode turns it on at night.',
           'Settings',
-          () => alerts.openSettings(doNotDisturb: true),
+          () => LockScope.suspendForLaunch(context, alerts.openSettings(doNotDisturb: true)),
         ),
       if (sound.muted.isNotEmpty)
         (
@@ -527,7 +528,7 @@ class _SoundCardState extends State<_SoundCard> {
           '${names(sound.muted)} ${sound.muted.length == 1 ? 'is' : 'are'} muted',
           'Android shows ${sound.muted.length == 1 ? 'it' : 'them'} without a sound or pop-up. Set ${sound.muted.length == 1 ? 'it' : 'them'} to Alert in settings.',
           'Fix',
-          () => alerts.openSettings(channel: sound.muted.first),
+          () => LockScope.suspendForLaunch(context, alerts.openSettings(channel: sound.muted.first)),
         ),
       if (quietNow)
         (

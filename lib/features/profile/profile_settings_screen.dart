@@ -24,6 +24,8 @@ import '../backup/backup_service.dart';
 import '../body/body_screen.dart';
 import '../health/health_screen.dart';
 import '../health/health_service.dart';
+import '../lock/lock_service.dart';
+import '../lock/lock_settings_screen.dart';
 import '../meals/targets_sheet.dart';
 import '../photos/profile_avatar.dart';
 import '../sync/sync_screen.dart';
@@ -215,6 +217,8 @@ class ProfileSettingsScreen extends StatelessWidget {
       _Section('Data', [
         _Row(Icons.lock_rounded, KColors.success, 'Stored on this phone',
             (SyncScope.maybeWatch(context)?.signedIn ?? false) ? 'And your server' : 'Private', null),
+        _Row(Icons.fingerprint_rounded, KColors.routine, 'App lock', (LockScope.maybeWatch(context)?.enabled ?? false) ? 'On' : 'Off',
+            () => Navigator.push(context, LockSettingsScreen.route())),
         _Row(Icons.settings_backup_restore_rounded, KColors.focus, 'Backup & export', _lastBackup(context),
             () => Navigator.push(context, BackupScreen.route())),
         _Row(Icons.cloud_sync_rounded, KColors.water, 'Cloud sync', SyncScope.maybeWatch(context)?.summary ?? 'Off',

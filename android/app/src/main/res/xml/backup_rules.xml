@@ -3,4 +3,6 @@
      files OjasTrack makes, which can pass the 25 MB quota on their own. -->
 <full-backup-content>
     <exclude domain="root" path="app_flutter/backups/" />
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
 </full-backup-content>

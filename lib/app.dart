@@ -14,6 +14,8 @@ import 'features/body/body_controller.dart';
 import 'features/interviews/interviews_controller.dart';
 import 'features/dev/time_preview_sheet.dart';
 import 'features/health/health_service.dart';
+import 'features/lock/lock_gate.dart';
+import 'features/lock/lock_service.dart';
 import 'features/meals/meal_controller.dart';
 import 'features/prep/focus_screen.dart' show openFocus;
 import 'features/prep/prep_controller.dart';
@@ -67,14 +69,19 @@ class _OjasAppState extends State<OjasApp> {
   late final _body = BodyController(_app, _clock);
   late final _sync = SyncService(db: _app.db);
   late final _health = HealthService(app: _app, clock: _clock);
+  late final _lock = LockService(app: _app, clock: _clock);
   late final _backup = BackupService(_app.db, _clock, folder: appBackupFolder())
     // A restore becomes the copy that sync keeps, instead of being undone.
-    ..afterRestore = _sync.resetAfterRestore;
+    ..afterRestore = _sync.resetAfterRestore
+    // The share sheet is the app's own screen: going there doesn't lock it.
+    ..suspend = _lock.suspendWhile;
   final _navigator = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
+    // First, so the lock hears the back button before the navigator does.
+    _lock.start();
     _app.addListener(() {
       // Living Sky follows the saved city; free slots end at bedtime.
       _clock.setPlace(_app.settings.place);
@@ -107,6 +114,7 @@ class _OjasAppState extends State<OjasApp> {
     _training.dispose();
     _meals.dispose();
     _water.dispose();
+    _lock.dispose();
     _app.dispose();
     super.dispose();
   }
@@ -125,7 +133,7 @@ class _OjasAppState extends State<OjasApp> {
           theme: ojasTheme(_app.settings.pack, phase),
           themeAnimationDuration: const Duration(milliseconds: 1200),
           themeAnimationCurve: Curves.easeInOut,
-          builder: (context, child) => PhonePreviewFrame(child: child!),
+          builder: (context, child) => PhonePreviewFrame(child: LockGate(child: child!)),
           home: const _Root(),
         ),
       ),
@@ -156,7 +164,7 @@ class _OjasAppState extends State<OjasApp> {
                           service: _widget,
                           child: BackupScope(
                             service: _backup,
-                            child: HealthScope(service: _health, child: app),
+                            child: HealthScope(service: _health, child: LockScope(service: _lock, child: app)),
                           ),
                         ),
                       ),

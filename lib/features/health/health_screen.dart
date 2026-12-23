@@ -14,6 +14,7 @@ import '../../core/widgets/glass_sheet.dart';
 import '../../core/widgets/motion.dart';
 import '../../domain/health_stats.dart';
 import '../../state/app_state.dart';
+import '../lock/lock_service.dart';
 import '../profile/profile_inputs.dart' show PillChoice;
 import 'health_look.dart';
 import 'health_service.dart';
@@ -276,7 +277,7 @@ class _ConnectionCard extends StatelessWidget {
               icon: Icons.system_update_rounded,
               color: KColors.protein,
               filled: true,
-              onTap: () => h.installHealthConnect(),
+              onTap: () => LockScope.suspendForLaunch(context, h.installHealthConnect()),
             ),
           if (a == HealthAvailability.ready && (!h.on || lost))
             PillButton(
@@ -578,7 +579,7 @@ Future<HealthConnectResult> connectHealth(BuildContext context) async {
   // The card that asked goes away once connected; the navigator stays.
   final host = Navigator.of(context).context;
   HapticFeedback.mediumImpact();
-  final result = await h.connect();
+  final result = await LockScope.suspendWhile(context, h.connect());
   if (!host.mounted) return result;
   switch (result) {
     case HealthConnectResult.connected:
@@ -593,7 +594,7 @@ Future<HealthConnectResult> connectHealth(BuildContext context) async {
           'in Health Connect any time.',
           icon: Icons.check_circle_rounded,
           actionLabel: 'Open',
-          onAction: h.openHealthConnect,
+          onAction: () => LockScope.suspendForLaunch(host, h.openHealthConnect()),
         );
       } else {
         showKSnack(host, 'Samsung Health connected', icon: Icons.check_circle_rounded);
@@ -607,7 +608,7 @@ Future<HealthConnectResult> connectHealth(BuildContext context) async {
         body: 'Samsung Health shares steps, sleep and weight through Health Connect. Install or update it '
             'from the Play Store, then tap Connect again.',
         action: 'Open Play Store',
-        onAction: h.installHealthConnect,
+        onAction: () => LockScope.suspendForLaunch(host, h.installHealthConnect()),
       );
     case HealthConnectResult.unsupported:
       showKSnack(
@@ -704,7 +705,7 @@ Future<void> _readNow(BuildContext context) async {
 
 Future<void> _openHealthConnect(BuildContext context) async {
   final h = HealthScope.of(context);
-  if (await h.openHealthConnect() || !context.mounted) return;
+  if (await LockScope.suspendForLaunch(context, h.openHealthConnect()) || !context.mounted) return;
   showKSnack(
     context,
     h.source.isDemo

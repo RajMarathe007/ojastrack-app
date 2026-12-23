@@ -1,3 +1,4 @@
+import '../lock/lock_service.dart';
 import 'dart:async';
 import 'dart:ui' show DartPluginRegistrant;
 
@@ -155,9 +156,12 @@ Future<void> addHomeWidget(BuildContext context) async {
     return;
   }
   var asked = false;
+  // The launcher's "Add widget" dialog is the app's own screen for app lock.
+  final lock = LockScope.maybeOf(context);
   try {
     if (await HomeWidget.isRequestPinWidgetSupported() ?? false) {
-      await HomeWidget.requestPinWidget(qualifiedAndroidName: kWidgetProvider);
+      final pin = HomeWidget.requestPinWidget(qualifiedAndroidName: kWidgetProvider);
+      await (lock == null ? pin : lock.suspendForLaunch(pin));
       asked = true;
     }
   } on Object catch (e) {

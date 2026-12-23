@@ -13,6 +13,7 @@ import '../../data/db/database.dart';
 import '../../data/photo_store.dart';
 import '../../domain/body_types.dart';
 import '../../state/app_state.dart';
+import '../lock/lock_service.dart';
 
 /// The photo store for the app's database.
 PhotoStore photoStoreOf(BuildContext context) => PhotoStore(AppScope.read(context).db);
@@ -214,8 +215,11 @@ Future<Uint8List?> pickPhotoBytes(BuildContext context, {String title = 'Add a p
             ),
           ),
         );
-  if (source == null) return null;
-  final file = await ImagePicker().pickImage(source: source, maxWidth: 2400, maxHeight: 2400, imageQuality: 92);
+  if (source == null || !context.mounted) return null;
+  final file = await LockScope.suspendWhile(
+    context,
+    ImagePicker().pickImage(source: source, maxWidth: 2400, maxHeight: 2400, imageQuality: 92),
+  );
   return file?.readAsBytes();
 }
 

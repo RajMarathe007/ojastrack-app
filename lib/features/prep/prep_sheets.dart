@@ -16,6 +16,7 @@ import '../../domain/prep_import.dart';
 import '../../domain/prep_library.dart';
 import '../../domain/prep_types.dart';
 import '../../domain/schedule_types.dart';
+import '../lock/lock_service.dart';
 import '../train/train_widgets.dart' show InfoChip;
 import 'focus_screen.dart';
 import 'notes_reader.dart';
@@ -30,7 +31,7 @@ import 'track_screen.dart';
 /// can't read get a note saying why and what to do instead.
 Future<String?> pickTextFile(BuildContext context) async {
   try {
-    final f = await FilePicker.pickFile(dialogTitle: 'Pick a document');
+    final f = await LockScope.suspendWhile(context, FilePicker.pickFile(dialogTitle: 'Pick a document'));
     if (f == null) return null;
     final bytes = await f.readAsBytes();
     final r = await compute(_readFile, (f.name, bytes));

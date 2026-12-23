@@ -1,3 +1,4 @@
+import '../lock/lock_service.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -541,7 +542,7 @@ Future<void> restoreFromFile(BuildContext context) async {
   final File? file;
   final Uint8List? bytes;
   try {
-    final picked = await FilePicker.pickFile(dialogTitle: 'Pick an OjasTrack backup');
+    final picked = await LockScope.suspendWhile(context, FilePicker.pickFile(dialogTitle: 'Pick an OjasTrack backup'));
     if (picked == null) return;
     final path = picked.path;
     file = path == null ? null : File(path);
