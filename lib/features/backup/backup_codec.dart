@@ -15,12 +15,13 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:drift/drift.dart';
 
+import '../../core/app_version.dart';
 import '../../data/db/database.dart';
 import '../../data/rows.dart';
 import '../../domain/settings.dart' show isDeviceOnlySetting;
 
-/// The app version written into each backup (pubspec.yaml's version).
-const ojasAppVersion = '1.0.0';
+/// The app version written into each backup.
+const ojasAppVersion = kAppVersion;
 
 /// What a backup's manifest says it is.
 const backupAppName = 'OjasTrack';

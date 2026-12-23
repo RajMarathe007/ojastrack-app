@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_version.dart';
 import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/sky.dart';
@@ -223,9 +224,9 @@ class ProfileSettingsScreen extends StatelessWidget {
           onPressed: () => showLicensePage(
             context: context,
             applicationName: 'OjasTrack',
-            applicationVersion: '1.0.0',
+            applicationVersion: kAppVersion,
           ),
-          child: Text('OjasTrack 1.0.0 · Licenses', style: TextStyle(color: k.inkMuted)),
+          child: Text('OjasTrack $kAppVersion · Licenses', style: TextStyle(color: k.inkMuted)),
         ),
       ),
     ];
