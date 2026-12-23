@@ -1,3 +1,5 @@
+import '../health/health_trends.dart';
+import '../review/review_cards.dart' show ReviewHistory;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -11,7 +13,6 @@ import '../../core/widgets/motion.dart';
 import '../../domain/progress.dart';
 import '../../state/app_state.dart';
 import '../body/body_cards.dart';
-import '../health/health_trends.dart';
 import '../dev/time_preview_sheet.dart' show devInitialScroll, kShowTimePreview;
 import '../prep/prep_widgets.dart' show sectionLabel;
 import '../profile/profile_inputs.dart' show PillChoice;
@@ -101,6 +102,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
           ('body', const BodyCard()),
           if (HealthProgressSection.shows(context))
             ('health', HealthProgressSection(days: range == ProgressRange.week ? 7 : 30)),
+          ('reviews', const ReviewHistory()),
           if (tracked.isNotEmpty)
             ('trends', _TrendsCard(
               range: range,

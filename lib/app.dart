@@ -6,7 +6,7 @@ import 'core/widgets/ambient_background.dart';
 import 'core/widgets/phone_preview_frame.dart';
 import 'data/db/database.dart';
 import 'data/photo_store.dart';
-import 'domain/alerts.dart' show interviewAlerts;
+import 'domain/alerts.dart' show AlertKind, interviewAlerts, reviewAlerts;
 import 'features/alerts/alert_engine.dart';
 import 'features/alerts/alert_service.dart';
 import 'features/backup/backup_service.dart';
@@ -22,6 +22,7 @@ import 'features/prep/prep_controller.dart';
 import 'features/prep/revision_screen.dart' show openRevision;
 import 'features/profile/onboarding_screen.dart';
 import 'features/profile/profile_inputs.dart';
+import 'features/review/review_controller.dart';
 import 'features/shell/home_shell.dart';
 import 'features/sync/sync_service.dart';
 import 'features/today/data/today_controller.dart';
@@ -52,6 +53,7 @@ class _OjasAppState extends State<OjasApp> {
   late final _training = TrainingController(_app.db, _clock);
   late final _prep = PrepController(_app.db, _clock);
   late final _interviews = InterviewsController(_app.db, _clock);
+  late final _reviews = ReviewController(_app.db, _clock);
   late final _today = TodayController(_app.db, _clock, _water, _meals, _training, _prep)
     ..openWorkout = ((context, activityId) => openWorkout(context, activityId: activityId))
     ..openFocus = ((context) => openFocus(context))
@@ -63,6 +65,12 @@ class _OjasAppState extends State<OjasApp> {
     engine: widget.alertEngine ?? AlertEngine.forPlatform(),
     sources: [
       AlertSource(_interviews, (now, settings) => interviewAlerts(_interviews.reminders(now), settings, now)),
+      AlertSource(
+        _reviews,
+        (now, settings) => reviewAlerts(_reviews.doneWeekStarts, settings, now),
+        // A snoozed reminder goes once that week is reviewed.
+        stale: (a) => a.kind == AlertKind.review && a.day != null && _reviews.doneWeekStarts.contains(a.day),
+      ),
     ],
   );
   late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock);
@@ -89,7 +97,7 @@ class _OjasAppState extends State<OjasApp> {
       _today.dayEndMin = sleep < 12 * 60 ? 24 * 60 - 1 : sleep;
       _today.wakeMin = _app.profile?.wakeMin ?? 390;
     });
-    applyDevUrlParams(_app, _clock, _navigator, _today, prep: _prep, interviews: _interviews);
+    applyDevUrlParams(_app, _clock, _navigator, _today, prep: _prep, interviews: _interviews, reviews: _reviews);
     _alerts.start();
     _widget.start();
     _sync.start();
@@ -105,6 +113,7 @@ class _OjasAppState extends State<OjasApp> {
     _backup.dispose();
     _widget.dispose();
     _alerts.dispose();
+    _reviews.dispose();
     _sync.dispose();
     _body.dispose();
     _clock.dispose();
@@ -164,7 +173,7 @@ class _OjasAppState extends State<OjasApp> {
                           service: _widget,
                           child: BackupScope(
                             service: _backup,
-                            child: HealthScope(service: _health, child: LockScope(service: _lock, child: app)),
+                            child: HealthScope(service: _health, child: LockScope(service: _lock, child: ReviewScope(controller: _reviews, child: app))),
                           ),
                         ),
                       ),

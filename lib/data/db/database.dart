@@ -509,7 +509,7 @@ class WeeklyReviews extends Table with SyncColumns {
   /// Monday of the week reviewed, "yyyy-mm-dd".
   TextColumn get weekStart => text()();
 
-  /// The week's average Day Score when you reviewed it.
+  /// How the week felt, 1 (rough) to 5 (great).
   IntColumn get score => integer().nullable()();
   TextColumn get wentWell => text().nullable()();
   TextColumn get toChange => text().nullable()();

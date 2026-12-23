@@ -1,4 +1,10 @@
+import '../../domain/progress.dart' show Area, weekStart;
+import '../../domain/week_review.dart' show WeekReview;
 import '../figures/figures_gallery_screen.dart';
+import '../health/health_screen.dart';
+import '../review/review_cards.dart' show ReviewHistoryScreen;
+import '../review/review_controller.dart';
+import '../review/review_flow_screen.dart' show openWeekReview;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -23,7 +29,6 @@ import '../../state/app_state.dart';
 import '../alerts/alerts_screen.dart';
 import '../alerts/reminder_sheet.dart';
 import '../backup/backup_screen.dart';
-import '../health/health_screen.dart';
 import '../body/body_repository.dart';
 import '../body/body_screen.dart';
 import '../body/weigh_in_sheet.dart';
@@ -86,7 +91,8 @@ double devInitialScroll() =>
 /// and export, `?open=sync` cloud sync, `?open=interviews` the applications,
 /// `?open=mock` a mock interview, `?open=whatsnew` the news sheet,
 /// `?open=health` Samsung Health, `?open=emoji` the picture gallery,
-/// `?open=figures` every exercise's figure.
+/// `?open=figures` every exercise's figure, `?open=review` the week's
+/// review, `?open=reviews` the past reviews.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`,
 /// Fuel reads `?view=meals`, and Progress reads `?range=year` and
 /// `?open=day` (yesterday's day sheet).
@@ -97,6 +103,7 @@ void applyDevUrlParams(
   TodayController today, {
   required PrepController prep,
   InterviewsController? interviews,
+  ReviewController? reviews,
 }) {
   if (!kShowTimePreview) return;
   final q = Uri.base.queryParameters;
@@ -115,6 +122,7 @@ void applyDevUrlParams(
     if (q['demo'] != null) await _seedDemo(app, today, clock.now, withRoutine: q['demo'] != 'empty');
     if (q['demo'] != null && q['demo'] != 'empty') await _seedPrep(prep, today, clock.now);
     if (q['demo'] != null && q['demo'] != 'empty' && interviews != null) await _seedInterviews(interviews, clock.now);
+    if (q['demo'] != null && q['demo'] != 'empty' && reviews != null) await _seedReview(reviews, clock.now);
     final pack = ThemePack.values.where((p) => p.name == q['pack']).firstOrNull;
     if (pack != null) await app.setThemePack(pack);
     final open = q['open'];
@@ -130,8 +138,10 @@ void applyDevUrlParams(
       if (open == 'health') navigator.currentState?.push(HealthScreen.route());
       if (open == 'emoji') navigator.currentState?.push(EmojiGalleryScreen.route());
       if (open == 'figures') navigator.currentState?.push(FiguresGalleryScreen.route());
+      if (open == 'reviews') navigator.currentState?.push(ReviewHistoryScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
+      if (open == 'review' && ctx != null && ctx.mounted) openWeekReview(ctx);
       if (open == 'remind' && ctx != null && ctx.mounted) showReminderSheet(ctx);
       if (open == 'water' && ctx != null && ctx.mounted) showWaterEntrySheet(ctx);
       if (open == 'weighin' && ctx != null && ctx.mounted) showWeighInSheet(ctx);
@@ -274,6 +284,24 @@ Future<void> _seedDemo(AppState app, TodayController today, DateTime now, {bool 
 /// evening study block and two weeks of study time.
 /// A few made-up applications: one with a technical round tomorrow morning,
 /// so Today and Prep show what an interview looks like.
+/// Last week's review, done, so Today shows its focus and Progress its card.
+Future<void> _seedReview(ReviewController rv, DateTime now) async {
+  await _until(rv, () => rv.loaded);
+  if (rv.reviews.isNotEmpty) return;
+  final monday = weekStart(now);
+  await rv.save(
+    WeekReview(
+      weekStart: DateTime(monday.year, monday.month, monday.day - 7),
+      rating: 4,
+      wentWell: 'Water most days, and the morning study block held.',
+      toChange: 'Wind down by 10:30 so mornings stay easy.',
+      focus: Area.protein,
+      intention: 'Protein at breakfast every day.',
+    ),
+    finish: true,
+  );
+}
+
 Future<void> _seedInterviews(InterviewsController iv, DateTime now) async {
   await _until(iv, () => iv.loaded);
   if (iv.applications.isNotEmpty) return;

@@ -6,6 +6,7 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../domain/alerts.dart';
+import '../../domain/schedule_types.dart' show parseDateKey;
 import '../alerts/alert_service.dart';
 import '../dev/time_preview_sheet.dart' show kShowTimePreview;
 import '../fuel/fuel_screen.dart';
@@ -16,6 +17,7 @@ import '../prep/prep_controller.dart';
 import '../prep/prep_screen.dart';
 import '../prep/revision_screen.dart' show openRevision;
 import '../progress/progress_screen.dart';
+import '../review/review_flow_screen.dart' show openWeekReview;
 import '../today/today_screen.dart';
 import '../train/session_screen.dart' show openWorkout;
 import '../train/train_screen.dart';
@@ -171,6 +173,10 @@ class _HomeShellState extends State<HomeShell> {
         final id = tap.alert.activityId;
         _goTo(HomeTab.prep);
         if (id != null) Navigator.of(context).push(ApplicationScreen.route(id));
+      case AlertKind.review:
+        final week = tap.alert.day;
+        _goTo(HomeTab.today);
+        openWeekReview(context, week: week == null ? null : parseDateKey(week));
       case AlertKind.activity || AlertKind.test:
         _goTo(HomeTab.today);
     }

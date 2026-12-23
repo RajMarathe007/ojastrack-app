@@ -15,10 +15,14 @@ import 'alert_engine.dart';
 /// Alerts another feature plans, such as interview rounds: the service plans
 /// again when [changes] notifies and adds what [plan] gives.
 class AlertSource {
-  const AlertSource(this.changes, this.plan);
+  const AlertSource(this.changes, this.plan, {this.stale});
 
   final Listenable changes;
   final List<PlannedAlert> Function(DateTime now, KSettings settings) plan;
+
+  /// Whether a snoozed alert from this source has lost its reason, such as
+  /// a week reviewed while its reminder was snoozed.
+  final bool Function(PlannedAlert alert)? stale;
 }
 
 /// Keeps the phone's alerts in line with your plan.
@@ -262,7 +266,7 @@ class AlertService extends ChangeNotifier {
           .any((o) => o.activityId == a.activityId && o.day == a.day && o.status != OccurrenceStatus.pending),
       AlertKind.water => isToday && today.water.todayMl >= _waterTarget(today.day),
       AlertKind.protein => isToday && today.meals.todayProteinG >= (app.targets()?.proteinG ?? 0),
-      _ => false,
+      _ => sources.any((s) => s.stale?.call(a) ?? false),
     };
   }
 

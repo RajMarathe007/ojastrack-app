@@ -185,6 +185,7 @@ Importance _importance(AlertChannel c) => switch (c) {
 Int64List _buzz(AlertChannel c) => c == AlertChannel.timers ? _buzzTimer : _buzzReminder;
 
 Color _accent(AlertKind k) => switch (k) {
+      AlertKind.review => KColors.progress,
       AlertKind.activity || AlertKind.test => KColors.routine,
       AlertKind.water => KColors.water,
       AlertKind.protein => KColors.protein,

@@ -13,6 +13,7 @@ import '../../core/widgets/glass_sheet.dart';
 import '../../core/widgets/motion.dart';
 import '../../domain/alerts.dart';
 import '../../domain/settings.dart';
+import '../../domain/week_review.dart' show ReviewPrefs;
 import '../../state/app_state.dart';
 import '../lock/lock_service.dart';
 import '../profile/profile_inputs.dart' show PillChoice;
@@ -25,6 +26,7 @@ import 'alert_service.dart';
       AlertKind.water => (Icons.water_drop_rounded, KColors.water),
       AlertKind.protein => (Icons.restaurant_rounded, KColors.protein),
       AlertKind.revision => (Icons.replay_rounded, KColors.study),
+      AlertKind.review => (Icons.auto_awesome_rounded, KColors.progress),
       AlertKind.focusEnd => (Icons.timer_rounded, KColors.study),
       AlertKind.breakEnd => (Icons.coffee_rounded, KColors.study),
       AlertKind.restEnd => (Icons.fitness_center_rounded, KColors.workout),
@@ -60,6 +62,7 @@ class AlertsScreen extends StatelessWidget {
     final alerts = AlertScope.watch(context);
     final s = app.settings;
     final p = s.alerts;
+    final review = ReviewPrefs.of(s);
     final k = context.k;
     final pad = MediaQuery.paddingOf(context);
 
@@ -129,6 +132,18 @@ class AlertsScreen extends StatelessWidget {
           onTap: () async {
             final m = await _pickTime(context, p.revisionAtMin);
             if (m != null) await set(AlertPrefs.keyRevisionAt, m);
+          },
+        ),
+        _ToggleRow(
+          icon: Icons.auto_awesome_rounded,
+          color: KColors.progress,
+          title: 'Weekly review',
+          subtitle: 'Sundays at ${fmtMinutes(review.atMin)} until it’s done',
+          value: review.on,
+          onChanged: (v) => set(ReviewPrefs.keyOn, v),
+          onTap: () async {
+            final m = await _pickTime(context, review.atMin);
+            if (m != null) await set(ReviewPrefs.keyAt, m);
           },
         ),
         _ToggleRow(

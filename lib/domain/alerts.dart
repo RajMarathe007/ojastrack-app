@@ -8,6 +8,7 @@ import 'interviews.dart' show RoundReminder;
 import 'schedule.dart';
 import 'schedule_types.dart';
 import 'settings.dart';
+import 'week_review.dart' show ReviewPrefs, nextReviewReminder, reviewReminderBody, reviewReminderTitle;
 
 /// What an alert is about. The code goes into the notification payload.
 enum AlertKind {
@@ -15,6 +16,7 @@ enum AlertKind {
   water('w'),
   protein('p'),
   revision('r'),
+  review('v'),
   focusEnd('f'),
   breakEnd('b'),
   restEnd('s'),
@@ -441,6 +443,32 @@ List<PlannedAlert> interviewAlerts(Iterable<RoundReminder> reminders, KSettings 
           day: r.day,
           snoozeMin: p.snoozeMin,
         ),
+  ];
+}
+
+/// The Sunday reminder to review the week, until that week is reviewed.
+/// [reviewedWeeks] holds the Mondays ("yyyy-mm-dd") of the weeks reviewed.
+/// Its day is the Monday of the week it is for.
+List<PlannedAlert> reviewAlerts(Set<String> reviewedWeeks, KSettings s, DateTime now) {
+  final prefs = ReviewPrefs.of(s);
+  if (!s.alerts.on || !prefs.on) return const [];
+  final at = nextReviewReminder(now, reviewedWeeks, atMin: prefs.atMin);
+  if (at == null) return const [];
+  final week = dateKey(DateTime(at.year, at.month, at.day - 6));
+  final key = 'v:$week';
+  return [
+    PlannedAlert(
+      id: AlertIds.planned(key),
+      key: key,
+      kind: AlertKind.review,
+      at: at,
+      title: reviewReminderTitle,
+      body: reviewReminderBody,
+      channel: s.isQuiet(prefs.atMin) ? AlertChannel.quiet : AlertChannel.nudges,
+      buttons: const [AlertButton.snooze],
+      day: week,
+      snoozeMin: s.alerts.snoozeMin,
+    ),
   ];
 }
 
