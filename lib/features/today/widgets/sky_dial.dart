@@ -45,18 +45,28 @@ class SkyDialCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       child: Column(
         children: [
-          Row(
-            children: [
-              _SunTime(Icons.north_east_rounded, 'Sunrise', fmtTime(sun.sunrise)),
-              Expanded(
-                child: Text(
-                  skyStatus(now, sun, golden),
-                  textAlign: TextAlign.center,
-                  style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              _SunTime(Icons.south_east_rounded, 'Sunset', fmtTime(sun.sunset), alignEnd: true),
-            ],
+          LayoutBuilder(
+            builder: (context, c) {
+              final status = Text(
+                skyStatus(now, sun, golden),
+                textAlign: TextAlign.center,
+                style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              );
+              final sunrise = _SunTime(Icons.north_east_rounded, 'Sunrise', fmtTime(sun.sunrise));
+              final sunset = _SunTime(Icons.south_east_rounded, 'Sunset', fmtTime(sun.sunset), alignEnd: true);
+              // On a narrow phone or with large text the status gets a line
+              // of its own, above sunrise and sunset.
+              if (c.maxWidth < 240 * MediaQuery.textScalerOf(context).scale(1)) {
+                return Column(
+                  children: [
+                    SizedBox(width: double.infinity, child: status),
+                    const SizedBox(height: 6),
+                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [sunrise, sunset]),
+                  ],
+                );
+              }
+              return Row(children: [sunrise, Expanded(child: status), sunset]);
+            },
           ),
           const SizedBox(height: 6),
           SizedBox(
@@ -87,12 +97,17 @@ class SkyDialCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final label in const ['12 AM', '6 AM', '12 PM', '6 PM', '12 AM'])
-                Text(label, style: context.text.labelSmall?.copyWith(color: k.inkMuted, fontSize: 10)),
-            ],
+          // Small axis labels grow only a little with large text, so the five
+          // still fit apart on a narrow phone.
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final label in const ['12 AM', '6 AM', '12 PM', '6 PM', '12 AM'])
+                  Text(label, style: context.text.labelSmall?.copyWith(color: k.inkMuted, fontSize: 10)),
+              ],
+            ),
           ),
         ],
       ),

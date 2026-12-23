@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -46,10 +47,12 @@ class _NudgeCarouselState extends State<NudgeCarousel> {
     final k = context.k;
     final nudges = widget.nudges;
     final page = _page.clamp(0, nudges.isEmpty ? 0 : nudges.length - 1);
+    final scale = MediaQuery.textScalerOf(context).scale(1);
     return Column(
       children: [
         SizedBox(
-          height: 104,
+          // Taller with larger text, so the title and two lines still fit.
+          height: 104 + 44 * math.max(0.0, scale - 1),
           child: PageView.builder(
             controller: _pc,
             padEnds: false,

@@ -15,24 +15,43 @@ import '../../shell/home_shell.dart' show HomeTab, HomeTabs;
 import '../data/today_controller.dart';
 import '../data/today_models.dart';
 
-/// Water and protein side by side.
+/// Water and protein side by side, or one above the other when the phone
+/// is narrow for the text size.
 class FuelRow extends StatelessWidget {
   const FuelRow({super.key, required this.snap});
 
   final TodaySnapshot snap;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 284,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    // Larger text needs more room under the bottle and the gauge.
+    final height = 284.0 + 120.0 * math.max(0.0, scale - 1);
+    return LayoutBuilder(
+      builder: (context, c) {
+        if ((c.maxWidth - 12) / 2 >= 136 * scale) {
+          return SizedBox(
+            height: height,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _WaterCard(snap)),
+                const SizedBox(width: 12),
+                Expanded(child: _ProteinCard(snap)),
+              ],
+            ),
+          );
+        }
+        return Column(
           children: [
-            Expanded(child: _WaterCard(snap)),
-            const SizedBox(width: 12),
-            Expanded(child: _ProteinCard(snap)),
+            SizedBox(height: height, child: _WaterCard(snap)),
+            const SizedBox(height: 12),
+            SizedBox(height: height, child: _ProteinCard(snap)),
           ],
-        ),
-      );
+        );
+      },
+    );
+  }
 }
 
 class _CardTitle extends StatelessWidget {
@@ -48,8 +67,13 @@ class _CardTitle extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: color),
           const SizedBox(width: 6),
-          Text(label, style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-          const Spacer(),
+          Expanded(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(width: 4),
           Text(trailing, style: context.text.labelLarge?.copyWith(color: context.k.inkMuted)),
         ],
       );
@@ -101,7 +125,7 @@ class _WaterCard extends StatelessWidget {
             children: [
               for (final (i, ml) in amounts.indexed) ...[
                 if (i > 0) const SizedBox(width: 6),
-                Expanded(child: PillButton(label: '+$ml', color: KColors.water, onTap: () => add(ml))),
+                Expanded(child: PillButton(label: '+$ml', color: KColors.water, fit: true, onTap: () => add(ml))),
               ],
             ],
           ),

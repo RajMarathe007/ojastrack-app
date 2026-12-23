@@ -30,14 +30,20 @@ class TimelineCard extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 6),
-            child: Row(
-              children: [
-                Text("Today's rhythm",
-                    style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                const Spacer(),
-                Text('${snap.doneCount} / ${snap.total} done',
-                    style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
-              ],
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 2,
+                children: [
+                  Text("Today's rhythm",
+                      style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  Text('${snap.doneCount} / ${snap.total} done',
+                      style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+                ],
+              ),
             ),
           ),
           Padding(

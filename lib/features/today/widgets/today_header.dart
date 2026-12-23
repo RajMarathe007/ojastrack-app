@@ -35,8 +35,15 @@ class TodayHeader extends StatelessWidget {
       children: [
         Row(
           children: [
-            _Pill(icon: phase.icon, label: '${phase.label} · ${fmtTime(now)}', color: k.ink),
-            const Spacer(),
+            // The time of day gives way first when the row is short of room
+            // (a narrow phone or large text).
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _Pill(icon: phase.icon, label: '${phase.label} · ${fmtTime(now)}', color: k.ink, shrinks: true),
+              ),
+            ),
+            const SizedBox(width: 8),
             if (kShowTimePreview) ...[
               _RoundButton(
                 icon: Icons.schedule_rounded,
@@ -118,26 +125,38 @@ class _Avatar extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({required this.icon, required this.label, required this.color});
+  const _Pill({required this.icon, required this.label, required this.color, this.shrinks = false});
 
   final IconData icon;
   final String label;
   final Color color;
 
+  /// The label ends in "…" when the pill gets less room than it needs.
+  /// Only for a pill whose width is bounded (inside Expanded or Flexible).
+  final bool shrinks;
+
   @override
-  Widget build(BuildContext context) => GlassCard(
-        radius: 20,
-        blur: 12,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: 6),
-            Text(label, style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w600)),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+    );
+    return GlassCard(
+      radius: 20,
+      blur: 12,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 6),
+          if (shrinks) Flexible(child: text) else text,
+        ],
+      ),
+    );
+  }
 }
 
 class _RoundButton extends StatelessWidget {

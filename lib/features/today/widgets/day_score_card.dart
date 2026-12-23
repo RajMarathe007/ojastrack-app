@@ -43,18 +43,25 @@ class DayScoreCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       child: Column(
         children: [
-          Row(
-            children: [
-              Text(isReview ? "Today's review" : 'Day score',
-                  style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Text(_verdict, style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
-            ],
+          // The verdict moves under the title when they don't fit side by side.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Text(isReview ? "Today's review" : 'Day score',
+                    style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text(_verdict, style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+              ],
+            ),
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              ScoreOrb(
+          LayoutBuilder(
+            builder: (context, c) {
+              final orb = ScoreOrb(
                 values: [
                   snap.activityFrac,
                   snap.waterFrac,
@@ -70,22 +77,26 @@ class DayScoreCard extends StatelessWidget {
                   if (snap.studyShown) KColors.study,
                 ],
                 score: snap.score,
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Column(
-                  children: [
-                    _Legend(Icons.check_circle_rounded, 'Activities', '${snap.doneCount} / ${snap.total}', KColors.routine),
-                    _Legend(Icons.water_drop_rounded, 'Water',
-                        '${(snap.waterMl / 1000).toStringAsFixed(1)} / ${fmtLitres(snap.waterTargetMl)}', KColors.water),
-                    _Legend(Icons.restaurant_rounded, 'Protein', '${snap.proteinG} / ${snap.proteinTargetG} g', KColors.protein),
-                    _Legend(Icons.fitness_center_rounded, 'Workout', workoutLabel, KColors.workout),
-                    if (snap.studyShown)
-                      _Legend(Icons.school_rounded, 'Study', '${snap.studyMin} / ${snap.studyTargetMin} min', KColors.study),
-                  ],
-                ),
-              ),
-            ],
+              );
+              final legend = Column(
+                children: [
+                  _Legend(Icons.check_circle_rounded, 'Activities', '${snap.doneCount} / ${snap.total}', KColors.routine),
+                  _Legend(Icons.water_drop_rounded, 'Water',
+                      '${(snap.waterMl / 1000).toStringAsFixed(1)} / ${fmtLitres(snap.waterTargetMl)}', KColors.water),
+                  _Legend(Icons.restaurant_rounded, 'Protein', '${snap.proteinG} / ${snap.proteinTargetG} g', KColors.protein),
+                  _Legend(Icons.fitness_center_rounded, 'Workout', workoutLabel, KColors.workout),
+                  if (snap.studyShown)
+                    _Legend(Icons.school_rounded, 'Study', '${snap.studyMin} / ${snap.studyTargetMin} min', KColors.study),
+                ],
+              );
+              // Side by side while the legend has room next to the orb;
+              // under it on a narrow phone or with large text.
+              final scale = MediaQuery.textScalerOf(context).scale(1);
+              if (c.maxWidth - 150 - 18 >= 112 * scale) {
+                return Row(children: [orb, const SizedBox(width: 18), Expanded(child: legend)]);
+              }
+              return Column(children: [orb, const SizedBox(height: 14), legend]);
+            },
           ),
         ],
       ),
@@ -110,8 +121,11 @@ class _Legend extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: context.text.bodyMedium?.copyWith(color: context.k.inkMuted)),
             ),
+            const SizedBox(width: 8),
             Text(value, style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
           ],
         ),

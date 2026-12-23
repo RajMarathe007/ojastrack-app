@@ -51,11 +51,21 @@ class TomorrowCard extends StatelessWidget {
             children: [
               Icon(Icons.wb_twilight, color: k.glow, size: 20),
               const SizedBox(width: 8),
-              Text('Tomorrow · ${weekdayName(tomorrow)}',
-                  style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Text('${items.length} planned',
-                  style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+              // The count moves under the title when they don't fit side by side.
+              Expanded(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 2,
+                  children: [
+                    Text('Tomorrow · ${weekdayName(tomorrow)}',
+                        style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    Text('${items.length} planned',
+                        style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+                  ],
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -98,6 +108,7 @@ class _Row extends StatelessWidget {
               child: Text(label,
                   style: context.text.bodyMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
+            const SizedBox(width: 8),
             Text(value, style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
           ],
         ),
