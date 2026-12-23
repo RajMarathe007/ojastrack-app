@@ -5,6 +5,7 @@ import '../health/health_screen.dart';
 import '../review/review_cards.dart' show ReviewHistoryScreen;
 import '../review/review_controller.dart';
 import '../review/review_flow_screen.dart' show openWeekReview;
+import '../voice/voice_sheet.dart' show showVoiceSheet;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -92,7 +93,7 @@ double devInitialScroll() =>
 /// `?open=mock` a mock interview, `?open=whatsnew` the news sheet,
 /// `?open=health` Samsung Health, `?open=emoji` the picture gallery,
 /// `?open=figures` every exercise's figure, `?open=review` the week's
-/// review, `?open=reviews` the past reviews.
+/// review, `?open=reviews` the past reviews, `?open=voice` voice logging.
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`,
 /// Fuel reads `?view=meals`, and Progress reads `?range=year` and
 /// `?open=day` (yesterday's day sheet).
@@ -142,6 +143,7 @@ void applyDevUrlParams(
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
       if (open == 'review' && ctx != null && ctx.mounted) openWeekReview(ctx);
+      if (open == 'voice' && ctx != null && ctx.mounted) showVoiceSheet(ctx, listenNow: false);
       if (open == 'remind' && ctx != null && ctx.mounted) showReminderSheet(ctx);
       if (open == 'water' && ctx != null && ctx.mounted) showWaterEntrySheet(ctx);
       if (open == 'weighin' && ctx != null && ctx.mounted) showWeighInSheet(ctx);

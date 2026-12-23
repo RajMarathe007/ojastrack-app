@@ -17,6 +17,7 @@ import '../prep/prep_controller.dart';
 import '../today/data/today_controller.dart';
 import '../train/session_screen.dart';
 import '../train/training_controller.dart';
+import '../voice/voice_sheet.dart' show showVoiceSheet;
 import '../water/water_controller.dart';
 import '../water/water_sheets.dart';
 
@@ -257,7 +258,13 @@ class _QuickAddSheet extends StatelessWidget {
                   }),
                 ),
                 const SizedBox(width: 10),
-                const Expanded(child: SizedBox()),
+                Expanded(
+                  child: _Tile(Icons.mic_rounded, 'Say it', 'Log by voice', KColors.routine, () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    showVoiceSheet(nav.context);
+                  }),
+                ),
               ],
             ),
           ],

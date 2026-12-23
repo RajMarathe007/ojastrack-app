@@ -12,6 +12,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         SystemChannel(this).attach(messenger)
+        VoiceChannel(this).attach(messenger)
         SecureChannel(this).attach(messenger)
         BackupChannel(this).attach(messenger)
         LinkChannel(this).attach(messenger)

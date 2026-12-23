@@ -9,6 +9,7 @@ import '../../../core/widgets/glass_card.dart';
 import '../../dev/time_preview_sheet.dart';
 import '../../photos/profile_avatar.dart';
 import '../../profile/profile_settings_screen.dart';
+import '../../voice/voice_sheet.dart' show VoiceLogButton;
 import '../data/today_models.dart';
 
 class TodayHeader extends StatelessWidget {
@@ -45,6 +46,8 @@ class TodayHeader extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
+            const VoiceLogButton(),
+            const SizedBox(width: 8),
             _Pill(
               icon: Icons.local_fire_department_rounded,
               label: '${snap.streakDays}',
