@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The night blue the app starts on: the night sky of the app's Living
+         Sky theme, which is also about the middle of the app icon's tile
+         (ic_launcher_background.xml). -->
+    <color name="ojas_night">#FF151B42</color>
+</resources>

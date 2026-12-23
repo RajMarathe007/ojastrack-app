@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon from Android 8 on, which launchers cut to their own shape:
+     the night blue behind, the sun rising inside the O in front, and the
+     one-colour version that themed icons use. The PNGs in the other mipmap
+     folders are only a fallback, drawn from the same mark by
+     test/app_icon_capture_test.dart. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

@@ -1,15 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status bar icon for alerts: a ring of energy with a spark. Android
-     draws it white, so only the shape matters. -->
+<!-- Status bar icon for alerts: the app icon's sun rising inside the O.
+     The shapes of ic_launcher_monochrome.xml, made bigger so the ring is 22
+     of the 24 dp. Android draws it white, so only the shape matters. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M12,4.5a7.5,7.5 0,1 0,7.5 7.5h-2.5a5,5 0,1 1,-5 -5z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M18,2l1.1,2.9L22,6l-2.9,1.1L18,10l-1.1,-2.9L14,6l2.9,-1.1z" />
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.9038"
+        android:scaleY="1.9038">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M54,28A26,26 0,1 1,54 80A26,26 0,1 1,54 28Z M54,35.5A18.5,18.5 0,1 0,54 72.5A18.5,18.5 0,1 0,54 35.5Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M41,58.75H67A1.75,1.75 0,0 1,67 62.25H41A1.75,1.75 0,0 1,41 58.75Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M43.25,56.75A10.75,10.75 0,0 1,54 46A10.75,10.75 0,0 1,64.75 56.75Z" />
+    </group>
 </vector>

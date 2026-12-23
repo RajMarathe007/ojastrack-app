@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's front layer: a warm sun rising inside a bold O. The same
+     shapes, numbers and colours as OjasMarkPainter in
+     lib/core/art/ojas_mark.dart, in the adaptive icon's grid of 108.
+     Launchers show the middle 72 and never cut into the middle circle of
+     66, and all of the mark stays inside that circle. The splash screen
+     shows this layer on its own too. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The glow around the sun, cut off at the middle of the horizon. -->
+    <path android:pathData="M32,60.5A22,22 0,0 1,54 38.5A22,22 0,0 1,76 60.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="56.75"
+                android:gradientRadius="18"
+                android:startColor="#8CFF9F1C"
+                android:endColor="#00FF9F1C" />
+        </aapt:attr>
+    </path>
+    <!-- The O: 52 wide, its ring 7.5 thick. -->
+    <path
+        android:fillType="evenOdd"
+        android:pathData="M54,28A26,26 0,1 1,54 80A26,26 0,1 1,54 28Z M54,35.5A18.5,18.5 0,1 0,54 72.5A18.5,18.5 0,1 0,54 35.5Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="28"
+                android:endX="54"
+                android:endY="80"
+                android:startColor="#FFFFF1DC"
+                android:endColor="#FFFFD9A8" />
+        </aapt:attr>
+    </path>
+    <!-- The horizon, clear of the ring, in the ring's colours. -->
+    <path android:pathData="M41,58.75H67A1.75,1.75 0,0 1,67 62.25H41A1.75,1.75 0,0 1,41 58.75Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="28"
+                android:endX="54"
+                android:endY="80"
+                android:startColor="#FFFFF1DC"
+                android:endColor="#FFFFD9A8" />
+        </aapt:attr>
+    </path>
+    <!-- The sun: the top half of a disc, just above the horizon. -->
+    <path android:pathData="M43.25,56.75A10.75,10.75 0,0 1,54 46A10.75,10.75 0,0 1,64.75 56.75Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="46"
+                android:endX="54"
+                android:endY="56.75"
+                android:startColor="#FFFF9F1C"
+                android:endColor="#FFFF7A45" />
+        </aapt:attr>
+    </path>
+</vector>
