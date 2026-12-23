@@ -10,8 +10,8 @@ Requirements: [../daily_activity_workout_hydration_diet_requirements.md](../dail
 | Frontend | Flutter (Dart), Material 3 with a custom design system |
 | Local storage | SQLite via Drift — the phone holds the real data; works fully offline |
 | Alerts | Local exact alarms on the phone (flutter_local_notifications), planned a week ahead and planned again whenever the app opens or your data changes, so no background worker and no server |
-| Backend | Go API with Gin + GORM and JWT — backup, sync, export, account delete. Written by hand as the final project of the Go roadmap (Module 10), with code review |
-| Server DB / hosting | PostgreSQL on Neon free tier; Go API on Render free tier (sleeps when idle — fine for background sync) |
+| Backend | Go API with Gin + GORM and JWT: accounts, sync, export and account delete. Kept small and idiomatic, with a code tour in [server/README.md](../server/README.md) |
+| Server DB / hosting | PostgreSQL on Neon free tier; Go API on Render free tier (sleeps when idle, so the first sync after a quiet spell is slower) |
 | Units | kg / ml |
 | Calories | Optional height, age and sex in the profile; without them only the protein target is calculated |
 | State | Flutter built-ins (`InheritedNotifier` + `ChangeNotifier` + Drift streams) instead of Riverpod: fewer dependencies, enough for one user |
@@ -23,12 +23,13 @@ Requirements: [../daily_activity_workout_hydration_diet_requirements.md](../dail
 Phone (Flutter)
   UI ─ AppState / controllers ─ Drift SQLite (source of truth)
                             ─ local alarm engine (exact alarms, actions, snooze, quiet hours)
-                            ─ background sync worker
+                            ─ sync client (at start, on coming back, shortly after a change)
+                            ─ Health Connect (read only: steps, sleep, weight)
         │ HTTPS + JWT (push/pull changes since last sync)
 Go API ─ PostgreSQL
 ```
 
-Sync: every table has a UUID id, `updated_at` and `deleted_at` (soft delete). The phone pushes changes since its last sync, pulls changes from the server, newest edit wins.
+Sync: every table has a UUID id, `updated_at` and `deleted_at` (soft delete). The phone pushes changes since its last sync, pulls changes from the server, newest edit wins. Photos and the settings for this phone only (app lock, sync, backups, Samsung Health) never leave the phone.
 
 ## Data model
 
@@ -44,6 +45,10 @@ Daily=127, Weekdays=31, Weekends=96, Only Monday=1, Mon & Thu=9.
 | Workout | `workout_plans` (name, icon, link to its activity: the plan's days and time live on a scheduler activity, so it shows in Plan and Today), `plan_exercises` (name, kind weight × reps / reps / time, sets, reps, kg, seconds, rest), `workout_sessions` (day, plan, activity, title, start, end, feel), `set_logs` (session, exercise, position, set, reps, kg, seconds, rest, done). A session lays out its sets when it starts; sets not done are dropped when it finishes. |
 | Prep | `prep_tracks` (name, icon, colour, order, status active / up next / done, target date), `prep_modules` (track, order, title), `prep_lessons` (module, order, title, kind lesson / project / assessment / milestone, ticks for learned, practised, notes and interview Q&A, done at, revision step, next revision, notes text), `prep_cards` (lesson, question, answer, last result, times missed), `focus_sessions` (day, lesson, mode learn / practise / revise, start, end, planned minutes), `practice_logs` (day, lesson, title or link, difficulty), `prep_scores` (day, track, module, kind, title, score, max, notes). The daily study target lives on the profile. |
 | Water | `water_logs` (day, time, ml). The base target lives on the profile (auto 35 ml/kg or custom); each day's target adds the training bonus for that day's planned workouts. |
+| Body | `body_logs` (day, time, weight kg, waist, body fat, source typed or Samsung Health, its id there, note), `photos` (kind progress / meal / profile / exercise, the row it belongs to, day, time, pose, size, note) and `photo_blobs` (the image and a thumbnail). Photos go into backups but never sync. |
+| Health | `health_days` (day, steps, sleep minutes, sleep start and end, when it was read), from Health Connect |
+| Interviews | `job_applications` (company, role, stage, applied day, link, source, location, notes, linked track, order), `interview_rounds` (application, kind, time, length, result, topics, with whom, link, notes) |
+| Weekly review | `weekly_reviews` (the week's Monday, how it felt 1–5, what went well, what to change, focus area, intention, done at; a draft until done) |
 | Alerts | No table of their own: alerts are planned from the schedule, the logs and the settings. `activities.alert_before` (empty = your usual lead time, 0 = at the start, -1 = off); alert settings live in `app_settings`. A reminder from the (+) sheet is a one-off activity. |
 
 Totals, averages, target-hit counts and streaks are calculated from the logs with SQL, not stored.
@@ -196,10 +201,76 @@ Built after the Progress tab.
 - **Remind me** on the (+) sheet: a one-off item in your plan that alerts on time.
 - **Android:** exact alarms (`USE_EXACT_ALARM`, allowed for an app installed as an APK), a boot receiver and a white status-bar icon. On Samsung phones, set Battery to Unrestricted for OjasTrack so alerts are never held back.
 
+## Signature features (added in 1.1)
+
+Built in one batch after Phases 7 and 8, together with Phase 9 (the sync server) and Phase 10 (polish and the widget).
+
+### Weight and progress photos
+- **A trend, not the noise:** each day counts one reading (the latest; one you typed beats Samsung Health), and the trend moves a tenth of the way to each reading, so water and salt don't swing it. The weekly rate is a straight line through the last three weeks, and a calm status line says how that fits your goal (lose, keep or gain).
+- **Weight screen** (Settings › Weight, or the Progress card): the trend weight with its 7 and 30 day change, BMI, the last weigh-in, a chart over 1 month, 3 months, a year or all of it (drag to read any day), waist and body fat when you log them, every weigh-in by month, and edit or delete with undo.
+- **Weigh-in sheet:** a big number with ±0.1 kg buttons (hold to repeat) or the keyboard, when, waist and body fat, a note and photos. From Quick add, the Weight screen, or a Today nudge on the mornings you usually weigh in ("It's been 4 days").
+- **Progress photos:** front, side or back, by day, with a before-and-after compare screen and a divider you drag. The profile weight follows your newest weigh-in.
+
+### Samsung Health (read only)
+- **Steps, sleep and weight** from Samsung Health through Health Connect (Samsung Health › Settings › Health Connect shares them). OjasTrack only reads; nothing is written back.
+- **Today** shows Steps and Sleep (last night's sleep belongs to today, as a bar from evening to morning), each with its goal and streak; they stay out of the Day Score. Before you connect, a one-time card invites you to.
+- **Progress** has 7 and 30 day trends with the goal line, averages, the streak and the best day. Weigh-ins from Samsung Health join the weight trend, and one you type on the same day always wins.
+- **Samsung Health screen** (Settings): connect, what is read and why, the steps goal (8,000 to start) and the sleep goal (from your bedtime and wake-up time), read now, and disconnect, which keeps what was read.
+- It reads at start, on coming back to the app and at midnight, at most every 15 minutes, and only while the app is on screen, because Health Connect answers nothing else. What it reads syncs and goes into backups like the rest of your data.
+
+### Sunday review
+- **From Sunday 5 PM to Monday night** Today offers "Your week in review · 3 min", and a reminder rings on Sundays at 7 PM (your own time, in Settings › Alerts) until the week is reviewed. Tapping it opens that week; a snoozed one goes once the week is done.
+- **Five steps:** the week in numbers (the Day Score by day, how many days each area was met, water, protein, study and workouts against the week before, the longest streak still going, one highlight and one thing to watch), how it felt (1 to 5), what went well, what to change, and one focus area with an intention for the week ahead. Suggestion chips help; leaving part way keeps a draft, and a finished review can be read, edited or deleted with undo.
+- **The week after:** Today shows the focus and how it's going ("Water: 3 of 5 days so far"), and Progress lists past reviews.
+
+### Voice logging
+- **Say it once:** "drank 500 ml water and had 2 eggs", "3 sets of 12 push-ups", "studied channels for 45 minutes", "weight 72.4" or "done with gym". What was understood shows as chips to check, change or drop, and Add all logs them with one Undo.
+- **Understands how you talk:** numbers as words, glasses (250 ml) and bottles (1 L), Indian foods, times of day ("at 7:30" is a time, not an amount), and several things in one sentence, while "dal and rice" stays one dish. Questions, wishes and plans ("I should drink water") log nothing.
+- **Logged the usual way:** water and meals through Today (planned items tick off), study through Prep on the matching lesson or track, workouts as a finished session in Train (or into the live one, with last time's weight when none is said), and weigh-ins like the weigh-in sheet's.
+- **From** the microphone in Today's header or "Say it" in Quick add. It uses the phone's speech recogniser, English (India) when the phone has it, and typing always works; the Chrome preview is typing only. With the microphone refused, Open settings goes straight to the app's page.
+
+### App lock
+- **Fingerprint, face or the phone's screen lock**, with an app PIN of 4 to 6 digits as a fallback (Settings › App lock). The PIN is kept only as a salted, slow hash in the phone's secure storage; after 5 wrong tries a wait starts at 30 seconds and doubles up to an hour.
+- **When it locks:** at a cold start, and on coming back after the time you choose (immediately, 1, 5 or 15 minutes). Lock now locks at once and waits for a tap, so face unlock can't undo it.
+- **Never by itself:** screens the app opens (camera and photo picker, file pickers, the share sheet, Health Connect, the Play Store, alert settings, the widget dialog) don't lock it on the way back.
+- **Hide in Recent apps** shows a blank card there and blocks screenshots.
+
+### Pictures
+- **Moving exercise figures:** every exercise in the library (65) has a figure drawn in code that performs it, sharp at any size and in the app's colours, with a map of the muscles it works (main and helping, front and back). The live workout, the workout editor and the exercise sheets show it; tap it (or "How to do it") for the guide: the moving figure with pause and slow motion, the muscle map, 3 or 4 cues, 2 common mistakes and your own photos of that exercise. Figures hold still when the phone asks for less motion.
+- **Foods, activities, tracks and workouts** get Noto emoji pictures (177, bundled, nothing downloaded): each meal by its main food (Indian dishes included), activities by their title and category on Today and Plan, prep tracks on Prep, and workout plans on Train. Anything unknown keeps its icon.
+
+### Your photos
+- Progress, meal, profile and exercise photos, taken or picked, kept in the database at up to 1600 px with a small thumbnail. They go into backups but never to the sync server. Removed photos give their space back the next time the app starts.
+
+### Interviews
+- **Applications** from wishlist to offer, or closed: grouped by stage, with filters, reordering, a pipeline bar, the response rate and applications that have gone quiet for two weeks.
+- **Rounds:** kind, day and time, length, who, link, topics, notes and result, on a timeline per application with a next-step line. Adding the first round moves the application to Interviewing, and a result offers the next stage.
+- **Reminders** at 8 PM the evening before and an hour before; tapping one opens the application. From the evening before, Today shows the round with a countdown, a last-minute checklist from its topics, Join and "Practise 10 min", and asks how it went afterwards. Prep has an Interviews card.
+- **Mock interviews** from a track's cards, weak and due ones first, two minutes each: reveal, then Missed, Shaky or Got it, which updates the cards like a revision. The result is saved as a mock score and the time counts as study.
+
+### Backup, restore and export
+- **One file holds everything:** every table and every photo in a zip with a manifest. Back up now, or let the weekly automatic backup run (the newest four are kept). Save a backup to Downloads/OjasTrack, share it, or delete it.
+- **Restore** checks the whole file first and then replaces everything in one step, so a broken file changes nothing; it takes a safety backup before it starts. A backup from a newer app is refused with a clear message. With sync on, a restore wins over what the server holds.
+- **Export** as spreadsheets (one CSV per table, with readable headers and local times) or JSON.
+- Settings for this phone only (app lock, sync, backups, Samsung Health) are never written into a backup, and a restore keeps the phone's own. Erase all data now says what it deletes, signs out of sync first and can delete the backups too.
+
+### Cloud sync (Phase 9)
+- **Your own server, optional:** sign in or create an account on the OjasTrack server you deploy (see [server/README.md](../server/README.md)), and the phone keeps a copy there: every table except photos and the settings for this phone only.
+- **When:** at start, on coming back to the app, 45 seconds after a change (later changes push that back, up to three minutes), never more than once a minute. Failed runs try again later, waiting longer each time.
+- **Rules:** the newest edit wins, by its change time; deletes travel as soft deletes; two phones that change the same row in the same second end up with the server's copy. Sign-in tokens live in the phone's secure storage, never in the database.
+- **Sync screen** (Settings › Cloud sync): check the server's address, sign in or create an account, see the status and what's waiting, sync now, sign out, or delete the copy on the server.
+- **The server** ([server/](../server/)): Go with Gin and GORM, Postgres on Neon in production and SQLite locally, deployable for free on Render. JWT access tokens (15 minutes) and refresh tokens that rotate on every use and are revoked if one is reused. Tested against the app in an end-to-end run: two phones and a new one converge after conflicting edits and deletes.
+
+### Home-screen widget and polish (Phase 10)
+- **Widget:** the Day Score, what's now and next, water and protein, with + water and Done buttons that work without opening the app. It moves on to the next item, and to the next day after midnight, while the app stays closed.
+- **What's new** shows once after an update.
+- **Alerts ring and buzz:** new notification channels with sound and vibration, a sound check on the Alerts screen that says what keeps alerts quiet when the phone does, and a test alert in 10 seconds.
+- **Smaller APK:** split builds per processor; the arm64 one is about 26 MB.
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
-`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts, the Go roadmap at Module 2 with DSA up next, an evening study block, two weeks of study, sample notes with revisions due, practice and scores), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets|alerts|remind`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train|prep|progress`, `?open=library|setup|import|track|lesson` (Prep), `?open=start|focus|log` (focus sheet, a block started now, study time log), `?open=revise|notes|importnotes|practice|score` (`notes` is the reader: `&find=slice` searches, `&quiz=1|0` turns quiz mode on or off), `?tab=progress&range=week|month|quarter|year`, `?open=day` (Progress: yesterday's day sheet), `?view=meals` (Fuel), `?scroll=900` (Fuel, Train, Progress), `?step=0..4` (onboarding). The demo writes a few hundred rows, so give its first load about half a minute.
+`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts, the Go roadmap at Module 2 with DSA up next, an evening study block, two weeks of study, sample notes with revisions due, practice and scores), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets|alerts|remind`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train|prep|progress`, `?open=library|setup|import|track|lesson` (Prep), `?open=start|focus|log` (focus sheet, a block started now, study time log), `?open=revise|notes|importnotes|practice|score` (`notes` is the reader: `&find=slice` searches, `&quiz=1|0` turns quiz mode on or off), `?tab=progress&range=week|month|quarter|year`, `?open=day` (Progress: yesterday's day sheet), `?view=meals` (Fuel), `?scroll=900` (Fuel, Train, Progress), `?step=0..4` (onboarding), `?open=body|weighin` (weight), `?open=backup|sync|health|whatsnew`, `?open=interviews|mock`, `?open=review|reviews` (this week's review, past reviews), `?open=voice`, `?open=emoji|figures` (every picture and every exercise figure). `?demo=1` also adds sample applications and interview rounds and last week's review. The demo writes a few hundred rows, so give its first load about half a minute.
 
 ## Repository layout
 
@@ -208,14 +279,14 @@ One repository, [github.com/RajMarathe007/ojastrack-app](https://github.com/RajM
 Branches: `master` holds the code and its history, and all work happens there. `main` holds only a README that points to `master`. To clone the code, run `git clone -b master https://github.com/RajMarathe007/ojastrack-app.git`.
 
 ```
-lib/       app code: core/, data/, domain/, features/{today,plan,fuel,meals,water,train,prep,progress,alerts,profile,shell,dev}
+lib/       app code: core/, data/, domain/, features/{today,plan,fuel,meals,water,train,figures,prep,interviews,progress,review,body,health,photos,voice,alerts,widget,backup,sync,lock,profile,shell,dev}
 test/      unit and widget tests (import the app as package:ojastrack/...)
 android/   Android project (application id com.ojastrack.app)
 web/       Chrome preview (includes sqlite3.wasm and drift_worker.js)
-assets/    bundled fonts
-docs/      plan, design, API contract
+assets/    bundled fonts and emoji pictures, each with its licence
+docs/      this plan
 private/   personal files, git-ignored (only its README is committed)
-server/    Go API (Gin + GORM), added in Phase 9 (cmd/api, internal/{auth,sync,export}, migrations)
+server/    Go sync server (Gin + GORM), added in Phase 9: cmd/server, internal/{config,store,auth,syncer,httpapi}
 daily_activity_workout_hydration_diet_requirements.md   the requirements
 ```
 
@@ -232,8 +303,9 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 6 ✅ | Study & interview prep | Your Go roadmap with progress, focus timer, revision cards from your notes, scores and projects, more tracks after Go |
 | 7 ✅ | Alert engine | Exact-day alerts with Done, + water and Snooze buttons, quiet hours, for activities, water, protein, revision and timers; Remind me (built after Phase 8) |
 | 8 ✅ | Progress dashboard + streaks | Day Score history, what stands out, heatmap, targets met and streaks, trends, any day in full (built before Phase 7) |
-| 9 | Go backend (your final Go project) | Written by you in Gin + GORM, with code review: auth, `/sync`, `/export`, account delete, deployed for free |
-| 10 | Polish, tests, release APK | Final installable app + home-screen widget |
+| 9 ✅ | Go backend and sync | Gin + GORM server with accounts, `/sync`, `/export` and account delete, deployable for free; the app's sync client (built in the 1.1 batch) |
+| 10 ✅ | Polish, tests, release APK | Home-screen widget, What's new, alerts that ring and buzz, split APKs (1.1.0) |
+| 1.1 ✅ | Signature features | Weight and photos, Samsung Health, Sunday review, voice logging, app lock, pictures and exercise figures, interviews, backup and export |
 
 Out of scope for now: a full food database or online nutrition lookup (the built-in table covers common foods offline), social features, server push.
 

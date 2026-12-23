@@ -1,17 +1,38 @@
 # OjasTrack
 
-A daily rhythm tracker for Android: your day's schedule, water, meals and protein, workouts and streaks in one offline app.
+A daily rhythm tracker for Android: your day's plan, water, meals and protein, workouts, study and progress in one calm app that works offline.
 
-- **Plan:** activities with day rules (daily, weekdays, weekends, chosen days or once). Mark them done or missed, or move them to another time or day.
-- **Today:** a time-aware screen showing what's now and next, a Day Score, and smart nudges, over a background that follows the real sun.
-- **Fuel:** a water tracker with a target from your weight and training, pace through the day, learned quick-add amounts, and week and month views.
-- Meals and protein, workouts, alerts and progress are coming next (see the plan).
+## What it does
 
-Everything stays on the phone (SQLite). The app costs nothing to run.
+- **Today:** what's now and next, a Day Score and nudges that follow the time of day, over a sky that follows the real sun. Steps, sleep and weight from Samsung Health show here too.
+- **Plan:** activities with day rules (daily, weekdays, weekends, chosen days or once). Mark them done or missed, or move them to a free slot, with undo everywhere.
+- **Fuel:** water paced through your waking hours, and meals typed the way you'd say them ("2 rotis and a bowl of dal"), with protein and calories from a built-in table of common foods, Indian staples included.
+- **Train:** workouts and ready-made splits, progressive overload, a rest timer, and a moving figure and muscle map for every exercise.
+- **Prep:** study tracks and roadmaps (import Markdown, Word or PDF), a focus timer, a notes reader, revision cards that come back when they're due, practice and scores, and interviews with mock interviews.
+- **Progress:** every day scored by the same rules, a heatmap, streaks, trends, what stands out, and a short review of the week on Sunday evening.
+- **Body:** a smoothed weight trend and progress photos.
+- **Voice:** say "drank 500 ml water and had 2 eggs" or "3 sets of 12 push-ups" and it's logged; study time, your weight and "done with gym" work too.
+- **Pictures:** foods, activities, study tracks and workouts get pictures, and your own photos stay on the phone.
+- **Alerts** for activities, water, protein, revision, interviews, the weekly review and timers, with Done, + water and Snooze buttons that work without opening the app, quiet hours, and a home-screen widget.
+- **Yours:** everything lives on the phone (SQLite). App lock with fingerprint, face or a PIN. Backups to one file (photos included), restore, and CSV or JSON export. Optional sync to your own free server ([server/](server/)); photos never leave the phone.
 
-## Run it
+It costs nothing to run.
 
-Requirements: Flutter 3.50+ and the Android SDK.
+## Install on a phone
+
+```sh
+flutter build apk --release --split-per-abi
+```
+
+Copy `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (about 27 MB) to the phone and open it. Updates install the same way, over the old version, and keep your data.
+
+Keep to split builds: they carry a higher version code than a plain `flutter build apk`, and Android won't install a lower version code over a higher one.
+
+On a Samsung phone, set Settings › Apps › OjasTrack › Battery to Unrestricted so alerts arrive on time.
+
+## Develop
+
+Requirements: Flutter 3.50+, the Android SDK and Java 17.
 
 ```sh
 flutter pub get
@@ -22,7 +43,17 @@ flutter build apk --debug      # build/app/outputs/flutter-apk/app-debug.apk
 
 In Chrome, debug builds accept preview parameters, for example `?demo=1&time=18:20`. [docs/PLAN.md](docs/PLAN.md) lists all of them.
 
+## Sync server
+
+[server/](server/) holds the optional sync server: Go with Gin and GORM, Postgres in production and SQLite locally, deployable for free on Render with a Neon database. Its README covers running, testing and deploying it.
+
 ## Docs
 
 - [Development plan and phases](docs/PLAN.md)
+- [Sync server](server/README.md)
 - [Requirements](daily_activity_workout_hydration_diet_requirements.md)
+
+## Credits
+
+- Fonts: Inter and Outfit (SIL Open Font License), in [assets/fonts/](assets/fonts/).
+- Pictures: Noto Emoji by Google (SIL Open Font License; Apache License 2.0), in [assets/emoji/](assets/emoji/) with both licences.
