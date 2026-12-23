@@ -21,7 +21,13 @@ const photoFileName = 'ojastrack_photos.sqlite';
 
 /// Opens [photoFileName] next to [db]'s own file as "photos"; nothing for a
 /// database kept in memory.
+///
+/// First it makes this connection wait for another one instead of failing:
+/// the app and a widget or alert button can open the files at the same
+/// moment, and drift reads and migrates right after this, before its
+/// beforeOpen sets anything.
 void attachPhotoFile(CommonDatabase db) {
+  db.execute('PRAGMA busy_timeout = 5000');
   String? main;
   for (final row in db.select('PRAGMA database_list')) {
     if (row['name'] == 'photos') return;

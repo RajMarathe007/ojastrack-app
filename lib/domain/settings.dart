@@ -225,9 +225,14 @@ class KSettings {
 /// backups leave them out, and a pull or a restore keeps the phone's own.
 const deviceOnlyPrefixes = ['lock_', 'sync_', 'backup_', 'health_'];
 
-/// Single setting keys that stay on this phone (whether the app has asked
-/// for permission to notify is a question for each phone).
-const deviceOnlyKeys = {AlertPrefs.keyAsked};
+/// When cleaning up this phone's database file last failed
+/// (OjasDatabase.giveSpaceBack).
+const vacuumFailedKey = 'db_vacuum_failed';
+
+/// Single setting keys that stay on this phone: whether the app has asked
+/// for permission to notify is a question for each phone, and so is its
+/// own database file.
+const deviceOnlyKeys = {AlertPrefs.keyAsked, vacuumFailedKey};
 
 /// Whether the setting [key] belongs to this phone alone.
 bool isDeviceOnlySetting(String key) => deviceOnlyKeys.contains(key) || deviceOnlyPrefixes.any(key.startsWith);

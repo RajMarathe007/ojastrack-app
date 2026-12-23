@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:uuid/uuid.dart';
 
 import '../../domain/body_types.dart';
@@ -6,6 +7,7 @@ import '../../domain/interview_types.dart';
 import '../../domain/prep_types.dart';
 import '../../domain/profile_enums.dart';
 import '../../domain/schedule_types.dart';
+import '../../domain/settings.dart' show vacuumFailedKey;
 import '../../domain/training_types.dart';
 import 'connection.dart';
 
@@ -629,43 +631,85 @@ class OjasDatabase extends _$OjasDatabase {
   /// cloud backup, which takes the database, leaves them on the phone. This
   /// makes the table there and moves any bytes kept in the database itself
   /// over to it. In the browser and in tests they stay in the database.
+  ///
+  /// It never keeps the app from opening. If a step fails (a full phone, or
+  /// the files busy for too long), the pictures stay where they are, where
+  /// every query still finds them (main is searched before attached files),
+  /// and the next open tries again.
   Future<void> _keepPhotosApart() async {
     final schemas = await customSelect('PRAGMA database_list').get();
     if (!schemas.any((r) => r.data['name'] == 'photos')) return;
-    // Before the table is made: space of deleted photos goes back at once.
-    await customStatement('PRAGMA photos.auto_vacuum = FULL');
-    await customStatement(
-      'CREATE TABLE IF NOT EXISTS photos.photo_blobs '
-      '("photo_id" TEXT NOT NULL, "image" BLOB NOT NULL, "thumb" BLOB NOT NULL, PRIMARY KEY ("photo_id"))',
-    );
-    Future<bool> inMain() async => (await customSelect(
-          "SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'photo_blobs'",
+    Future<bool> blobsIn(String schema) async => (await customSelect(
+          "SELECT 1 FROM $schema.sqlite_master WHERE type = 'table' AND name = 'photo_blobs'",
         ).get())
             .isNotEmpty;
-    if (await inMain()) {
-      // Copied, then dropped, each saved on its own: stopped in between,
-      // this runs again the next time and nothing is lost.
-      try {
+    try {
+      if (!await blobsIn('photos')) {
+        // Set before the table is made, so the space of deleted photos goes
+        // back at once. Only then: on a file with tables it writes each time.
+        await customStatement('PRAGMA photos.auto_vacuum = FULL');
         await customStatement(
-          'INSERT OR REPLACE INTO photos.photo_blobs SELECT photo_id, image, thumb FROM main.photo_blobs',
+          'CREATE TABLE IF NOT EXISTS photos.photo_blobs '
+          '("photo_id" TEXT NOT NULL, "image" BLOB NOT NULL, "thumb" BLOB NOT NULL, PRIMARY KEY ("photo_id"))',
         );
-        await customStatement('DROP TABLE IF EXISTS main.photo_blobs');
-      } on Object {
-        // Another connection may have moved them meanwhile.
-        if (await inMain()) rethrow;
-        return;
       }
+      if (await blobsIn('main')) {
+        // One transaction across both files: all of it or none of it, so a
+        // photo saved meanwhile can't go with the old table.
+        await transaction(() async {
+          if (!await blobsIn('main')) return; // another connection moved them
+          await customStatement(
+            'INSERT OR REPLACE INTO photos.photo_blobs SELECT photo_id, image, thumb FROM main.photo_blobs',
+          );
+          await customStatement('DROP TABLE main.photo_blobs');
+        });
+      }
+      // Only with every picture in the photo file.
+      if (!await blobsIn('main')) await _matchPhotosToPictures();
+    } on Object catch (e) {
+      debugPrint('Photos stay where they are for now: $e');
+    }
+  }
+
+  /// A photo whose picture is gone (Android's cloud backup brings back the
+  /// database without the photo file) would show as a blank tile, and a
+  /// picture whose photo is gone only takes space: neither stays. Most opens
+  /// only read here, so the app and a button opening at once don't wait on
+  /// each other.
+  Future<void> _matchPhotosToPictures() async {
+    const lost = 'FROM main.photos WHERE id NOT IN (SELECT photo_id FROM photos.photo_blobs)';
+    const stray = 'FROM photos.photo_blobs WHERE photo_id NOT IN (SELECT id FROM main.photos)';
+    final found =
+        (await customSelect('SELECT EXISTS (SELECT 1 $lost) AS lost, EXISTS (SELECT 1 $stray) AS stray').getSingle()).data;
+    if (found['lost'] == 1) await customStatement('DELETE $lost');
+    if (found['stray'] == 1) await customStatement('DELETE $stray');
+  }
+
+  /// Gives the database file back the space its free pages take (the
+  /// photos it once held, or a lot of removed data) when they are a good
+  /// share of it. The app runs this at start; widget and alert buttons
+  /// don't. After a VACUUM that failed (a full phone, say), the next try
+  /// waits a day.
+  Future<void> giveSpaceBack({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    Future<int> pragma(String name) async => (await customSelect('PRAGMA $name').getSingle()).data.values.first as int;
+    try {
+      final free = await pragma('main.freelist_count');
+      // At least 64 pages (256 KB) and a quarter of the file.
+      if (free < 64 || free * 4 < await pragma('main.page_count')) return;
+      final last = await (select(appSettings)..where((s) => s.key.equals(vacuumFailedKey))).getSingleOrNull();
+      final failed = DateTime.tryParse(last?.value ?? '');
+      if (failed != null && at.difference(failed) < const Duration(days: 1)) return;
       try {
         await customStatement('VACUUM main');
       } on Object {
-        // Only space: it goes back the next time this runs.
+        await into(appSettings).insertOnConflictUpdate(
+          AppSettingsCompanion.insert(key: vacuumFailedKey, value: at.toIso8601String(), updatedAt: Value(at)),
+        );
+        rethrow;
       }
+    } on Object catch (e) {
+      debugPrint('The database keeps its free space for now: $e');
     }
-    // Every picture is in the photo file now. The two files are saved one
-    // after the other, and Android's cloud backup brings back only the
-    // database: a photo may have lost its picture (it would show as a blank
-    // tile) or a picture its photo. Neither stays without the other.
-    await customStatement('DELETE FROM main.photos WHERE id NOT IN (SELECT photo_id FROM photos.photo_blobs)');
-    await customStatement('DELETE FROM photos.photo_blobs WHERE photo_id NOT IN (SELECT id FROM main.photos)');
   }
 }

@@ -109,8 +109,9 @@ class _OjasAppState extends State<OjasApp> {
     _sync.start();
     _backup.start();
     _health.start();
-    // Photos removed a few days ago (past their undo) give their space back.
-    PhotoStore(_app.db).purgeRemoved().catchError((Object _) => 0);
+    // Photos removed a few days ago (past their undo) give their space
+    // back, and so does the database file when much of it is free.
+    PhotoStore(_app.db).purgeRemoved().catchError((Object _) => 0).then((_) => _app.db.giveSpaceBack());
   }
 
   @override

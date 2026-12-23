@@ -11,6 +11,7 @@ import 'package:ojastrack/data/photo_store.dart';
 import 'package:ojastrack/data/repositories.dart';
 import 'package:ojastrack/domain/body_types.dart';
 import 'package:ojastrack/features/backup/backup_service.dart';
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import 'support/backup_fixtures.dart';
 
@@ -70,10 +71,55 @@ void main() {
     expect(await PhotoStore(db).image(id), hasLength(300000));
     expect(await PhotoStore(db).list(), hasLength(1), reason: 'the photo stays with its picture');
     await db.close();
-    expect(file('ojastrack.sqlite').lengthSync(), lessThan(full - 250000), reason: 'the database gives the space back');
+    expect(file('ojastrack.sqlite').lengthSync(), greaterThan(full - 250000), reason: 'opening only moves them');
 
     final again = open();
     expect(await count(again, 'SELECT count(*) FROM photos.photo_blobs'), 1);
+    // What the app does at start, at the next start too.
+    await again.giveSpaceBack();
+    await again.close();
+    expect(file('ojastrack.sqlite').lengthSync(), lessThan(full - 250000), reason: 'the database gives the space back');
+  });
+
+  test('if moving the photos fails, they stay in the database and the app still opens', () async {
+    final before = open(apart: false);
+    final id = await PhotoStore(before).add(picture(100000, 8), kind: PhotoKind.meal, at: DateTime(2026, 12, 22, 13));
+    await before.close();
+    // A photo file the move can't write into, as when the phone is full.
+    sqlite3.open(file(photoFileName).path)
+      ..execute('CREATE TABLE photo_blobs (photo_id TEXT PRIMARY KEY, other BLOB)')
+      ..close();
+
+    final db = open();
+    PhotoStore.clearCache();
+    expect(await PhotoStore(db).list(), hasLength(1));
+    expect(await PhotoStore(db).image(id), hasLength(100000), reason: 'read from where it is');
+    expect(await count(db, 'SELECT count(*) FROM main.photo_blobs'), 1);
+    await db.close();
+
+    sqlite3.open(file(photoFileName).path)
+      ..execute('DROP TABLE photo_blobs')
+      ..close();
+    final again = open();
+    expect(await count(again, 'SELECT count(*) FROM photos.photo_blobs'), 1, reason: 'moved at the next open');
+    expect(await count(again, "SELECT count(*) FROM main.sqlite_master WHERE name = 'photo_blobs'"), 0);
+    PhotoStore.clearCache();
+    expect(await PhotoStore(again).image(id), hasLength(100000));
+  });
+
+  test('a connection that opens while another one is saving waits for it instead of failing', () async {
+    final first = open();
+    await PhotoStore(first).list();
+    await first.close();
+    // Another connection in the middle of saving, as a widget button might be.
+    final busy = sqlite3.open(file('ojastrack.sqlite').path)..execute('BEGIN EXCLUSIVE');
+    addTearDown(busy.close);
+    final later = OjasDatabase(NativeDatabase.createInBackground(file('ojastrack.sqlite'), setup: attachPhotoFile));
+    addTearDown(later.close);
+    final opened = PhotoStore(later).list();
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    busy.execute('COMMIT');
+    expect(await opened, isEmpty);
   });
 
   test('a backup carries the photo file, and a restore brings it back', () async {
