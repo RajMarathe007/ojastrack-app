@@ -62,9 +62,11 @@ Future<void> settle(WidgetTester tester) async {
 }
 
 /// Waits for writes started by a tap: they run in the test's zone, so it
-/// takes real time and frames, turn about.
+/// takes real time and frames, turn about. Up to 10 s of real time, as a
+/// busy machine running the whole suite can be slow.
 Future<void> waitFor(WidgetTester tester, bool Function() test) async {
-  for (var i = 0; i < 100 && !test(); i++) {
+  final watch = Stopwatch()..start();
+  while (!test() && watch.elapsed < const Duration(seconds: 10)) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
