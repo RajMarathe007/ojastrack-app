@@ -539,7 +539,6 @@ Future<void> _export(BuildContext context, ExportFormat format, {required bool s
 /// Lets you pick a backup file, then restores it after asking. [context]
 /// should stay on screen until it is done, to show how it went.
 Future<void> restoreFromFile(BuildContext context) async {
-  final backup = BackupScope.maybeOf(context);
   final File? file;
   final Uint8List? bytes;
   try {
@@ -557,8 +556,7 @@ Future<void> restoreFromFile(BuildContext context) async {
   try {
     if (context.mounted) await showRestoreSheet(context, file: file, bytes: bytes);
   } finally {
-    // Done with once a restore from it has finished.
-    await backup?.idle;
+    // The sheet can't close while a restore runs, so the file is done with.
     await _forgetPicked();
   }
 }
@@ -582,6 +580,8 @@ Future<void> showRestoreSheet(BuildContext context, {File? file, Uint8List? byte
   if (summary == null || !context.mounted) return;
   final restored = await showGlassSheet<bool>(
     context,
+    // Not dragged away while a restore runs (its PopScope covers the rest).
+    drag: false,
     builder: (_) => _RestoreSheet(summary: summary, file: file, bytes: bytes),
   );
   if (restored == true && context.mounted) {

@@ -4,15 +4,19 @@ import 'glass_card.dart';
 
 /// A frosted bottom sheet that floats above the navigation bar and moves up
 /// with the keyboard. With [tall], it can grow to most of the screen.
+/// Without [drag] it can't be dragged away, which closes a sheet even when
+/// its PopScope says no; Back and a tap outside still ask it.
 Future<T?> showGlassSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   bool tall = false,
+  bool drag = true,
   Color? tint,
 }) =>
     showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
+      enableDrag: drag,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.3),
       builder: (context) {
