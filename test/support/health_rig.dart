@@ -67,8 +67,9 @@ class FakeHealthSource extends HealthSource {
   Future<HealthAccess> hasAccess() async => current;
 
   @override
-  Future<HealthAccess> requestAccess() async {
+  Future<HealthAccess> requestAccess({LaunchGuard guard = noGuard}) async {
     requests++;
+    await guard(Future<void>.value());
     return current = grants;
   }
 

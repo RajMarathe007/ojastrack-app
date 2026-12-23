@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_label">Today</string>
+    <string name="health_rationale_title">How OjasTrack uses your health data</string>
+    <string name="health_rationale_text">OjasTrack reads your steps, sleep and weight from Health Connect to show them with your day and your progress. It only reads: it never writes to Health Connect. What it reads stays on this phone and in your own backups, and on your own sync server if you set one up. It is never shared with anyone else.</string>
     <string name="widget_description">Your Day Score, what’s next, and water and protein at a glance.</string>
 </resources>

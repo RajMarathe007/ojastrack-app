@@ -80,6 +80,17 @@ void main() {
     expect(r.health.lastRead, isNotNull);
   });
 
+  test('each Health Connect screen goes through the guard app lock gives it', () async {
+    await openRig();
+    var guarded = 0;
+    r.health.suspend = <T>(Future<T> launch) {
+      guarded++;
+      return launch;
+    };
+    expect(await r.health.connect(), HealthConnectResult.connected);
+    expect(guarded, source.requests);
+  });
+
   test('without Health Connect, or with nothing allowed, it stays off and reads nothing', () async {
     await openRig();
     source.available = HealthAvailability.needsInstall;

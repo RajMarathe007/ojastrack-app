@@ -101,6 +101,10 @@ class HealthService extends ChangeNotifier {
   int? _queuedDays;
   bool _queuedForce = false;
 
+  /// Wraps each Health Connect screen opened while connecting, so app lock
+  /// counts every trip there as the app's own screen. app.dart sets it.
+  LaunchGuard suspend = noGuard;
+
   /// Whether OjasTrack reads Samsung Health (this phone only).
   bool get on => _onNow ?? app.settings.flag(HealthKeys.on);
 
@@ -263,7 +267,7 @@ class HealthService extends ChangeNotifier {
     notifyListeners();
     if (a == HealthAvailability.unsupported) return HealthConnectResult.unsupported;
     if (a == HealthAvailability.needsInstall) return HealthConnectResult.needsInstall;
-    final allowed = access = await source.requestAccess();
+    final allowed = access = await source.requestAccess(guard: suspend);
     accessChecked = true;
     if (_disposed) return HealthConnectResult.denied;
     notifyListeners();

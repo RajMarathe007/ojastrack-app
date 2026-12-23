@@ -76,7 +76,7 @@ class _OjasAppState extends State<OjasApp> {
   late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock);
   late final _body = BodyController(_app, _clock);
   late final _sync = SyncService(db: _app.db);
-  late final _health = HealthService(app: _app, clock: _clock);
+  late final _health = HealthService(app: _app, clock: _clock)..suspend = _lock.suspendWhile;
   late final _lock = LockService(app: _app, clock: _clock);
   late final _backup = BackupService(_app.db, _clock, folder: appBackupFolder())
     // No sync run writes into a restore while it happens, and afterwards

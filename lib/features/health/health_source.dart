@@ -83,8 +83,9 @@ abstract class HealthSource {
   Future<HealthAccess> hasAccess();
 
   /// Asks to read steps, sleep and weight, and then for data older than 30
-  /// days. Returns what was allowed.
-  Future<HealthAccess> requestAccess();
+  /// days, each on a Health Connect screen opened through [guard]. Returns
+  /// what was allowed.
+  Future<HealthAccess> requestAccess({LaunchGuard guard = noGuard});
 
   /// Opens Health Connect, on OjasTrack's own page where the phone allows.
   /// False when it couldn't be opened.
@@ -162,17 +163,17 @@ class HealthConnectSource extends HealthSource {
   }
 
   @override
-  Future<HealthAccess> requestAccess() async {
+  Future<HealthAccess> requestAccess({LaunchGuard guard = noGuard}) async {
     try {
       await _ready();
       // Asking again for what is already allowed can leave the request
       // waiting, so only ask when something is missing.
       if (!(await hasAccess()).all) {
-        await _health.requestAuthorization(_types, permissions: [for (final _ in _types) HealthDataAccess.READ]);
+        await guard(_health.requestAuthorization(_types, permissions: [for (final _ in _types) HealthDataAccess.READ]));
       }
       final access = await hasAccess();
       if (access.any && !access.history && await _health.isHealthDataHistoryAvailable()) {
-        await _health.requestHealthDataHistoryAuthorization();
+        await guard(_health.requestHealthDataHistoryAuthorization());
         return await hasAccess();
       }
       return access;
@@ -262,7 +263,7 @@ class NoHealthSource extends HealthSource {
   Future<HealthAccess> hasAccess() async => HealthAccess.none;
 
   @override
-  Future<HealthAccess> requestAccess() async => HealthAccess.none;
+  Future<HealthAccess> requestAccess({LaunchGuard guard = noGuard}) async => HealthAccess.none;
 
   @override
   Future<bool> openSettings() async => false;
@@ -297,7 +298,7 @@ class DemoHealthSource extends HealthSource {
   Future<HealthAccess> hasAccess() async => HealthAccess.everything;
 
   @override
-  Future<HealthAccess> requestAccess() async => HealthAccess.everything;
+  Future<HealthAccess> requestAccess({LaunchGuard guard = noGuard}) async => HealthAccess.everything;
 
   @override
   Future<bool> openSettings() async => false;
@@ -387,3 +388,10 @@ class DemoHealthSource extends HealthSource {
           if (weighInOn(d) case final w? when !w.at.isBefore(start) && !w.at.isAfter(end)) w,
       ];
 }
+
+/// Wraps the trip to one Health Connect screen, so app lock counts it as the
+/// app's own screen. Each screen gets its own: one trip each.
+typedef LaunchGuard = Future<T> Function<T>(Future<T> launch);
+
+/// A [LaunchGuard] that adds nothing.
+Future<T> noGuard<T>(Future<T> launch) => launch;

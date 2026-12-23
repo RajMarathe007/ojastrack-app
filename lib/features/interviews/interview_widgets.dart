@@ -11,6 +11,7 @@ import '../../core/widgets/glass_card.dart';
 import '../../data/db/database.dart';
 import '../../domain/interview_types.dart';
 import '../../domain/interviews.dart';
+import '../lock/lock_service.dart';
 import 'interviews_controller.dart';
 import 'links.dart';
 
@@ -418,7 +419,7 @@ class InterviewLabel extends StatelessWidget {
 /// Opens a meeting or job link; where it can't, copies it and says so.
 Future<void> openLink(BuildContext context, String url) async {
   HapticFeedback.lightImpact();
-  if (await openExternalLink(url)) return;
+  if (await LockScope.suspendForLaunch(context, openExternalLink(url))) return;
   await Clipboard.setData(ClipboardData(text: normalizeLink(url) ?? url.trim()));
   if (context.mounted) {
     showKSnack(context, 'Link copied · paste it in your browser', icon: Icons.link_rounded);
