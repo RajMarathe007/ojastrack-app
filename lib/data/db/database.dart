@@ -727,7 +727,7 @@ class WaterPresets extends Table with SyncColumns {
   BoolColumn get hidden => boolean().withDefault(const Constant(false))();
 
   /// The amount one-tap water adds: the home-screen widget, the alert's
-  /// "Drank water" and a spoken "drank water". Only one is meant to be on;
+  /// "+ water" button and a spoken "drank water". Only one is meant to be on;
   /// if sync leaves two, the newest wins, and with none it is a glass.
   BoolColumn get oneTap => boolean().withDefault(const Constant(false))();
 

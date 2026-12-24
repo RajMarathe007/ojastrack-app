@@ -219,8 +219,11 @@ class _Hero extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('Target $target g${targets.proteinIsCustom ? '' : ' · auto'}',
-                                style: context.text.bodyMedium?.copyWith(color: k.inkMuted)),
+                            // Wraps beside the gauge when the text is large.
+                            Flexible(
+                              child: Text('Target $target g${targets.proteinIsCustom ? '' : ' · auto'}',
+                                  style: context.text.bodyMedium?.copyWith(color: k.inkMuted)),
+                            ),
                             const SizedBox(width: 4),
                             Icon(Icons.edit_rounded, size: 14, color: k.inkMuted),
                           ],
@@ -323,18 +326,42 @@ class _QuickLog extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Row(
-            children: [
-              Text('Quick log', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const SizedBox(width: 8),
-              Icon(slotIcon(slot), size: 16, color: KColors.protein),
-              const SizedBox(width: 3),
-              Text(slot, style: context.text.labelLarge?.copyWith(color: KColors.protein, fontWeight: FontWeight.w800)),
-              const Spacer(),
-              Icon(Icons.auto_awesome_rounded, size: 14, color: k.inkMuted),
-              const SizedBox(width: 4),
-              Text('Learns your meals', style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
-            ],
+          // The hint moves under the title when they don't fit side by side.
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text('Quick log', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(slotIcon(slot), size: 16, color: KColors.protein),
+                    const SizedBox(width: 3),
+                    Flexible(
+                      child: Text(slot,
+                          style: context.text.labelLarge?.copyWith(color: KColors.protein, fontWeight: FontWeight.w800)),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.auto_awesome_rounded, size: 14, color: k.inkMuted),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text('Learns your meals', style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         IntrinsicHeight(
@@ -391,9 +418,21 @@ class _MealTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text('${s.values.proteinG}', style: numberStyle(context, 22)),
-                    Text(' g', style: context.text.labelLarge?.copyWith(color: context.k.inkMuted)),
-                    const Spacer(),
+                    // Shrinks to fit the tile when the text is large, as
+                    // Quick add's water amounts do.
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('${s.values.proteinG}', style: numberStyle(context, 22)),
+                            Text(' g', style: context.text.labelLarge?.copyWith(color: context.k.inkMuted)),
+                          ],
+                        ),
+                      ),
+                    ),
                     if (s.isSaved) const Icon(Icons.star_rounded, size: 16, color: KColors.protein),
                   ],
                 ),
@@ -438,13 +477,20 @@ class _DayMeals extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(isToday ? "Today's meals" : fmtShortDate(day),
-                  style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Text('$total g protein', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
-            ],
+          // The total moves under the title when they don't fit side by side.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Text(isToday ? "Today's meals" : fmtShortDate(day),
+                    style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text('$total g protein', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+              ],
+            ),
           ),
           if (logs.isEmpty)
             Padding(
@@ -597,12 +643,18 @@ class _WeekCard extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 14),
-              child: Row(
-                children: [
-                  Text('Last 7 days', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  const Spacer(),
-                  Text('grams of protein', style: context.text.labelMedium?.copyWith(color: context.k.inkMuted)),
-                ],
+              child: SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 2,
+                  children: [
+                    Text('Last 7 days', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    Text('grams of protein', style: context.text.labelMedium?.copyWith(color: context.k.inkMuted)),
+                  ],
+                ),
               ),
             ),
             WeekBars(
@@ -665,24 +717,35 @@ class _TargetsCardState extends State<_TargetsCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text('Targets', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              for (final (n, label) in const [(1, 'Day'), (7, 'Week'), (30, 'Month')])
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: PillButton(
-                    label: label,
-                    color: KColors.protein,
-                    filled: _days == n,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      setState(() => _days = n);
-                    },
-                  ),
+          // The Day, Week and Month pills move under the title when they don't
+          // fit side by side.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 6,
+              children: [
+                Text('Targets', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (n, label) in const [(1, 'Day'), (7, 'Week'), (30, 'Month')])
+                      PillButton(
+                        label: label,
+                        color: KColors.protein,
+                        filled: _days == n,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _days = n);
+                        },
+                      ),
+                  ],
                 ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -699,22 +762,35 @@ class _TargetsCardState extends State<_TargetsCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Text(label, style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-                      if (daily != null) ...[
-                        const SizedBox(width: 6),
-                        Text(custom ? 'your own' : 'auto',
-                            style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 2,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(label, style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                            ),
+                            if (daily != null) ...[
+                              const SizedBox(width: 6),
+                              Text(custom ? 'your own' : 'auto',
+                                  style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                            ],
+                          ],
+                        ),
+                        Text(
+                          daily == null
+                              ? '${fmtInt(value)} $unit'
+                              : '${fmtInt(value)} / ${fmtInt(daily * _days)} $unit',
+                          style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w800),
+                        ),
                       ],
-                      const Spacer(),
-                      Text(
-                        daily == null
-                            ? '${fmtInt(value)} $unit'
-                            : '${fmtInt(value)} / ${fmtInt(daily * _days)} $unit',
-                        style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                    ],
+                    ),
                   ),
                   const SizedBox(height: 6),
                   KProgressBar(
@@ -732,7 +808,9 @@ class _TargetsCardState extends State<_TargetsCard> {
             style: context.text.bodySmall?.copyWith(color: k.inkMuted),
           ),
           const SizedBox(height: 8),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               PillButton(
                 label: 'Calculator',
@@ -740,7 +818,6 @@ class _TargetsCardState extends State<_TargetsCard> {
                 color: KColors.protein,
                 onTap: () => showNutritionTargetsSheet(context),
               ),
-              const SizedBox(width: 8),
               PillButton(
                 label: 'Set manually',
                 icon: Icons.tune_rounded,
@@ -851,6 +928,9 @@ class _SavedMeals extends StatelessWidget {
     final k = context.k;
     final meals = MealScope.of(context);
     final masters = MastersScope.maybeOf(context);
+    // With large text the log pill goes under the words, which keeps the
+    // name wide enough to read.
+    final large = MediaQuery.textScalerOf(context).scale(10) >= 13;
     return GlassCard(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
       child: Column(
@@ -858,20 +938,20 @@ class _SavedMeals extends StatelessWidget {
         children: [
           Row(
             children: [
+              // The count moves under the title when they don't fit side by
+              // side.
               Expanded(
-                flex: 3,
-                child: Text('My meals',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              ),
-              Expanded(
-                flex: 2,
-                child: Text(saved.isEmpty ? '' : '${saved.length} saved',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 2,
+                  children: [
+                    Text('My meals', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    if (saved.isNotEmpty)
+                      Text('${saved.length} saved', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+                  ],
+                ),
               ),
               if (masters != null)
                 TextButton(
@@ -932,15 +1012,17 @@ class _SavedMeals extends StatelessWidget {
                                 maxLines: 2, overflow: TextOverflow.ellipsis, style: context.text.bodyMedium),
                             Text(macroLine(MealValues.ofSaved(s)),
                                 style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                            if (large) ...[
+                              const SizedBox(height: 6),
+                              _logPill(context, s),
+                            ],
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      PillButton(
-                        label: '+ ${s.proteinG} g',
-                        color: KColors.protein,
-                        onTap: () => quickLogMeal(context, MealValues.ofSaved(s)),
-                      ),
+                      if (!large) ...[
+                        const SizedBox(width: 8),
+                        _logPill(context, s),
+                      ],
                     ],
                   ),
                 ),
@@ -950,4 +1032,12 @@ class _SavedMeals extends StatelessWidget {
       ),
     );
   }
+
+  /// Logs the meal now. Screen readers say which meal it logs.
+  Widget _logPill(BuildContext context, SavedMealRow s) => PillButton(
+        label: '+ ${s.proteinG} g',
+        semanticLabel: 'Log ${s.description}, ${s.proteinG} g protein',
+        color: KColors.protein,
+        onTap: () => quickLogMeal(context, MealValues.ofSaved(s)),
+      );
 }

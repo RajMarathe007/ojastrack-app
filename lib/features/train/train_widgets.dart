@@ -49,6 +49,7 @@ class ValueStepper extends StatelessWidget {
     this.min = 0,
     this.max = 999,
     this.unit = '',
+    this.typeUnit,
     this.format,
     this.quick = const [],
     this.color = KColors.workout,
@@ -61,11 +62,18 @@ class ValueStepper extends StatelessWidget {
   final double min;
   final double max;
   final String unit;
+
+  /// The unit the number is typed in when [format] writes its own ("1h 30m"
+  /// is typed as 90 min, "1:30" as 90 s); [unit] when null.
+  final String? typeUnit;
   final String Function(double)? format;
   final List<double> quick;
   final Color color;
 
-  String _text(double v) => format?.call(v) ?? (v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v');
+  /// [v] as it is typed: 90, 1000 or 2.5, without a format's units or commas.
+  static String _plain(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
+
+  String _text(double v) => format?.call(v) ?? _plain(v);
 
   void _set(double v) {
     HapticFeedback.selectionClick();
@@ -73,26 +81,10 @@ class ValueStepper extends StatelessWidget {
   }
 
   Future<void> _type(BuildContext context) async {
-    final c = TextEditingController(text: _text(value));
     final v = await showDialog<double>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(label),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-          decoration: InputDecoration(suffixText: unit),
-          onSubmitted: (t) => Navigator.pop(context, double.tryParse(t)),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(context, double.tryParse(c.text)), child: const Text('Set')),
-        ],
-      ),
+      builder: (_) => _TypeValue(label: label, text: _plain(value), unit: typeUnit ?? unit),
     );
-    c.dispose();
     if (v != null) _set(v);
   }
 
@@ -105,7 +97,7 @@ class ValueStepper extends StatelessWidget {
         Text(label, style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
         Row(
           children: [
-            RoundIconButton(Icons.remove_rounded, () => _set(value - step)),
+            RoundIconButton(Icons.remove_rounded, () => _set(value - step), label: 'Less $label'),
             Expanded(
               child: InkWell(
                 borderRadius: BorderRadius.circular(14),
@@ -122,26 +114,28 @@ class ValueStepper extends StatelessWidget {
                 ),
               ),
             ),
-            RoundIconButton(Icons.add_rounded, () => _set(value + step)),
+            RoundIconButton(Icons.add_rounded, () => _set(value + step), label: 'More $label'),
           ],
         ),
         if (quick.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (final q in quick)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: ActionChip(
+          // Wraps when the steps are long ("+24.66") or the text is large.
+          Center(
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final q in quick)
+                  ActionChip(
                     label: Text('${q > 0 ? '+' : '−'}${_text(q.abs())}'),
                     side: BorderSide.none,
                     backgroundColor: color.withValues(alpha: 0.14),
                     labelStyle: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w700, color: k.ink),
                     onPressed: () => _set(value + q),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ],
       ],
@@ -149,23 +143,90 @@ class ValueStepper extends StatelessWidget {
   }
 }
 
+/// Typing a stepper's number: it starts as the plain number, all of it
+/// selected so that typing replaces it, with the unit beside it.
+class _TypeValue extends StatefulWidget {
+  const _TypeValue({required this.label, required this.text, required this.unit});
+
+  final String label;
+  final String text;
+  final String unit;
+
+  @override
+  State<_TypeValue> createState() => _TypeValueState();
+}
+
+class _TypeValueState extends State<_TypeValue> {
+  // Lives as long as the dialog, which still shows while it closes.
+  late final _c = TextEditingController(text: widget.text)
+    ..selection = TextSelection(baseOffset: 0, extentOffset: widget.text.length);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _done() => Navigator.pop(context, double.tryParse(_c.text));
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.label),
+        content: TextField(
+          controller: _c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+          decoration: InputDecoration(suffixText: widget.unit.isEmpty ? null : widget.unit),
+          onSubmitted: (_) => _done(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: _done, child: const Text('Set')),
+        ],
+      );
+}
+
 class RoundIconButton extends StatelessWidget {
-  const RoundIconButton(this.icon, this.onTap, {super.key, this.size = 20});
+  const RoundIconButton(this.icon, this.onTap, {super.key, this.size = 20, this.label});
 
   final IconData icon;
   final VoidCallback onTap;
   final double size;
 
+  /// What it does, such as "More Sets": its tooltip and what TalkBack reads.
+  final String? label;
+
   @override
-  Widget build(BuildContext context) => Material(
-        color: context.k.track,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(10), child: Icon(icon, size: size, color: context.k.ink)),
+  Widget build(BuildContext context) {
+    final button = Material(
+      color: context.k.track,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        // At least 48 across, so that it is easy to hit.
+        child: SizedBox.square(
+          dimension: math.max(48, size + 20),
+          child: Icon(icon, size: size, color: context.k.ink),
         ),
-      );
+      ),
+    );
+    final label = this.label;
+    if (label == null) return button;
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        container: true,
+        button: true,
+        label: label,
+        onTap: onTap,
+        excludeSemantics: true,
+        child: button,
+      ),
+    );
+  }
 }
 
 /// A small rounded label, e.g. "6 exercises" or "↑ 2 ready".

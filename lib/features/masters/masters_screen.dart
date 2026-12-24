@@ -47,7 +47,7 @@ class MasterLink {
   /// A key from the bundled pictures.
   final String? picture;
 
-  /// The live count, such as "103 built in · 3 yours"; null leaves it out.
+  /// The live count, such as "105 built in · 3 yours"; null leaves it out.
   final String? Function(BuildContext context)? count;
 
   /// What the count follows, so the card changes with it.
@@ -266,6 +266,9 @@ class _MasterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.k;
     final count = link.count?.call(context);
+    // Large text keeps the whole description instead of cutting it at three
+    // lines.
+    final large = MediaQuery.textScalerOf(context).scale(10) >= 13;
     return Semantics(
       button: true,
       child: GlassCard(
@@ -288,18 +291,13 @@ class _MasterCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     link.description,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: large ? null : 3,
+                    overflow: large ? null : TextOverflow.ellipsis,
                     style: context.text.bodySmall?.copyWith(color: k.inkMuted),
                   ),
                   if (count != null) ...[
                     const SizedBox(height: 6),
-                    Text(
-                      count,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.text.labelMedium?.copyWith(color: link.color, fontWeight: FontWeight.w800),
-                    ),
+                    _Count(count, color: link.color),
                   ],
                 ],
               ),
@@ -308,6 +306,44 @@ class _MasterCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A card's count in ink after a dot in the list's colour. The bright
+/// colours are too faint for small text on the light glass, so they only
+/// mark it.
+class _Count extends StatelessWidget {
+  const _Count(this.count, {required this.color});
+
+  final String count;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.text.labelMedium?.copyWith(color: context.k.ink, fontWeight: FontWeight.w800);
+    final size = style?.fontSize ?? 12;
+    final scaled = MediaQuery.textScalerOf(context).scale(size);
+    // The dot and the gap grow at half the pace of the text.
+    final dot = 8 * (1 + (scaled / size - 1) / 2);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // One line tall, so the dot stays by the first line when the count
+        // wraps.
+        SizedBox(
+          height: scaled * (style?.height ?? 1.33),
+          child: Center(
+            child: Container(
+              width: dot,
+              height: dot,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+            ),
+          ),
+        ),
+        SizedBox(width: dot * 0.75),
+        Flexible(child: Text(count, maxLines: 2, overflow: TextOverflow.ellipsis, style: style)),
+      ],
     );
   }
 }

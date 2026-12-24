@@ -150,9 +150,12 @@ class _QuickAddSheet extends StatelessWidget {
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 3),
+                      // Shrinks to fit its share of the row when the text is
+                      // large, as on Today's water card.
                       child: PillButton(
                         label: '+$ml',
                         color: KColors.water,
+                        fit: true,
                         onTap: () async {
                           HapticFeedback.lightImpact();
                           final nav = Navigator.of(context);

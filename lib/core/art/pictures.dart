@@ -84,9 +84,11 @@ const _foodNamePictures = <String, String>{
   'cottage cheese': 'cheese',
   'casein': 'cold_drink',
   'juice': 'juice',
+  'vegetable juice': 'juice',
   'soft drink': 'cold_drink',
   'ice cream': 'ice_cream',
   'samosa': 'dumpling',
+  'potato vada': 'falafel',
   'vada': 'falafel',
   'dhokla': 'cake',
   'ladoo': 'candy',
@@ -590,27 +592,29 @@ String _musclePicture(Muscle muscle) => switch (muscle) {
     };
 
 /// A picture for a workout or an exercise in Train: from its name ("Leg
-/// day", "Bench press", "Cricket"), then the exercise library ("RDL" trains
+/// day", "Bench press", "Cricket"), then [muscle] (the muscle group of an
+/// exercise of yours by that name), then the exercise library ("RDL" trains
 /// the legs), then [kind]'s default. Null when none of them knows it.
-String? workoutPicture(String name, {WorkoutKind? kind}) => _remember('w:${kind?.name}:${name.toLowerCase()}', () {
+String? workoutPicture(String name, {WorkoutKind? kind, Muscle? muscle}) =>
+    _remember('w:${kind?.name}:${muscle?.name}:${name.toLowerCase()}', () {
       final t = name.toLowerCase();
       for (final (re, picture, _) in _workoutRules) {
         if (re.hasMatch(t)) return picture;
       }
-      final known = guessExercise(t);
-      return known == null ? kind?.picture : _musclePicture(known.muscle);
+      final m = muscle ?? guessExercise(t)?.muscle;
+      return m == null ? kind?.picture : _musclePicture(m);
     });
 
 /// What kind of workout a name describes, or null when it says nothing a
-/// rule or the exercise library knows.
-WorkoutKind? workoutKindOf(String name) {
+/// rule, [muscle] (as for [workoutPicture]) or the exercise library knows.
+WorkoutKind? workoutKindOf(String name, {Muscle? muscle}) {
   final t = name.toLowerCase();
   for (final (re, _, kind) in _workoutRules) {
     if (re.hasMatch(t)) return kind;
   }
-  final known = guessExercise(t);
-  if (known == null) return null;
-  return known.muscle == Muscle.cardio ? WorkoutKind.cardio : WorkoutKind.strength;
+  final m = muscle ?? guessExercise(t)?.muscle;
+  if (m == null) return null;
+  return m == Muscle.cardio ? WorkoutKind.cardio : WorkoutKind.strength;
 }
 
 // ---- Shared ----

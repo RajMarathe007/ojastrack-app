@@ -308,9 +308,99 @@ void main() {
     server.intercept = null;
     final before = server.syncBodies.length;
     await b.sync();
-    expect(server.syncBodies[before]['cursor'], 6);
+    // The run may send first what it stored (limit 0); its pull goes on.
+    expect(server.syncBodies.skip(before).firstWhere((body) => body['limit'] != 0)['cursor'], 6);
     expect(await waterCount(b.db), 10);
     expect(await contents(b.db), await contents(a.db));
+  });
+
+  test('after an update, a run reads everything again once, so what the older version skipped arrives', () async {
+    final a = await Phone.signIn(server);
+    final b = await Phone.signIn(server);
+    // Phone A, on this version, adds a food and gives a meal a picture.
+    final at = nowSeconds() - 60;
+    final food = await MastersRepository(a.db, now: () => fromUnixSeconds(at))
+        .addFood(FoodItemsCompanion.insert(name: 'Sattu', protein: 20));
+    final meal = await a.db.into(a.db.savedMeals).insertReturning(SavedMealsCompanion.insert(
+          description: 'Poha',
+          proteinG: 6,
+          picture: const Value('poha'),
+          createdAt: Value(fromUnixSeconds(at)),
+          updatedAt: Value(fromUnixSeconds(at)),
+        ));
+    await a.sync();
+    // Phone B, on a version without foods or meal pictures, kept the meal
+    // without its picture, skipped the food, and its cursor went past both.
+    final row = (await RowCodec(a.db).readOne(a.db.savedMeals, meal.id))!;
+    await RowCodec(b.db).write(b.db.savedMeals, [
+      {...row, 'picture': null},
+    ]);
+    final top = server.recordsOf(email).values.fold(0, (n, r) => r.seq > n ? r.seq : n);
+    await SettingsRepository(b.db).set(SyncKeys.cursor, '$top');
+
+    final report = await b.sync();
+    expect((report.pulled, report.applied), (2, 2));
+    expect((await b.db.select(b.db.foodItems).getSingle()).id, food);
+    expect((await b.db.select(b.db.savedMeals).getSingle()).picture, 'poha');
+    expect(await setting(b.db, SyncKeys.schema), '${b.db.schemaVersion}');
+    expect(await contents(b.db), await contents(a.db));
+
+    // Only once: the next run goes on from the cursor it saved.
+    final before = server.syncBodies.length;
+    final next = await b.sync();
+    expect(server.syncBodies.skip(before).firstWhere((body) => body['limit'] != 0)['cursor'], top);
+    expect(next.pulled, 0);
+  });
+
+  test('reading everything again, cut short, carries on from where it stopped', () async {
+    final a = await Phone.signIn(server);
+    final b = await Phone.signIn(server, pageSize: 3);
+    for (var i = 0; i < 10; i++) {
+      await WaterRepository(a.db).add('2026-12-21', 100 + i, DateTime(2026, 12, 21, 8, i));
+    }
+    await a.sync();
+    await b.sync();
+    expect(await setting(b.db, SyncKeys.cursor), '10');
+    // As if B had just been updated: it hasn't read everything again since.
+    await (b.db.delete(b.db.appSettings)..where((s) => s.key.equals(SyncKeys.schema))).go();
+
+    var pulls = 0;
+    server.intercept = (req) async {
+      if (req.url.path != '/v1/sync') return null;
+      final body = jsonDecode(req.body) as Map<String, Object?>;
+      if (body['limit'] != 0 && ++pulls == 3) return FakeSyncServer.error(503, 'unavailable', 'Try again later.');
+      return null;
+    };
+    await expectLater(b.sync(), throwsA(isA<SyncServerError>()));
+    expect(await setting(b.db, SyncKeys.cursor), '6');
+
+    server.intercept = null;
+    final before = server.syncBodies.length;
+    await b.sync();
+    expect(server.syncBodies.skip(before).firstWhere((body) => body['limit'] != 0)['cursor'], 6,
+        reason: 'it goes on, rather than starting from 0 again');
+    expect(await setting(b.db, SyncKeys.cursor), '10');
+    expect(await contents(b.db), await contents(a.db));
+  });
+
+  test('a row from a phone on an older version keeps the columns it doesn’t know, such as a meal’s picture', () async {
+    final a = await Phone.signIn(server);
+    final at = nowSeconds() - 120;
+    final meal = await a.db.into(a.db.savedMeals).insertReturning(SavedMealsCompanion.insert(
+          description: 'Poha',
+          proteinG: 6,
+          picture: const Value('poha'),
+          createdAt: Value(fromUnixSeconds(at)),
+          updatedAt: Value(fromUnixSeconds(at)),
+        ));
+    await a.sync();
+    // That phone saves the meal again, with other numbers and no picture key.
+    final row = (await RowCodec(a.db).readOne(a.db.savedMeals, meal.id))!..remove('picture');
+    server.put(email, 'saved_meals', meal.id, {...row, 'protein_g': 8, 'updated_at': at + 60}, updatedAt: at + 60);
+    final report = await a.sync();
+    expect((report.pulled, report.applied), (1, 1));
+    final mine = await a.db.select(a.db.savedMeals).getSingle();
+    expect((mine.proteinG, mine.picture, mine.updatedAt), (8, 'poha', fromUnixSeconds(at + 60)));
   });
 
   test('two phones that record the same day’s outcome keep the same one', () async {
@@ -370,7 +460,8 @@ void main() {
     expect((await b.db.select(b.db.waterLogs).getSingle()).ml, 333);
   });
 
-  test('two phones that change the same built-in food keep one row, the newest, and a reset reaches both', () async {
+  test('two phones that change the same built-in food keep one row, the newest, also when a reset crosses a change',
+      () async {
     final a = await Phone.signIn(server);
     final b = await Phone.signIn(server);
     final t = nowSeconds() + 100;
@@ -393,12 +484,19 @@ void main() {
     expect(await contents(b.db), await contents(a.db));
     expect([for (final k in server.recordsOf(email).keys) if (k.startsWith('foods/')) k], ['foods/$id']);
 
-    // Reset on phone A: the change is deleted on both phones.
+    // Reset on phone A, while phone B, offline, changes it once more just
+    // before: the reset is newer, so the change is deleted on both phones.
+    await MastersRepository(b.db, now: () => at(t + 15))
+        .saveBuiltinFood('Paneer', FoodItemsCompanion.insert(name: 'Paneer', protein: 19));
     await MastersRepository(a.db, now: () => at(t + 20)).resetBuiltinFood('Paneer');
     await a.sync();
     await b.sync();
-    expect(await MastersRepository(b.db).watchFoods().first, isEmpty);
-    expect((await b.db.select(b.db.foodItems).getSingle()).deletedAt, at(t + 20));
+    await a.sync();
+    for (final p in [a, b]) {
+      expect(await MastersRepository(p.db).watchFoods().first, isEmpty);
+      expect([for (final f in await p.db.select(p.db.foodItems).get()) (f.id, f.deletedAt)], [(id, at(t + 20))]);
+    }
+    expect(await contents(b.db), await contents(a.db));
     expect(server.recordsOf(email)['foods/$id']!.deleted, isTrue);
 
     // A new change on phone B brings the same row back on both.
@@ -410,6 +508,21 @@ void main() {
     expect([for (final f in back) (f.id, f.protein, f.hidden)], [(id, 21.0, false)]);
     expect(await a.db.select(a.db.foodItems).get(), hasLength(1));
     expect(await contents(b.db), await contents(a.db));
+
+    // Phone A resets it again, and phone B, before it hears of that,
+    // changes it later still: the change is newer and lives on both.
+    await MastersRepository(a.db, now: () => at(t + 40)).resetBuiltinFood('Paneer');
+    await a.sync();
+    await MastersRepository(b.db, now: () => at(t + 45)).saveBuiltinFood(
+        'Paneer', FoodItemsCompanion.insert(name: 'Paneer', protein: 22, servingLabel: const Value('cube')));
+    await b.sync();
+    await a.sync();
+    for (final p in [a, b]) {
+      final rows = await p.db.select(p.db.foodItems).get();
+      expect([for (final f in rows) (f.id, f.protein, f.servingLabel, f.deletedAt)], [(id, 22.0, 'cube', null)]);
+    }
+    expect(await contents(b.db), await contents(a.db));
+    expect(server.recordsOf(email)['foods/$id']!.deleted, isFalse);
   });
 
   test('unknown tables, photos and broken rows are skipped without holding back the rest', () async {

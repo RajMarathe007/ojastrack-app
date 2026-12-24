@@ -124,11 +124,17 @@ class _Header extends StatelessWidget {
                           children: [
                             Icon(icon, size: 18, color: v == view ? color : k.inkMuted),
                             const SizedBox(width: 6),
-                            Text(label,
-                                style: context.text.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: v == view ? k.ink : k.inkMuted,
-                                )),
+                            // Two lines at large text: "Meals &" over "protein".
+                            Flexible(
+                              child: Text(label,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.text.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: v == view ? k.ink : k.inkMuted,
+                                  )),
+                            ),
                           ],
                         ),
                       ),

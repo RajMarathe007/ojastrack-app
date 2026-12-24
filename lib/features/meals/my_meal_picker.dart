@@ -12,6 +12,7 @@ import '../../domain/nutrition.dart';
 import '../../domain/voice_intents.dart' show fmtAmount;
 import '../interviews/interview_widgets.dart' show ChoicePill;
 import '../masters/masters_controller.dart';
+import '../masters/meal_editor.dart' show fitText, mealNameMaxLength;
 import 'meal_controller.dart';
 import 'meal_sheets.dart' show macroLine;
 
@@ -22,12 +23,14 @@ typedef MealPick = ({SavedMealRow meal, double times});
 const mealTimesChoices = [0.5, 1.0, 1.5, 2.0];
 
 /// [times] × the saved meal [s], as a meal to log: "½ × Protein oats" with
-/// half its numbers. One of it keeps its own name.
+/// half its numbers. One of it keeps its own name. A long name is cut to
+/// leave room for "½ × ".
 MealValues mealTimes(SavedMealRow s, double times, {required String slot}) {
   int? scaled(int? v) => v == null ? null : (v * times).round();
+  final prefix = '${fmtAmount(times)} × ';
   return MealValues(
     slot: slot,
-    description: times == 1 ? s.description : '${fmtAmount(times)} × ${s.description}',
+    description: times == 1 ? s.description : '$prefix${fitText(s.description, mealNameMaxLength - prefix.length)}',
     proteinG: (s.proteinG * times).round(),
     carbsG: scaled(s.carbsG),
     fatG: scaled(s.fatG),

@@ -55,6 +55,40 @@ const activityIcons = <String, IconData>{
   'alarm': Icons.alarm_rounded,
 };
 
+/// What each of [activityIcons] is called, for screen readers.
+const activityIconNames = <String, String>{
+  'wake': 'Wake up',
+  'sun': 'Sunshine',
+  'stretch': 'Stretch',
+  'yoga': 'Yoga',
+  'walk': 'Walk',
+  'run': 'Run',
+  'gym': 'Gym',
+  'meal': 'Meal',
+  'coffee': 'Coffee',
+  'cook': 'Cooking',
+  'water': 'Water',
+  'read': 'Reading',
+  'work': 'Work',
+  'focus': 'Focus',
+  'study': 'Study',
+  'meditate': 'Meditation',
+  'journal': 'Journal',
+  'music': 'Music',
+  'meds': 'Medicine',
+  'shower': 'Shower',
+  'family': 'Family',
+  'call': 'Call',
+  'clean': 'Cleaning',
+  'commute': 'Commute',
+  'winddown': 'Wind down',
+  'sleep': 'Sleep',
+  'alarm': 'Alarm',
+};
+
+/// The name of the activity icon [key], as a screen reader says it.
+String activityIconName(String key) => activityIconNames[key] ?? 'Icon';
+
 enum ItemStatus { upcoming, now, done, missed }
 
 /// One activity on one day, as the Today screen shows it.

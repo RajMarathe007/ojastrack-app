@@ -214,11 +214,15 @@ class TrainingController extends ChangeNotifier {
       name: name,
       activityId: activityId,
       iconKey: d.iconKey,
-      position: d.id == null ? plans.length : null,
+      position: d.id == null ? _endPosition : null,
       exercises: d.exercises,
     );
     return [for (final (a, _) in taken) a.title];
   }
+
+  /// The position after the last of your workouts. Deleting one leaves a
+  /// gap in the positions, so the count of workouts could land between two.
+  int get _endPosition => plans.isEmpty ? 0 : plans.map((p) => p.position).reduce(math.max) + 1;
 
   /// Deletes a plan with its exercises, and its days in your schedule unless
   /// [keepSchedule], all at one time; returns that time for [restorePlan].
@@ -303,6 +307,8 @@ class TrainingController extends ChangeNotifier {
     for (final a in generic) {
       await schedule.delete(a.id);
     }
+    // Read once: the list of workouts can change while they are saved.
+    final end = _endPosition;
     for (final p in t.plans) {
       final activityId = await schedule.add(ActivitiesCompanion.insert(
         title: p.name,
@@ -317,7 +323,7 @@ class TrainingController extends ChangeNotifier {
         name: p.name,
         activityId: activityId,
         iconKey: 'gym',
-        position: plans.length + t.plans.indexOf(p),
+        position: end + t.plans.indexOf(p),
         exercises: [for (final name in p.exercises) ExerciseDraft.forName(name, book: exerciseBook())],
       );
     }

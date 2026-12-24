@@ -103,26 +103,30 @@ class _ExerciseEditorState extends State<ExerciseEditor> {
       return;
     }
     if (_saving) return;
+    _saving = true;
     final entry = widget.entry;
     final name = _isBuiltin ? entry!.name : _form.name.trim();
     // A new name for one of yours goes everywhere it was used.
     final renamed = entry != null && entry.isYours && name != entry.name;
-    if (renamed) {
-      _saving = true;
-      final ok = await _confirmRename(entry, name);
-      _saving = false;
-      if (!ok || !mounted) return;
-    }
-    _saving = true;
-    HapticFeedback.mediumImpact();
     final nav = Navigator.of(context);
     final route = ModalRoute.of(context);
     final String id;
-    if (renamed) {
-      await _masters.renameExercise(entry, _form);
-      id = entry.id;
-    } else {
-      id = await _masters.saveExercise(entry, _form);
+    try {
+      if (renamed && !await _confirmRename(entry, name)) return;
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      if (renamed) {
+        await _masters.renameExercise(entry, _form);
+        id = entry.id;
+      } else {
+        id = await _masters.saveExercise(entry, _form);
+      }
+    } catch (_) {
+      // Nothing was saved, and Save can be tapped again.
+      if (mounted) showKSnack(context, "Couldn't save the exercise", icon: Icons.error_outline_rounded);
+      return;
+    } finally {
+      _saving = false;
     }
     // If the sheet was swiped away while saving, popping now would close
     // the screen under it instead.
@@ -161,6 +165,8 @@ class _ExerciseEditorState extends State<ExerciseEditor> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        // Scrolls: at large text, long names push the last words off the screen.
+        scrollable: true,
         title: Text('Rename "${entry.name}" everywhere?'),
         content: Text(
           'It becomes "$name" in $where, and in your photos of it. Past workouts will show the new name.',
@@ -456,7 +462,12 @@ class _ExerciseEditorState extends State<ExerciseEditor> {
         minLines: 2,
         maxLines: 5,
         textCapitalization: TextCapitalization.sentences,
-        decoration: masterField(context, hint: 'Seat height, grip, anything to remember'),
+        onChanged: (_) => setState(() {}),
+        decoration: masterField(
+          context,
+          hint: 'Seat height, grip, anything to remember',
+          error: problems[ExerciseField.notes],
+        ),
       ),
       // Photos live in the app's database; previews without one leave them out.
       if (entry != null && AppScope.maybeRead(context) != null) ...[
@@ -555,6 +566,7 @@ class _ExerciseEditorState extends State<ExerciseEditor> {
           min: 5,
           max: 7200,
           format: (v) => fmtSeconds(v.round()),
+          typeUnit: 's',
           onChanged: (v) => setState(() => _form.seconds = v.round()),
         )
       else

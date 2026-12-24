@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/domain/food_book.dart';
 import 'package:ojastrack/domain/food_estimate.dart';
 import 'package:ojastrack/domain/nutrition.dart';
 import 'package:ojastrack/domain/profile_enums.dart';
@@ -27,6 +28,22 @@ SavedMealRow saved(String text, int protein, {String? slot}) => SavedMealRow(
       description: text,
       slot: slot,
       proteinG: protein,
+    );
+
+/// One of your foods, as the foods table keeps it: 100 g a serving.
+FoodItemRow yourFood(String name, {String? aliases}) => FoodItemRow(
+      id: 'f${_n++}',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      name: name,
+      aliases: aliases,
+      liquid: false,
+      protein: 10,
+      carbs: 10,
+      fat: 5,
+      kcal: 120,
+      servingG: 100,
+      hidden: false,
     );
 
 void main() {
@@ -90,7 +107,7 @@ void main() {
     });
 
     test('two foods eaten together are both counted', () {
-      expect(parts('vada pav'), '1× vada + 1× pav');
+      expect(parts('vada pav'), '1× potato vada + 1× pav');
       expect(parts('dahi vada'), '150 g curd + 1× vada');
       expect(parts('aloo puri'), '1× potato + 3× puri');
       expect(parts('cornflakes with milk'), '30 g cornflakes + 250 g milk');
@@ -106,6 +123,64 @@ void main() {
       for (final text in ['coconut water', 'chia seed water', 'pani puri', 'sev puri', 'gajar halwa', 'baby corn']) {
         expect(estimateMeal(text), isNull, reason: text);
       }
+    });
+
+    test('a dish named after a food is the dish, not the food', () {
+      expect(parts('aloo samosa'), '1× samosa');
+      expect(parts('2 chicken samosas'), '2× samosa');
+      expect(parts('orange juice'), '250 g juice');
+      expect(parts('pav bhaji'), '1× pav + 150 g vegetables');
+      expect(parts('egg biryani'), '300 g biryani');
+      expect(parts('dal vada'), '1× vada');
+      expect(parts('casein protein shake'), '1× casein');
+      // The vegetables take any word before "sabzi", but not a food's.
+      expect(parts('aloo sabzi'), '1× potato');
+      expect(parts('paneer sabzi'), '100 g paneer');
+      expect(parts('bhindi sabzi'), '150 g vegetables');
+    });
+
+    test('knows the potato vada and the vegetable juices', () {
+      expect(parts('2 batata vadas'), '2× potato vada');
+      expect(estimateMeal('1 batata vada')!.kcal, 123); // a 60 g vada, 205 kcal per 100 g
+      expect(parts('medu vada'), '1× vada');
+      expect(parts('a glass of lauki juice'), '250 g vegetable juice');
+      expect(estimateMeal('a glass of lauki juice')!.kcal, 50);
+      expect(parts('tomato juice and amla juice'), '250 g vegetable juice + 250 g vegetable juice');
+      // The vegetable in it, by its English or Hindi name, is part of the juice.
+      for (final text in [
+        'cucumber juice', 'kakdi juice', 'kheere ka juice', 'palak ka juice', 'karele ka juice', 'tamatar juice',
+        'mixed veg juice',
+      ]) {
+        expect(parts(text), '250 g vegetable juice', reason: text);
+      }
+      expect(parts('mosambi juice'), '250 g juice');
+      // Carrot, beet and sugarcane juice are close to fruit juice.
+      expect(parts('carrot juice'), '250 g juice');
+    });
+
+    test('your foods: the longer name wins, and yours where they are the same', () {
+      String yours(List<FoodItemRow> rows, String text) =>
+          estimateMeal(text, matchers: FoodBook.of(rows).typed)!.parts.map((p) => p.label).join(' + ');
+      final gobi = [yourFood('Gobi')];
+      expect(yours(gobi, '2 gobi parathas'), '2× paratha');
+      expect(yours(gobi, 'gobi'), '100 g Gobi');
+      expect(yours([yourFood('Gobi paratha')], 'gobi paratha'), '100 g Gobi paratha');
+      final whey = [
+        yourFood('Whey', aliases: 'muscleblaze biozyme whey protein'),
+        yourFood('Whey isolate'),
+      ];
+      expect(yours(whey, 'whey isolate'), '100 g Whey isolate');
+      expect(yours(whey, 'muscleblaze biozyme whey protein'), '100 g Whey');
+    });
+
+    test('your foods with "and", "with" or "&" in their names stay whole', () {
+      final book = FoodBook.of([yourFood('Mac n cheese'), yourFood('Bread & butter'), yourFood('Curd with sugar')]);
+      MealEstimate read(String text) => estimateMeal(text, matchers: book.typed)!;
+      expect(read('mac n cheese').parts.map((p) => p.label), ['100 g Mac n cheese']);
+      expect(read('Bread & butter').parts.map((p) => p.label), ['100 g Bread & butter']);
+      final two = read('curd with sugar and 2 rotis');
+      expect(two.parts.map((p) => p.label), ['100 g Curd with sugar', '2× roti']);
+      expect(two.complete, isTrue);
     });
   });
 

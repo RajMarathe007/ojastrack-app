@@ -15,7 +15,9 @@ import '../../core/widgets/motion.dart';
 import '../../domain/prep_types.dart';
 import '../../domain/training_types.dart';
 import '../../domain/voice_intents.dart';
+import '../../domain/water_sizes.dart';
 import '../../state/app_state.dart';
+import '../masters/masters_controller.dart';
 import '../meals/meal_sheets.dart' show slotIcon;
 import '../today/data/today_controller.dart';
 import 'speech_input.dart';
@@ -1030,13 +1032,14 @@ class _AdjustSheetState extends State<_AdjustSheet> {
           runSpacing: 8,
           alignment: WrapAlignment.center,
           children: [
-            for (final (name, ml) in const [('Glass', glassMl), ('Small bottle', smallBottleMl), ('Bottle', bottleMl)])
+            // Your water sizes, as the Log water sheet offers them.
+            for (final s in (MastersScope.maybeOf(context)?.waterSizes ?? WaterSizeBook.builtIn).visible)
               _Pill(
-                label: '$name · ${fmtMl(ml)}',
+                label: s.label,
                 color: KColors.water,
-                filled: w.ml == ml,
+                filled: w.ml == s.ml,
                 choice: true,
-                onTap: () => _set(w.withMl(ml)),
+                onTap: () => _set(w.withMl(s.ml)),
               ),
           ],
         ),

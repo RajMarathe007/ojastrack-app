@@ -48,6 +48,18 @@ abstract final class DayMask {
     if (days.length == 1) return 'Only ${longNames[days.first - 1]}';
     return days.map((d) => shortNames[d - 1]).join(', ');
   }
+
+  /// The days as words in a sentence, such as "Added Gym every day":
+  /// "every day", "on weekdays", "on weekends", "on Monday", "on Mon, Thu".
+  static String phrase(int mask) {
+    if (mask == everyDay) return 'every day';
+    if (mask == weekdays) return 'on weekdays';
+    if (mask == weekends) return 'on weekends';
+    final days = weekdaysIn(mask);
+    if (days.isEmpty) return 'on no days';
+    if (days.length == 1) return 'on ${longNames[days.first - 1]}';
+    return 'on ${days.map((d) => shortNames[d - 1]).join(', ')}';
+  }
 }
 
 /// Stable day key, independent of time zone: "2026-12-21".

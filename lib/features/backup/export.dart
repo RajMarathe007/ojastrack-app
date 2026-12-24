@@ -14,6 +14,7 @@ import '../../data/db/database.dart';
 import '../../data/rows.dart';
 import '../../domain/body_types.dart';
 import '../../domain/exercise_book.dart' show Equipment, regionsLabel;
+import '../../domain/food_estimate.dart' show FoodCategory;
 import '../../domain/interview_types.dart';
 import '../../domain/prep_types.dart';
 import '../../domain/profile_enums.dart';
@@ -105,6 +106,7 @@ const _titles = {
   'foods.kcal': 'Calories per 100 (kcal)',
   'foods.serving_g': 'Serving (g or ml)',
   'foods.serving_label': 'Serving word',
+  'saved_meal_parts.saved_meal_id': 'My meal ID',
   'saved_meal_parts.grams': 'Weight (g or ml)',
   'saved_meal_parts.protein': 'Protein (g)',
   'saved_meal_parts.carbs': 'Carbs (g)',
@@ -142,8 +144,19 @@ String columnTitle(String table, String column) {
   return unit == null ? text : '$text ($unit)';
 }
 
-/// A readable file name for [table]: "water_logs" becomes "Water logs".
+/// File names for the lists the app calls by another name.
+const _tableTitles = {
+  'custom_exercises': 'Exercises',
+  'water_presets': 'Water sizes',
+  'saved_meals': 'My meals',
+  'saved_meal_parts': 'My meal parts',
+};
+
+/// A readable file name for [table]: "water_logs" becomes "Water logs",
+/// and a list goes by the name the app shows ("Water sizes").
 String tableTitle(String table) {
+  final special = _tableTitles[table];
+  if (special != null) return special;
   final text = table.replaceAll('_', ' ');
   return text[0].toUpperCase() + text.substring(1);
 }
@@ -218,6 +231,10 @@ String cellText(TableInfo<Table, dynamic> table, GeneratedColumn<Object> column,
     // ones this version doesn't know stay as stored.
     if (key == 'custom_exercises.regions' || key == 'custom_exercises.regions2') return regionsLabel(value);
     if (key == 'custom_exercises.equipment' && Equipment.all.contains(value)) return Equipment.label(value);
+    // A food's group the same way ("Dals & legumes").
+    if (key == 'foods.category' && FoodCategory.all.contains(value.trim().toLowerCase())) {
+      return FoodCategory.label(value);
+    }
   }
   if (column is GeneratedColumnWithTypeConverter && value is String) {
     try {

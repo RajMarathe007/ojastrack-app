@@ -111,6 +111,12 @@ class Food {
   final bool knowsKcal;
 }
 
+/// The vegetables' words: "salad", "veg", or "sabzi" or "bhaji" with any
+/// word before it ("bhindi sabzi"), but not a bread's (pav bhaji is pav and
+/// bhaji). As that word can be any word, a food named by it keeps it (see
+/// [claimFoods]): "aloo sabzi" stays potato.
+const _anyVegetables = r'(?:(?!(?:pa+vs?|pao|puris?|pooris?) )\w+ )?(?:sabzi|sabji|subzi|bhaji)|salad|veg(?:gie|etable)?s?';
+
 /// Typical values for cooked food, from common nutrition tables. More specific
 /// names come first: "egg white" before "egg", "chicken biryani" before "chicken".
 const foods = <Food>[
@@ -236,25 +242,32 @@ const foods = <Food>[
       category: FoodCategory.drinks),
   Food('ghee or oil', r'ghee|butter|oil', Macros(protein: 0, carbs: 0, fat: 90, kcal: 810), servingG: 5, pieceG: 5,
       category: FoodCategory.fats),
-  Food('vegetables', r'(?:\w+ )?(?:sabzi|sabji|subzi|bhaji)|salad|veg(?:gie|etable)?s?',
-      Macros(protein: 2, carbs: 8, fat: 3, kcal: 70), servingG: 150, category: FoodCategory.veg),
+  Food('vegetables', _anyVegetables, Macros(protein: 2, carbs: 8, fat: 3, kcal: 70), servingG: 150,
+      category: FoodCategory.veg),
 
-  // Foods added later come last, so they only claim words no food above
-  // claims, and a dish a food above already reads ("orange juice", "palak
-  // paneer") reads as before. Values are per 100 g, or 100 ml for drinks, as
-  // eaten: IFCT 2017 for Indian foods (and for Indian dishes, the Indian
-  // Nutrient Databank, which is built on it), USDA FoodData Central for the rest.
+  // Foods added later come last. A dish whose name holds a food above is
+  // the dish ("aloo samosa", "orange juice"; see [claimFoods]), and where a
+  // food above is only part of the dish ("palak paneer", "besan chilla"),
+  // the newer food's words leave it out. Values are per 100 g, or 100 ml for
+  // drinks, as eaten: IFCT 2017 for Indian foods (and for Indian dishes, the
+  // Indian Nutrient Databank, which is built on it), USDA FoodData Central
+  // for the rest.
 
   // Per 100 g; USDA FoodData Central.
   Food('cottage cheese', r'cottage cheese', Macros(protein: 11, carbs: 4.3, fat: 2.3, kcal: 82), servingG: 100,
       category: FoodCategory.dairy),
   // Powder, per 100 g; USDA FoodData Central lists no casein, so this is its
   // whey-based protein powder, which is close to what casein powders list.
-  Food('casein', r'(?:micellar )?casein(?: protein)?', Macros(protein: 78.1, carbs: 6.3, fat: 1.6, kcal: 352),
-      servingG: 33, pieceG: 33, category: FoodCategory.supplements),
+  Food('casein', r'(?:micellar )?casein(?: protein)?(?: (?:shake|powder))?',
+      Macros(protein: 78.1, carbs: 6.3, fat: 1.6, kcal: 352), servingG: 33, pieceG: 33, category: FoodCategory.supplements),
+  // Tomato juice, per 100 ml; USDA FoodData Central. Gourd, amla and the
+  // other vegetable juices are about as light.
+  Food('vegetable juice', r'(?:lauki|doodhi|dudhi|bottle gourd|tomato|tamatar|amla|karel[ae]|bitter gourd|cucumber|'
+      r'kheer[ae]|khira|kakdi|spinach|palak|veg|vegetable|mixed veg(?:etable)?)(?: ka)? juices?',
+      Macros(protein: 0.8, carbs: 4, fat: 0.2, kcal: 20), servingG: 250, category: FoodCategory.drinks),
   // Fruit juice, per 100 ml; USDA FoodData Central.
   Food('juice', r'(?:(?:fruit|orange|mosambi|sweet lime|pineapple|watermelon|mango|apple|pomegranate|anar|grape|carrot|'
-      r'gajar|beetroot|beet|amla|sugarcane|ganne|tomato|lauki)(?: ka)? )?juices?',
+      r'gajar|beetroot|beet|sugarcane|ganne)(?: ka)? )?juices?',
       Macros(protein: 0.3, carbs: 12.1, fat: 0.3, kcal: 51), servingG: 250, category: FoodCategory.drinks),
   // Regular cola, per 100 ml; USDA FoodData Central. Diet cola and soda water are left out.
   Food('soft drink', r'(?:soft|cold|fizzy|aerated) drinks?|(?<!diet |club )(?:colas?|sodas?)(?! water)',
@@ -265,8 +278,13 @@ const foods = <Food>[
   // Per 100 g; USDA FoodData Central.
   Food('samosa', r'(?:aloo |potato |veg |vegetable |paneer |chicken |mutton |matar )?samosas?',
       Macros(protein: 5.1, carbs: 33.2, fat: 17.5, kcal: 310), servingG: 75, pieceG: 75, category: FoodCategory.snacks),
-  // Per 100 g; USDA FoodData Central. Dahi vada and vada pav are a vada and what comes with it.
-  Food('vada', r'(?:aloo |potato |dal |daal |medu |batata |sabudana )?(?:vadas?|wadas?|vadai)',
+  // Batata vada, per 100 g: potato in a gram-flour batter, worked out from
+  // USDA FoodData Central boiled potato and chickpea flour with the oil it
+  // takes up. The vada in vada pav is one; pav is a food of its own.
+  Food('potato vada', r'(?:aloo |potato |batata |sabudana )(?:vadas?|wadas?|vadai)|(?:vadas?|wadas?)(?= (?:pa+vs?|pao)\b)',
+      Macros(protein: 5.5, carbs: 26, fat: 9, kcal: 205), servingG: 60, pieceG: 60, category: FoodCategory.snacks),
+  // Medu (urad dal) vada, per 100 g; USDA FoodData Central. Dahi vada is a vada and the curd it comes with.
+  Food('vada', r'(?:dal |daal |medu )?(?:vadas?|wadas?|vadai)',
       Macros(protein: 12.8, carbs: 33.3, fat: 9.7, kcal: 266), servingG: 50, pieceG: 50, category: FoodCategory.snacks),
   // Instant dhokla, per 100 g; Indian Nutrient Databank.
   Food('dhokla', r'(?:khaman |rava |suji |besan )?dhoklas?|khaman', Macros(protein: 7.7, carbs: 24.1, fat: 9.4, kcal: 207),
@@ -333,9 +351,10 @@ const foods = <Food>[
   // Raw, per 100 g; IFCT 2017.
   Food('beetroot', r'beet ?roots?|beets?|chukandar', Macros(protein: 2, carbs: 6.2, fat: 0.1, kcal: 36), servingG: 100,
       pieceG: 100, category: FoodCategory.veg),
-  // Soft (processed) dates, per 100 g; IFCT 2017.
-  Food('dates', r'dates|(?<=\b1 )date|khaj(?:oo|u)rs?', Macros(protein: 1.2, carbs: 68, fat: 0.4, kcal: 286), servingG: 30,
-      pieceG: 10, category: FoodCategory.fruit),
+  // Soft (processed) dates, per 100 g; IFCT 2017. One is "1 date", or "a
+  // date" right after eating it: "ate a date", but "had a date" is not food.
+  Food('dates', r'dates|(?<=\b(?:1|(?:ate|eat|eating|eaten) an?) )date|khaj(?:oo|u)rs?',
+      Macros(protein: 1.2, carbs: 68, fat: 0.4, kcal: 286), servingG: 30, pieceG: 10, category: FoodCategory.fruit),
   // Golden raisins, per 100 g; IFCT 2017. A raisin is about half a gram, and
   // raisin water stays water.
   Food('raisins', r'(?:raisins?|kishmish|kismis|munakka)(?! (?:ka |ki )?water)',
@@ -432,6 +451,40 @@ const _unit = r'(kgs?|kilos?|grams?|gms?|gm|g|ml|litres?|liters?|ltrs?|l|cups?|b
 /// food_book.dart).
 final builtInMatchers = <(RegExp, Food)>[for (final f in foods) (RegExp('\\b(?:${f.pattern})\\b'), f)];
 
+/// [builtInMatchers]' own patterns, to tell them from the names you wrote.
+final _builtInRes = Set<RegExp>.identity()..addAll([for (final (re, _) in builtInMatchers) re]);
+
+/// The foods [matchers] find in [text], with where each starts and ends, in
+/// the order they come in [text]. Every match is found first, and one that
+/// lies inside a longer match of another food gives way to it: "aloo" in
+/// "aloo samosa" is the samosa's, "orange" in "orange juice" the juice's.
+/// The rest claim their words in the order of [matchers], so of two that
+/// overlap the one first in the list wins and the other skips them. The
+/// vegetables, which take any word before "sabzi", never take a food that
+/// way ("aloo sabzi" is potato), and a match that gave way still counts
+/// where the longer one could not claim its words.
+List<(int, int, Food)> claimFoods(String text, List<(RegExp, Food)> matchers) {
+  final all = [
+    for (final (re, food) in matchers)
+      for (final m in re.allMatches(text)) (m.start, m.end, food),
+  ];
+  bool inLonger((int, int, Food) a) => all.any((b) =>
+      !identical(b.$3, a.$3) &&
+      b.$3.pattern != _anyVegetables &&
+      b.$1 <= a.$1 &&
+      a.$2 <= b.$2 &&
+      b.$2 - b.$1 > a.$2 - a.$1);
+  final gaveWay = [for (final a in all) inLonger(a)];
+  final found = <(int, int, Food)>[];
+  for (final second in [false, true]) {
+    for (final (i, a) in all.indexed) {
+      if (gaveWay[i] != second || found.any((f) => a.$1 < f.$2 && a.$2 > f.$1)) continue;
+      found.add(a);
+    }
+  }
+  return found..sort((a, b) => a.$1.compareTo(b.$1));
+}
+
 final _before = RegExp('$_qty\\s*(?:$_unit\\b)?\\.?\\s*(?:of\\s+)?(?:[a-z-]+\\s+){0,3}\$');
 final _after = RegExp('^\\s*(?:[a-z-]+\\s+){0,2}[-:(]?\\s*(?:x\\s*)?$_qty\\s*$_unit\\b');
 final _split = RegExp(r',|;|\+|&|\band\b|\bwith\b|\bplus\b|\bn\b');
@@ -495,20 +548,25 @@ MealEstimate? estimateMeal(String text, {List<(RegExp, Food)>? matchers}) {
 List<String> unknownFoods(String text, {List<(RegExp, Food)>? matchers}) => _read(text, matchers ?? builtInMatchers).$2;
 
 (List<EstimatePart>, List<String>) _read(String text, List<(RegExp, Food)> matchers) {
-  final lower = text.toLowerCase().replaceAll('½', ' 1/2').replaceAll(RegExp(r'\s+'), ' ');
+  var lower = text.toLowerCase().replaceAll('½', ' 1/2').replaceAll(RegExp(r'\s+'), ' ');
+  // Your foods with "and", "with" or "&" in their names ("mac n cheese")
+  // stay whole while the text is split into its parts.
+  final kept = <String>[];
+  for (final (re, _) in matchers) {
+    if (_builtInRes.contains(re)) continue;
+    lower = lower.replaceAllMapped(re, (m) {
+      if (!_split.hasMatch(m[0]!)) return m[0]!;
+      kept.add(m[0]!);
+      return '§${kept.length - 1}§';
+    });
+  }
   final parts = <EstimatePart>[];
   final unknown = <String>[];
   for (final segment in lower.split(_split)) {
-    final seg = segment.trim();
+    final seg = segment.replaceAllMapped(RegExp(r'§(\d+)§'), (m) => kept[int.parse(m[1]!)]).trim();
     if (seg.isEmpty) continue;
-    // Each food claims its words; later (less specific) foods skip claimed text.
-    final found = <(int, int, Food)>[];
-    for (final (re, food) in matchers) {
-      for (final m in re.allMatches(seg)) {
-        if (found.any((f) => m.start < f.$2 && m.end > f.$1)) continue;
-        found.add((m.start, m.end, food));
-      }
-    }
+    // Each food claims its words (see [claimFoods]).
+    final found = claimFoods(seg, matchers);
     if (found.isEmpty) {
       // Words like "homemade" or "masala" alone are fine; anything with letters counts as unknown food.
       if (RegExp(r'[a-z]{3,}').hasMatch(seg)) {
@@ -517,7 +575,6 @@ List<String> unknownFoods(String text, {List<(RegExp, Food)>? matchers}) => _rea
       }
       continue;
     }
-    found.sort((a, b) => a.$1.compareTo(b.$1));
     var from = 0;
     for (final (i, (start, end, food)) in found.indexed) {
       final nextStart = i + 1 < found.length ? found[i + 1].$1 : seg.length;

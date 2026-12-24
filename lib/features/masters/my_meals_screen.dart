@@ -152,6 +152,15 @@ class _MealCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.k;
     final s = meal;
+    // With large text the pill goes under the words, which keeps the name
+    // wide enough to read.
+    final large = MediaQuery.textScalerOf(context).scale(10) >= 13;
+    final log = PillButton(
+      label: '+ ${s.proteinG} g',
+      semanticLabel: 'Log ${s.description}, ${s.proteinG} g protein',
+      color: KColors.protein,
+      onTap: () => quickLogMeal(context, MealValues.ofSaved(s)),
+    );
     return Semantics(
       onLongPressHint: 'Quick changes',
       child: GestureDetector(
@@ -205,15 +214,17 @@ class _MealCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: context.text.labelSmall?.copyWith(color: k.inkMuted),
                       ),
+                      if (large) ...[
+                        const SizedBox(height: 8),
+                        log,
+                      ],
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                PillButton(
-                  label: '+ ${s.proteinG} g',
-                  color: KColors.protein,
-                  onTap: () => quickLogMeal(context, MealValues.ofSaved(s)),
-                ),
+                if (!large) ...[
+                  const SizedBox(width: 8),
+                  log,
+                ],
               ],
             ),
           ),

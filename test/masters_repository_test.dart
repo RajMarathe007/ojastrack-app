@@ -10,6 +10,8 @@ import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/training_types.dart';
 import 'package:ojastrack/features/masters/masters_controller.dart';
 
+import 'support/interviews_rig.dart' show until;
+
 /// A part of one of your meals: [grams] of [food].
 SavedMealPartsCompanion mealPart(String food, double grams, double protein, {String? id}) => SavedMealPartsCompanion(
       id: id == null ? const Value.absent() : Value(id),
@@ -32,14 +34,6 @@ RoutineItemsCompanion item(String title, int start, {String? id}) => RoutineItem
 
 /// Unix seconds, as rows hold times.
 int sec(DateTime t) => t.millisecondsSinceEpoch ~/ 1000;
-
-/// Waits until [test] holds, while the database's streams deliver.
-Future<void> until(bool Function() test) async {
-  for (var i = 0; i < 200 && !test(); i++) {
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-  expect(test(), isTrue);
-}
 
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -358,7 +352,7 @@ void main() {
         masters.dispose();
         await db.close();
       });
-      await until(() => masters.loaded);
+      await until(masters, () => masters.loaded);
       expect(masters.foods, isEmpty);
 
       final meal = await masters.saveMeal(
@@ -376,7 +370,7 @@ void main() {
         ActivityTypesCompanion.insert(name: 'Yoga class', category: KCategory.workout, icon: 'yoga', minutes: 60),
       );
       final bottle = await masters.addWaterPreset(WaterPresetsCompanion.insert(name: 'Steel bottle', ml: 900));
-      await until(() =>
+      await until(masters, () =>
           masters.foods.length == 2 &&
           masters.partsOf(meal).length == 2 &&
           masters.itemsOf(routine).length == 2 &&
@@ -402,15 +396,15 @@ void main() {
       var heard = 0;
       masters.addListener(() => heard++);
       final at = await masters.deleteSavedMeal(meal);
-      await until(() => masters.partsOf(meal).isEmpty);
+      await until(masters, () => masters.partsOf(meal).isEmpty);
       expect(heard, greaterThan(0));
       await masters.restoreSavedMeal(meal, at);
-      await until(() => masters.partsOf(meal).length == 2);
+      await until(masters, () => masters.partsOf(meal).length == 2);
 
       await masters.resetBuiltinFood('Paneer');
-      await until(() => masters.foodById(paneer) == null);
+      await until(masters, () => masters.foodById(paneer) == null);
       await masters.restoreFood(paneer);
-      await until(() => masters.foodById(paneer) != null);
+      await until(masters, () => masters.foodById(paneer) != null);
     });
 
     testWidgets('screens find it through MastersScope, and nothing outside one', (tester) async {
@@ -419,7 +413,7 @@ void main() {
       await tester.runAsync(() async {
         db = OjasDatabase(NativeDatabase.memory());
         masters = MastersController(db);
-        await until(() => masters.loaded);
+        await until(masters, () => masters.loaded);
       });
       MastersController? read, watched, outside;
       await tester.pumpWidget(Directionality(

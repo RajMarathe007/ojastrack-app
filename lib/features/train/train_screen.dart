@@ -217,8 +217,8 @@ class _ReadyCard extends StatelessWidget {
           Row(
             children: [
               if (when == 'NOW') ...[const PulsingDot(color: KColors.workout, size: 7), const SizedBox(width: 2)],
-              _label(context, when),
-              const Spacer(),
+              // Wraps before the chip when the text is large.
+              Expanded(child: _label(context, when)),
               InfoChip('~${estimateMinutes(training.draftsOf(plan.id))} min', icon: Icons.timer_rounded),
             ],
           ),
@@ -265,22 +265,29 @@ class _ReadyCard extends StatelessWidget {
           if (exercises.length > 6)
             Text('+${exercises.length - 6} more', style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              PillButton(
-                label: 'Start workout',
-                icon: Icons.play_arrow_rounded,
-                color: KColors.workout,
-                filled: true,
-                onTap: () => openWorkout(context, activityId: item.activity.id, plan: plan),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () => openWorkoutEditor(context, plan: plan),
-                icon: const Icon(Icons.edit_rounded, size: 18),
-                label: const Text('Edit'),
-              ),
-            ],
+          // Edit moves under Start when they don't fit side by side.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                PillButton(
+                  label: 'Start workout',
+                  icon: Icons.play_arrow_rounded,
+                  color: KColors.workout,
+                  filled: true,
+                  onTap: () => openWorkout(context, activityId: item.activity.id, plan: plan),
+                ),
+                TextButton.icon(
+                  onPressed: () => openWorkoutEditor(context, plan: plan),
+                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  label: const Text('Edit'),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -312,8 +319,7 @@ class _LiveCard extends StatelessWidget {
             children: [
               const PulsingDot(color: KColors.workout, size: 7),
               const SizedBox(width: 2),
-              _label(context, 'IN PROGRESS'),
-              const Spacer(),
+              Expanded(child: _label(context, 'IN PROGRESS')),
               ValueListenableBuilder(
                 valueListenable: clock.seconds,
                 builder: (context, now, _) => Text(
@@ -333,18 +339,26 @@ class _LiveCard extends StatelessWidget {
           const SizedBox(height: 12),
           KProgressBar(value: sets.isEmpty ? 0 : done / sets.length, color: KColors.workout),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Text('$done of ${sets.length} sets', style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
-              const Spacer(),
-              PillButton(
-                label: 'Resume',
-                icon: Icons.play_arrow_rounded,
-                color: KColors.workout,
-                filled: true,
-                onTap: () => openWorkout(context),
-              ),
-            ],
+          // Resume moves under the count when they don't fit side by side.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Text('$done of ${sets.length} sets',
+                    style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
+                PillButton(
+                  label: 'Resume',
+                  icon: Icons.play_arrow_rounded,
+                  color: KColors.workout,
+                  filled: true,
+                  onTap: () => openWorkout(context),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -372,8 +386,7 @@ class _DoneCard extends StatelessWidget {
             children: [
               const Icon(Icons.check_circle_rounded, color: KColors.success, size: 18),
               const SizedBox(width: 6),
-              _label(context, 'DONE TODAY · ${fmtTime(session.startedAt)}'),
-              const Spacer(),
+              Expanded(child: _label(context, 'DONE TODAY · ${fmtTime(session.startedAt)}')),
               if (session.feel != null) Icon(feelIcon(session.feel!), color: KColors.workout, size: 22),
             ],
           ),
@@ -526,7 +539,7 @@ class _StarterCard extends StatelessWidget {
             children: [
               const Icon(Icons.auto_awesome_rounded, size: 16, color: KColors.workout),
               const SizedBox(width: 6),
-              _label(context, 'BUILD YOUR TRAINING WEEK'),
+              Flexible(child: _label(context, 'BUILD YOUR TRAINING WEEK')),
             ],
           ),
           const SizedBox(height: 6),
@@ -623,13 +636,20 @@ class _WeekCard extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 14),
-            child: Row(
-              children: [
-                Text('This week', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                const Spacer(),
-                Text(weekPlanned == 0 ? 'nothing planned' : '$weekDone of $weekPlanned done',
-                    style: context.text.labelMedium?.copyWith(color: k.inkMuted)),
-              ],
+            // The count moves under the title when they don't fit side by side.
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 2,
+                children: [
+                  Text('This week', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(weekPlanned == 0 ? 'nothing planned' : '$weekDone of $weekPlanned done',
+                      style: context.text.labelMedium?.copyWith(color: k.inkMuted)),
+                ],
+              ),
             ),
           ),
           Row(
@@ -732,17 +752,27 @@ class _BalanceCard extends StatelessWidget {
     final total = b.sets.values.fold(0, (a, n) => a + n);
     final tip = balanceTip(b.sets, coming: coming);
     final scale = [24, ...b.sets.values].reduce((a, n) => a > n ? a : n).toDouble();
+    // The name and count columns grow with the text, so "Shoulders" and
+    // "12" stay on one line when the text is large.
+    final grow = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
     return GlassCard(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text('Muscle balance', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Text('sets · last 7 days', style: context.text.labelMedium?.copyWith(color: k.inkMuted)),
-            ],
+          // The note moves under the title when they don't fit side by side.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Text('Muscle balance', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text('sets · last 7 days', style: context.text.labelMedium?.copyWith(color: k.inkMuted)),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           if (total == 0 && b.cardioMinutes == 0)
@@ -756,10 +786,10 @@ class _BalanceCard extends StatelessWidget {
                   children: [
                     Icon(muscleIcon(m), size: 16, color: k.inkMuted),
                     const SizedBox(width: 8),
-                    SizedBox(width: 74, child: Text(m.label, style: context.text.labelLarge)),
+                    SizedBox(width: 74 * grow, child: Text(m.label, style: context.text.labelLarge)),
                     Expanded(child: _MuscleBar(sets: b.sets[m] ?? 0, scale: scale)),
                     SizedBox(
-                      width: 30,
+                      width: 30 * grow,
                       child: Text('${b.sets[m] ?? 0}',
                           textAlign: TextAlign.right,
                           style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w800)),
@@ -860,6 +890,7 @@ class _PlansCard extends StatelessWidget {
     final training = TrainingScope.of(context);
     final ctrl = TodayScope.of(context);
     final today = training.today;
+    final book = exercisesOf(context);
     return GlassCard(
       padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
       child: Column(
@@ -902,7 +933,9 @@ class _PlansCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 7),
                   child: Row(
                     children: [
-                      EmojiArt(workoutPicture(p.name, kind: WorkoutKind.strength),
+                      // A workout named after an exercise of yours shows
+                      // that exercise's muscle group.
+                      EmojiArt(workoutPicture(p.name, kind: WorkoutKind.strength, muscle: book.exact(p.name)?.muscle),
                           size: 40, backdrop: KColors.workout, fallback: Icons.fitness_center_rounded),
                       const SizedBox(width: 12),
                       Expanded(
@@ -999,13 +1032,21 @@ class _HistoryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text('Recent workouts', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              if (training.finished.isNotEmpty)
-                Text('${training.finished.length} in total', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
-            ],
+          // The count moves under the title when they don't fit side by side.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Text('Recent workouts', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                if (training.finished.isNotEmpty)
+                  Text('${training.finished.length} in total',
+                      style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+              ],
+            ),
           ),
           const SizedBox(height: 6),
           if (sessions.isEmpty)
@@ -1024,14 +1065,16 @@ class _HistoryCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 7),
                   child: Row(
                     children: [
+                      // At least 44 square, and larger with large text.
                       Container(
-                        width: 44,
-                        height: 44,
+                        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                         decoration: BoxDecoration(
                           color: KColors.workout.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text('${s.startedAt.day}', style: numberStyle(context, 17)),

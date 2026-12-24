@@ -55,9 +55,6 @@ class _FoodsScreenState extends State<FoodsScreen> {
 
   void _add([String? name]) => showFoodEditor(context, name: name);
 
-  static bool _matches(FoodEntry e, String q) =>
-      q.isEmpty || normalizeName(e.name).contains(q) || e.aliases.any((a) => normalizeName(a).contains(q));
-
   static int _byName(FoodEntry a, FoodEntry b) {
     if (a.isYours != b.isYours) return a.isYours ? -1 : 1;
     return a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -65,7 +62,7 @@ class _FoodsScreenState extends State<FoodsScreen> {
 
   void _delete(FoodEntry e) {
     setState(() => _gone.add(e.id));
-    _masters.deleteFood(e.id);
+    _masters.deleteOwnFood(e.id);
     showKSnack(
       context,
       'Deleted ${e.name}',
@@ -100,7 +97,7 @@ class _FoodsScreenState extends State<FoodsScreen> {
     final q = normalizeName(_query.text);
     final found = [
       for (final e in book.entries)
-        if (!_gone.contains(e.id) && _matches(e, q)) e,
+        if (!_gone.contains(e.id) && e.foundBy(q)) e,
     ]..sort(_byName);
     final shown = [for (final e in found) if (!e.hidden) e];
     final counts = <String, int>{};
@@ -166,6 +163,7 @@ class _FoodsScreenState extends State<FoodsScreen> {
                   icon: Icons.add_rounded,
                   color: KColors.protein,
                   filled: true,
+                  wrap: true,
                   onTap: () => _add(typed),
                 ),
               ),
@@ -360,7 +358,7 @@ class _FoodActions extends StatelessWidget {
     Navigator.pop(context);
     final masters = MastersScope.of(host);
     final e = entry;
-    await masters.deleteFood(e.id);
+    await masters.deleteOwnFood(e.id);
     if (!host.mounted) return;
     showKSnack(host, 'Deleted ${e.name}', icon: Icons.delete_outline_rounded, onAction: () => masters.restoreFood(e.id));
   }
@@ -432,8 +430,11 @@ class _FoodActions extends StatelessWidget {
                 color: KColors.study,
                 onTap: () {
                   Navigator.pop(context);
+                  // Its other names stay with it: a copy with them would
+                  // claim them in typed and spoken meals.
                   final copy = FoodDraft.of(e)
-                    ..name = partFoodName('${e.name} (copy)')
+                    ..name = copyFoodName(e.name)
+                    ..aliases = ''
                     ..hidden = false;
                   showFoodEditor(host, from: copy);
                 },

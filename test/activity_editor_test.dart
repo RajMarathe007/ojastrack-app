@@ -79,11 +79,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Auto-set: Workout · 30m'), findsOneWidget);
 
+    // Days of your choosing are named with their capitals.
+    await tester.ensureVisible(find.text('Custom'));
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+    // Custom starts with today alone; make it Monday and Wednesday.
+    final days = find.descendant(of: find.byType(DayToggles), matching: find.byType(GestureDetector));
+    final today = clock.now.weekday;
+    for (var d = 1; d <= 7; d++) {
+      if ((d == 1 || d == 3) != (d == today)) {
+        await tester.ensureVisible(days.at(d - 1));
+        await tester.tap(days.at(d - 1));
+        await tester.pumpAndSettle();
+      }
+    }
+    expect(find.textContaining('Happens on Mon, Wed'), findsOneWidget);
+
     // Weekends only.
     await tester.ensureVisible(find.text('Weekends'));
     await tester.tap(find.text('Weekends'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Happens weekends'), findsOneWidget);
+    expect(find.textContaining('Happens on weekends'), findsOneWidget);
 
     await tester.tap(find.text('Add to plan'));
     await tester.runAsync(() => until(ctrl, () => ctrl.activities.length == 1));

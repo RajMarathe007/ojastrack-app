@@ -121,12 +121,14 @@ class MealController extends ChangeNotifier {
 
   Future<void> restore(String id) => repo.restore(id);
 
-  /// Stars a meal for one-tap logging (once per description). A meal
-  /// already saved under that description takes the new numbers, unless it
-  /// is made of foods, whose numbers come from them. Returns its id.
-  Future<String> save(MealValues v) async {
+  /// Stars a meal for one-tap logging (once per description); returns its
+  /// id. A meal already saved under that description stays as it is, unless
+  /// [update] gives it the new numbers, as when you turn "Save to my meals"
+  /// on for it. A meal made of foods keeps the numbers its foods give.
+  Future<String> save(MealValues v, {bool update = false}) async {
     final had = savedFor(v.description);
     if (had == null) return repo.save(v);
+    if (!update) return had.id;
     final same = had.proteinG == v.proteinG && had.carbsG == v.carbsG && had.fatG == v.fatG && had.kcal == v.kcal;
     if (!same && !await repo.isMadeOfFoods(had.id)) await repo.updateSavedNumbers(had.id, v);
     return had.id;

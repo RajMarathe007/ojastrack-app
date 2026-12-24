@@ -81,9 +81,12 @@ class WaterSizeForm {
         words: Value(commaText(commaList(words))),
       );
 
-  /// Nothing differs from the built-in size [b] as the app has it.
+  /// Nothing differs from the built-in size [b] as the app has it, and it
+  /// isn't hidden. What a save would keep is judged by sameAsBuiltinSize,
+  /// as the Water sizes list judges whether a size is changed.
   bool sameAs(BuiltinWaterSize b) =>
-      !hidden && name.trim() == b.name && ml == b.ml && WaterIcon.of(icon) == null && commaList(words).isEmpty;
+      !hidden &&
+      sameAsBuiltinSize(b, name: name, ml: ml.clamp(waterSizeMinMl, waterSizeMaxMl), icon: icon, words: words);
 }
 
 /// Writes that change water sizes.
@@ -156,8 +159,8 @@ extension WaterSizeWrites on MastersController {
         return id;
       });
 
-  /// Makes [entry] the size one-tap water adds: the home-screen widget, the
-  /// alert's "Drank water" and a spoken "drank water".
+  /// Makes [entry] the size one-tap water adds: the "+250 ml" button on the
+  /// home-screen widget and on water alerts, and a spoken "drank water".
   Future<void> useWaterSizeForOneTap(WaterSizeEntry entry) => repo.transaction(() async {
         final b = entry.builtin;
         if (entry.row == null && b != null) {

@@ -197,6 +197,7 @@ class _ExercisesScreenState extends State<ExercisesScreen> {
                   icon: Icons.add_rounded,
                   color: KColors.workout,
                   filled: true,
+                  wrap: true,
                   onTap: () => _add(typed),
                 ),
               ),

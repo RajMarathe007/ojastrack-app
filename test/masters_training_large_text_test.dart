@@ -1,15 +1,15 @@
-/// Exercises, Workout plans and their editors at the largest text size the
-/// phone offers, on its 412 dp wide screen. It uses the app's own fonts, as
-/// the phone does, and lives in its own file because loaded fonts stay for
-/// the rest of a file.
+/// Exercises, Workout plans and their editors, and Train's exercise sheets,
+/// at the largest text size the phone offers, on its 412 dp wide screen. It
+/// uses the app's own fonts, as the phone does, and lives in its own file
+/// because loaded fonts stay for the rest of a file.
 library;
 
-import 'dart:math' as math;
-
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ojastrack/core/widgets/bits.dart' show PillButton;
 import 'package:ojastrack/domain/exercise_book.dart';
 import 'package:ojastrack/domain/exercise_muscles.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
@@ -19,9 +19,10 @@ import 'package:ojastrack/features/masters/exercise_editor.dart';
 import 'package:ojastrack/features/masters/exercise_writes.dart';
 import 'package:ojastrack/features/masters/exercises_screen.dart';
 import 'package:ojastrack/features/masters/masters_screen.dart';
+import 'package:ojastrack/features/train/train_sheets.dart';
 import 'package:ojastrack/features/train/workout_editor.dart';
 
-import 'support/interviews_rig.dart' show settle, until;
+import 'support/interviews_rig.dart' show settle, until, waitFor;
 import 'support/masters_rig.dart';
 
 const _long = 'Single-arm landmine press with a pause at the top';
@@ -71,32 +72,13 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    /// The scrolling list of [screen].
-    Finder listIn(Type screen) => find.descendant(of: find.byType(screen), matching: find.byType(Scrollable)).first;
-
-    /// Scrolls [list] to its end a screen at a time, checking each stretch.
-    Future<void> scrollThrough(Finder list, String reason) async {
-      for (var i = 0; i < 40; i++) {
-        final at = tester.state<ScrollableState>(list).position;
-        if (at.pixels >= at.maxScrollExtent) break;
-        at.jumpTo(math.min(at.pixels + 600, at.maxScrollExtent));
-        await settle(tester);
-        expect(tester.takeException(), isNull, reason: '$reason, further down');
-      }
-    }
-
-    Future<void> backToTop(Finder list) async {
-      tester.state<ScrollableState>(list).position.jumpTo(0);
-      await settle(tester);
-    }
-
     await tester.pumpWidget(rig.wrap(const MastersScreen()));
     await tester.runAsync(GoogleFonts.pendingFonts);
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'the hub');
     final hub = listIn(MastersScreen);
-    await scrollThrough(hub, 'the hub');
-    await backToTop(hub);
+    await scrollThrough(tester, hub, 'the hub');
+    await backToTop(tester, hub);
     await tester.scrollUntilVisible(find.text('Workout plans'), 200, scrollable: hub);
     await tester.ensureVisible(find.text('Exercises'));
     await settle(tester);
@@ -108,8 +90,8 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'the list of exercises');
     final exercises = listIn(ExercisesScreen);
-    await scrollThrough(exercises, 'the list of exercises');
-    await backToTop(exercises);
+    await scrollThrough(tester, exercises, 'the list of exercises');
+    await backToTop(tester, exercises);
     await tester.enterText(find.widgetWithText(TextField, 'Search exercises'), 'landmine');
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'your exercise in the list');
@@ -117,7 +99,34 @@ void main() {
     await settle(tester);
     expect(find.text('Edit exercise'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the editor of your exercise');
-    await scrollThrough(listIn(ExerciseEditor), 'the editor of your exercise');
+    await scrollThrough(tester, listIn(ExerciseEditor), 'the editor of your exercise');
+
+    // A new name for it asks first, and all of the question can be read.
+    await backToTop(tester, listIn(ExerciseEditor));
+    await tester.enterText(
+      find.descendant(of: find.byType(ExerciseEditor), matching: find.byType(TextField)).first,
+      'Half-kneeling landmine press with a pause at the top',
+    );
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await waitFor(tester, () => find.byType(AlertDialog).evaluate().isNotEmpty);
+    await settle(tester);
+    expect(tester.takeException(), isNull, reason: 'the question before a rename');
+    final question = find.byType(AlertDialog);
+    final words = find.descendant(of: question, matching: find.byType(Scrollable));
+    final at = tester.state<ScrollableState>(words).position;
+    expect(at.maxScrollExtent, greaterThan(0), reason: 'at this size it is longer than the screen');
+    at.jumpTo(at.maxScrollExtent);
+    await settle(tester);
+    expect(
+      tester.getRect(find.textContaining('Past workouts will show the new name')).bottom,
+      lessThanOrEqualTo(tester.getRect(words).bottom + 0.5),
+      reason: 'the last words scroll into view',
+    );
+    expectNotCut(question, 'the question before a rename');
+    expect(find.text('Rename').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
     await tester.tap(find.byTooltip('Close'));
     await settle(tester);
 
@@ -130,7 +139,7 @@ void main() {
     expect(find.byType(ExerciseEditor), findsOneWidget);
     expect(find.text('How to do it'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the editor of a built-in exercise');
-    await scrollThrough(listIn(ExerciseEditor), 'the editor of a built-in exercise');
+    await scrollThrough(tester, listIn(ExerciseEditor), 'the editor of a built-in exercise');
     await tester.tap(find.byTooltip('Close'));
     await settle(tester);
     await tester.longPress(bench);
@@ -141,7 +150,7 @@ void main() {
     await settle(tester);
     expect(find.text('New exercise'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'a new exercise copied from a built-in one');
-    await scrollThrough(listIn(ExerciseEditor), 'a new exercise copied from a built-in one');
+    await scrollThrough(tester, listIn(ExerciseEditor), 'a new exercise copied from a built-in one');
     await tester.tap(find.byTooltip('Close'));
     await settle(tester);
     await tester.tap(find.byTooltip('Back'));
@@ -164,8 +173,83 @@ void main() {
     expect(find.byType(WorkoutEditorScreen), findsOneWidget);
     expect(find.text('ICON'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the workout editor');
-    await scrollThrough(listIn(WorkoutEditorScreen), 'the workout editor');
+    await scrollThrough(tester, listIn(WorkoutEditorScreen), 'the workout editor');
 
+    await closeRig(tester, rig);
+  });
+
+  testWidgets('Train\'s exercise picker and a workout\'s exercise fit twice the text size', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2676); // 412 dp wide at 3x
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    // Weight steps with two decimals: 12.33 kg can be typed in Masters, and
+    // 33.33 kg can come from another phone or a backup.
+    const steps = {'Belt squat': 12.33, 'Sled push': 33.33};
+    late MastersRig rig;
+    await tester.runAsync(() async {
+      rig = await MastersRig.open();
+      for (final e in steps.entries) {
+        await rig.masters.saveExercise(null, ExerciseForm(name: e.key, muscle: Muscle.legs, stepKg: e.value));
+      }
+      await until(rig.masters, () => rig.masters.exerciseBook.yoursCount == steps.length);
+    });
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(rig.wrap(Scaffold(
+      body: Builder(
+        builder: (context) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(onPressed: () => showExercisePicker(context), child: const Text('Pick')),
+              for (final name in steps.keys)
+                TextButton(
+                  onPressed: () =>
+                      showExerciseEditor(context, ExerciseDraft.forName(name, book: rig.masters.exerciseBook)),
+                  child: Text(name),
+                ),
+            ],
+          ),
+        ),
+      ),
+    )));
+    await tester.runAsync(GoogleFonts.pendingFonts);
+    await settle(tester);
+
+    /// Closes the sheet on top with a tap above it.
+    Future<void> tapAbove() async {
+      await tester.tapAt(const Offset(206, 30));
+      await settle(tester);
+    }
+
+    // The muscle filter is as tall as its pills need, so no label is cut.
+    await tester.tap(find.text('Pick'));
+    await settle(tester);
+    expect(find.text('Add an exercise'), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'the exercise picker');
+    for (final label in ['All', 'Chest']) {
+      final p = tester.renderObject<RenderParagraph>(find.descendant(
+        of: find.byType(PillButton),
+        matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText() == label),
+      ));
+      expect(p.size.height, greaterThanOrEqualTo(p.getMaxIntrinsicHeight(double.infinity) - 0.5),
+          reason: '"$label" shows whole');
+    }
+    expectNotCut(find.byType(PillButton), 'the muscle filter');
+    await tapAbove();
+    expect(find.text('Add an exercise'), findsNothing);
+
+    // The quick steps under a starting weight wrap instead of running past
+    // the edge: "−24.66 +24.66 +49.32" and "−66.66 +66.66 +133.32".
+    for (final name in steps.keys) {
+      await tester.tap(find.widgetWithText(TextButton, name));
+      await settle(tester);
+      expect(find.text('Starting weight (optional)'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'the quick steps for $name');
+      expectNotCut(find.byType(ActionChip), 'the quick steps for $name');
+      await tapAbove();
+    }
+    expect(find.text('Starting weight (optional)'), findsNothing);
     await closeRig(tester, rig);
   });
 }

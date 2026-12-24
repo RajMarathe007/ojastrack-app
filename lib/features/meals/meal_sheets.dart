@@ -103,6 +103,11 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
   bool _macrosAuto = true;
   bool _showMacros = false;
   bool _saveMeal = false;
+
+  /// "Save to my meals" was turned on here, by you: a meal already saved
+  /// under this name then takes these numbers. When it is on because the
+  /// meal is saved, the saved meal stays as it is.
+  bool _saveTurnedOn = false;
   String? _wasSavedId;
 
   var _source = _Source.none;
@@ -110,7 +115,7 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
   MealEstimate? _estimate;
 
   /// Masters, when it is around: your foods for the estimate, and the
-  /// editors behind "Add food" and "Save as combination".
+  /// editors behind "Add food" and "Save these foods as a meal".
   late final MastersController? _masters = MastersScope.maybeOf(context);
 
   /// The foods the estimate was worked out with.
@@ -252,7 +257,7 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
     final name = text.isEmpty ? text : '${text[0].toUpperCase()}${text.substring(1)}';
     final id = await showMealEditor(
       context,
-      name: name.length > mealNameMaxLength ? name.substring(0, mealNameMaxLength) : name,
+      name: fitText(name, mealNameMaxLength),
       slot: _slot,
       parts: parts,
     );
@@ -261,6 +266,7 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
     if (saved == null || !mounted) return;
     _wasSavedId = saved.id;
     _saveMeal = true;
+    _saveTurnedOn = false;
     _proteinAuto = true;
     _macrosAuto = true;
     _desc.text = saved.description;
@@ -280,6 +286,7 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
     // Only the meal itself is the saved one; half of it is just logged.
     _wasSavedId = pick.times == 1 ? pick.meal.id : null;
     _saveMeal = pick.times == 1;
+    _saveTurnedOn = false;
     _desc.text = values.description;
     _desc.selection = TextSelection.collapsed(offset: _desc.text.length);
     setState(_lookUp);
@@ -292,16 +299,26 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
     _macrosAuto = true;
     _desc.text = s.values.description;
     _desc.selection = TextSelection.collapsed(offset: _desc.text.length);
-    if (s.isSaved) _saveMeal = true;
+    if (s.isSaved) {
+      _saveMeal = true;
+      _saveTurnedOn = false;
+    }
     _lookUp();
     setState(() => _fill(_known ?? s.values));
   }
 
   int? _int(TextEditingController c) => int.tryParse(c.text.trim());
 
+  /// You turned "Save to my meals" on or off.
+  void _setSaveMeal(bool on) => setState(() {
+        _saveMeal = on;
+        _saveTurnedOn = on;
+      });
+
   MealValues get _values => MealValues(
         slot: _slot,
-        description: _desc.text.trim(),
+        // What a meal log keeps, as the database counts it.
+        description: fitText(_desc.text.trim(), mealNameMaxLength),
         proteinG: (_int(_protein) ?? 0).clamp(0, 999),
         carbsG: _int(_carbs),
         fatG: _int(_fat),
@@ -356,11 +373,22 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
     } else {
       id = await meals.add(v, day: _day, minute: _minute);
     }
+    // Turning the star off takes the meal out of My meals, and the snack's
+    // Undo puts it back.
+    VoidCallback? putBack;
     if (_saveMeal) {
-      await meals.save(v);
-    } else if (_wasSavedId != null) {
-      // Through Masters, a meal made of foods goes with its parts.
-      await (_masters?.deleteSavedMeal(_wasSavedId!) ?? meals.unsave(_wasSavedId!));
+      await meals.save(v, update: _saveTurnedOn);
+    } else if (_wasSavedId case final saved?) {
+      // Through Masters, a meal made of foods goes with its parts and comes
+      // back with them.
+      final masters = _masters;
+      if (masters != null) {
+        final at = await masters.deleteSavedMeal(saved);
+        putBack = () => masters.restoreSavedMeal(saved, at);
+      } else {
+        await meals.unsave(saved);
+        putBack = () => meals.resave(saved);
+      }
     }
     final photo = _photo;
     if (photo != null && id != null) {
@@ -369,14 +397,18 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
       await photos.add(photo, kind: PhotoKind.meal, refId: id, at: at);
     }
     if (!mounted) return;
+    final removed = putBack == null ? '' : ' · removed from my meals';
     if (e != null) {
-      showKSnack(context, 'Meal updated', icon: slotIcon(v.slot));
+      showKSnack(context, 'Meal updated$removed', icon: slotIcon(v.slot), onAction: putBack);
     } else {
       showKSnack(
         context,
-        '+${v.proteinG} g protein · ${v.slot}${_isToday ? '' : ' on ${fmtShortDate(_day)}'}',
+        '+${v.proteinG} g protein · ${v.slot}${_isToday ? '' : ' on ${fmtShortDate(_day)}'}$removed',
         icon: slotIcon(v.slot),
-        onAction: () => meals.remove(id!),
+        onAction: () {
+          meals.remove(id!);
+          putBack?.call();
+        },
       );
     }
     Navigator.pop(context);
@@ -421,10 +453,12 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
           const SizedBox(height: 14),
           Text(title, style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
+          // One row that scrolls sideways, as tall as the chips need, so
+          // large text isn't cut.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            child: Row(
               children: [
                 for (final s in slots)
                   Padding(
@@ -513,9 +547,11 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
                   ],
                 ),
               ),
-              _Round(Icons.remove_rounded, () => _bump(_protein, -1)),
+              _Round(Icons.remove_rounded, 'Less protein', () => _bump(_protein, -1)),
+              // Grows with the number at larger text sizes, so "999 g"
+              // still shows whole.
               SizedBox(
-                width: 86,
+                width: 86 * MediaQuery.textScalerOf(context).scale(34) / 34,
                 child: TextField(
                   controller: _protein,
                   keyboardType: TextInputType.number,
@@ -526,7 +562,7 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
                   onChanged: (_) => setState(() => _proteinAuto = false),
                 ),
               ),
-              _Round(Icons.add_rounded, () => _bump(_protein, 1)),
+              _Round(Icons.add_rounded, 'More protein', () => _bump(_protein, 1)),
             ],
           ),
           const SizedBox(height: 4),
@@ -591,35 +627,38 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
               ),
             ),
           ),
-          InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: () => setState(() => _saveMeal = !_saveMeal),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-              child: Row(
-                children: [
-                  IconBubble(
-                    icon: _saveMeal ? Icons.star_rounded : Icons.star_outline_rounded,
-                    color: KColors.protein,
-                    size: 36,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Save to my meals', style: context.text.titleSmall),
-                        Text('Log it again in one tap',
-                            style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
-                      ],
+          // One stop for TalkBack: the switch with its name.
+          MergeSemantics(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _setSaveMeal(!_saveMeal),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                child: Row(
+                  children: [
+                    IconBubble(
+                      icon: _saveMeal ? Icons.star_rounded : Icons.star_outline_rounded,
+                      color: KColors.protein,
+                      size: 36,
                     ),
-                  ),
-                  Switch(
-                    value: _saveMeal,
-                    activeThumbColor: KColors.protein,
-                    onChanged: (on) => setState(() => _saveMeal = on),
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Save to my meals', style: context.text.titleSmall),
+                          Text('Log it again in one tap',
+                              style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: _saveMeal,
+                      activeThumbColor: KColors.protein,
+                      onChanged: _setSaveMeal,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -736,6 +775,8 @@ class _SlotChip extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedContainer(
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
+        // 40 high, and taller when large text needs it.
+        constraints: const BoxConstraints(minHeight: 40),
         decoration: BoxDecoration(
           color: selected ? KColors.protein : KColors.protein.withValues(alpha: 0.14),
           borderRadius: BorderRadius.circular(20),
@@ -810,7 +851,7 @@ class _AutoHint extends StatelessWidget {
         TextButton.icon(
           onPressed: save,
           icon: const Icon(Icons.star_outline_rounded, size: 18),
-          label: const Text('Save as combination'),
+          label: const Text('Save these foods as a meal'),
         ),
     ];
     return AnimatedSwitcher(
@@ -872,19 +913,34 @@ class _SuggestionRow extends StatelessWidget {
 }
 
 class _Round extends StatelessWidget {
-  const _Round(this.icon, this.onTap);
+  const _Round(this.icon, this.label, this.onTap);
 
   final IconData icon;
+
+  /// What it does, such as "More protein": its tooltip and what TalkBack
+  /// reads.
+  final String label;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: context.k.track,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
+  Widget build(BuildContext context) => Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: Semantics(
+          container: true,
+          button: true,
+          label: label,
           onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(9), child: Icon(icon, size: 18, color: context.k.ink)),
+          excludeSemantics: true,
+          child: Material(
+            color: context.k.track,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: Padding(padding: const EdgeInsets.all(9), child: Icon(icon, size: 18, color: context.k.ink)),
+            ),
+          ),
         ),
       );
 }

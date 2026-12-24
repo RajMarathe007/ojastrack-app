@@ -64,6 +64,32 @@ const activityTypeWordsMaxLength = 200;
 const activityTypeMinMinutes = 5;
 const activityTypeMaxMinutes = 600;
 
+/// Whether a type kept with these values is just the built-in type [b] as
+/// the app has it: its own name, category, icon and length, no picture,
+/// the usual alert, no note and no words. Hidden and its place are not
+/// values. ActivityTypeEntry.isChanged and the activity type editor's save
+/// both go by this, so a type the list shows as built in is one a save
+/// keeps built in.
+bool sameAsBuiltinType(
+  BuiltinActivityType b, {
+  required String name,
+  required KCategory category,
+  required String icon,
+  required String? picture,
+  required int minutes,
+  required int? alertBefore,
+  required String? note,
+  required String? words,
+}) =>
+    name.trim() == b.name &&
+    category == b.category &&
+    icon.trim() == b.icon &&
+    (picture?.trim() ?? '').isEmpty &&
+    minutes == b.minutes &&
+    alertBefore == null &&
+    (note?.trim() ?? '').isEmpty &&
+    commaList(words).isEmpty;
+
 /// One activity type as Masters shows it: a built-in one, as the app has it
 /// or with your change, or one of your own.
 class ActivityTypeEntry {
@@ -134,18 +160,22 @@ class ActivityTypeEntry {
   bool get hidden => row?.hidden ?? false;
 
   /// A built-in type whose values you changed. One you only hid or moved is
-  /// not.
+  /// not. Its values are read as the app uses them, as the type editor
+  /// starts from them.
   bool get isChanged {
-    final b = builtin;
-    if (b == null || row == null) return false;
-    return name != b.name ||
-        category != b.category ||
-        icon != b.icon ||
-        picture != null ||
-        minutes != b.minutes ||
-        alertBefore != null ||
-        note != null ||
-        words.isNotEmpty;
+    final b = builtin, r = row;
+    if (b == null || r == null) return false;
+    return !sameAsBuiltinType(
+      b,
+      name: name,
+      category: category,
+      icon: icon,
+      picture: picture,
+      minutes: minutes,
+      alertBefore: alertBefore,
+      note: note,
+      words: r.words,
+    );
   }
 
   /// Whether [query] (normalized) is in its name or one of its words.

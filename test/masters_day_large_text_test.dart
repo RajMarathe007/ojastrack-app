@@ -5,17 +5,15 @@
 /// for the rest of a file.
 library;
 
-import 'dart:math' as math;
-
-import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ojastrack/core/widgets/bits.dart' show PillButton;
 import 'package:ojastrack/data/db/database.dart';
-import 'package:ojastrack/domain/profile_enums.dart';
 import 'package:ojastrack/domain/routines.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
-import 'package:ojastrack/features/interviews/interview_widgets.dart' show TallPill;
+import 'package:ojastrack/features/interviews/interview_widgets.dart' show InterviewLabel, TallPill;
 import 'package:ojastrack/features/masters/activity_type_editor.dart';
 import 'package:ojastrack/features/masters/activity_type_writes.dart';
 import 'package:ojastrack/features/masters/activity_types_screen.dart';
@@ -51,13 +49,7 @@ void main() {
     late MastersRig rig;
     await tester.runAsync(() async {
       rig = await MastersRig.open();
-      await rig.app.createProfile(ProfilesCompanion.insert(
-        name: 'Test',
-        weightKg: 70,
-        heightCm: const Value(170),
-        goal: Goal.maintain,
-        activityLevel: ActivityLevel.light,
-      ));
+      await addProfile(rig);
       await rig.masters.saveActivityType(
         null,
         ActivityTypeForm(
@@ -93,7 +85,6 @@ void main() {
         durationMin: 60,
         repeat: RepeatKind.days,
       ));
-      await until(rig.app, () => rig.app.profile != null);
       await until(rig.today, () => rig.today.activities.length == 1);
       await until(
         rig.masters,
@@ -106,25 +97,6 @@ void main() {
     });
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-
-    /// The scrolling list of [screen].
-    Finder listIn(Type screen) => find.descendant(of: find.byType(screen), matching: find.byType(Scrollable)).first;
-
-    /// Scrolls [list] to its end a screen at a time, checking each stretch.
-    Future<void> scrollThrough(Finder list, String reason) async {
-      for (var i = 0; i < 40; i++) {
-        final at = tester.state<ScrollableState>(list).position;
-        if (at.pixels >= at.maxScrollExtent) break;
-        at.jumpTo(math.min(at.pixels + 600, at.maxScrollExtent));
-        await settle(tester);
-        expect(tester.takeException(), isNull, reason: '$reason, further down');
-      }
-    }
-
-    Future<void> backToTop(Finder list) async {
-      tester.state<ScrollableState>(list).position.jumpTo(0);
-      await settle(tester);
-    }
 
     Future<void> close() async {
       await tester.tap(find.byTooltip('Close'));
@@ -141,8 +113,8 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'the hub');
     final hub = listIn(MastersScreen);
-    await scrollThrough(hub, 'the hub');
-    await backToTop(hub);
+    await scrollThrough(tester, hub, 'the hub');
+    await backToTop(tester, hub);
 
     // Activity types: the list, your type's editor, a built-in one's.
     await tester.scrollUntilVisible(find.text('Activity types'), 200, scrollable: hub);
@@ -152,8 +124,8 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'the list of activity types');
     final types = listIn(ActivityTypesScreen);
-    await scrollThrough(types, 'the list of activity types');
-    await backToTop(types);
+    await scrollThrough(tester, types, 'the list of activity types');
+    await backToTop(tester, types);
     await tester.enterText(find.widgetWithText(TextField, 'Search activity types'), 'lake');
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'your type in the list');
@@ -161,7 +133,7 @@ void main() {
     await settle(tester);
     expect(find.byType(ActivityTypeEditor), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the editor of your type');
-    await scrollThrough(listIn(ActivityTypeEditor), 'the editor of your type');
+    await scrollThrough(tester, listIn(ActivityTypeEditor), 'the editor of your type');
     await close();
     await tester.enterText(find.widgetWithText(TextField, 'Search activity types'), 'gym');
     await settle(tester);
@@ -173,9 +145,9 @@ void main() {
     await settle(tester);
     expect(find.byType(ActivityTypeEditor), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the editor of a built-in type');
-    await scrollThrough(listIn(ActivityTypeEditor), 'the editor of a built-in type');
+    await scrollThrough(tester, listIn(ActivityTypeEditor), 'the editor of a built-in type');
     await close();
-    await backToTop(types);
+    await backToTop(tester, types);
     await back();
 
     // Routines: the list, applying the Starter routine and yours, the editor
@@ -188,8 +160,8 @@ void main() {
     expect(find.byType(RoutinesScreen), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the list of routines');
     final routines = listIn(RoutinesScreen);
-    await scrollThrough(routines, 'the list of routines');
-    await backToTop(routines);
+    await scrollThrough(tester, routines, 'the list of routines');
+    await backToTop(tester, routines);
     final starter = find.widgetWithText(TallPill, 'Apply').first;
     await tester.ensureVisible(starter);
     await settle(tester);
@@ -197,7 +169,7 @@ void main() {
     await settle(tester);
     expect(find.byType(RoutineApplySheet), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'applying the Starter routine');
-    await scrollThrough(listIn(RoutineApplySheet), 'applying the Starter routine');
+    await scrollThrough(tester, listIn(RoutineApplySheet), 'applying the Starter routine');
     await close();
     // Your routine's card comes after the Starter one, further down.
     await tester.scrollUntilVisible(find.text(_routine), 200, scrollable: routines);
@@ -207,19 +179,24 @@ void main() {
     await settle(tester);
     await tester.tap(mine);
     await settle(tester);
-    expect(find.text('Add $_routine to your plan'), findsOneWidget);
+    // A short title beside Close, and the routine's name whole, in the list.
+    final applying = find.byType(RoutineApplySheet);
+    final applyTitle = find.descendant(of: applying, matching: find.text('Add to your plan'));
+    expect(applyTitle, findsOneWidget);
+    expectNotCut(applyTitle, 'the title of the apply sheet');
+    expectNotCut(find.descendant(of: applying, matching: find.text(_routine)), 'the name of the routine applied');
     expect(tester.takeException(), isNull, reason: 'applying your routine');
     // What the class overlaps shows further down the sheet.
     await tester.scrollUntilVisible(find.text('1 overlaps your plan'), 200, scrollable: listIn(RoutineApplySheet));
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'what your routine overlaps');
-    await backToTop(listIn(RoutineApplySheet));
-    await scrollThrough(listIn(RoutineApplySheet), 'applying your routine');
-    await backToTop(listIn(RoutineApplySheet));
+    await backToTop(tester, listIn(RoutineApplySheet));
+    await scrollThrough(tester, listIn(RoutineApplySheet), 'applying your routine');
+    await backToTop(tester, listIn(RoutineApplySheet));
     await tester.tap(find.text('One date'));
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'applying your routine on one date');
-    await scrollThrough(listIn(RoutineApplySheet), 'applying your routine on one date');
+    await scrollThrough(tester, listIn(RoutineApplySheet), 'applying your routine on one date');
     await close();
     await tester.ensureVisible(find.text(_routine));
     await settle(tester);
@@ -228,20 +205,44 @@ void main() {
     expect(find.byType(RoutineEditorScreen), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the routine editor');
     final editor = listIn(RoutineEditorScreen);
-    await scrollThrough(editor, 'the routine editor');
-    await backToTop(editor);
+    // The Items label, and under it the summary on a line of its own.
+    final editorScreen = find.byType(RoutineEditorScreen);
+    final summary = find.descendant(of: editorScreen, matching: find.textContaining('2 items'));
+    await tester.scrollUntilVisible(summary, 200, scrollable: editor);
+    await settle(tester);
+    expectNotCut(find.descendant(of: editorScreen, matching: find.byType(InterviewLabel)), 'the label of the items');
+    expectNotCut(summary, 'the summary of the items');
+    await backToTop(tester, editor);
+    await scrollThrough(tester, editor, 'the routine editor');
+    await backToTop(tester, editor);
     await tester.ensureVisible(find.text(_class));
     await settle(tester);
     await tester.tap(find.text(_class));
     await settle(tester);
     expect(find.byType(RoutineItemSheet), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'an item of a routine');
-    await scrollThrough(listIn(RoutineItemSheet), 'an item of a routine');
+    await scrollThrough(tester, listIn(RoutineItemSheet), 'an item of a routine');
+    await close();
+    // A new item: your types' row scrolls sideways, so a long name fits.
+    final addItem = find.widgetWithText(TallPill, 'Add item');
+    await tester.ensureVisible(addItem);
+    await settle(tester);
+    await tester.tap(addItem);
+    await settle(tester);
+    expect(find.byType(RoutineItemSheet), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'a new item of a routine');
+    final yourType = find.descendant(
+      of: find.byType(RoutineItemSheet),
+      matching: find.widgetWithText(PillButton, _type),
+    );
+    expect(yourType, findsOneWidget);
+    expectNotCut(yourType, 'your type among the chips');
+    await scrollThrough(tester, listIn(RoutineItemSheet), 'a new item of a routine');
     await close();
     // Back sits at the top of each screen's list.
-    await backToTop(editor);
+    await backToTop(tester, editor);
     await back();
-    await backToTop(routines);
+    await backToTop(tester, routines);
     await back();
 
     // Water sizes: the list, your size's editor, a built-in one's quick
@@ -253,15 +254,15 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'the list of water sizes');
     final sizes = listIn(WaterSizesScreen);
-    await scrollThrough(sizes, 'the list of water sizes');
-    await backToTop(sizes);
+    await scrollThrough(tester, sizes, 'the list of water sizes');
+    await backToTop(tester, sizes);
     await tester.ensureVisible(find.text(_size));
     await settle(tester);
     await tester.tap(find.text(_size));
     await settle(tester);
     expect(find.byType(WaterSizeEditor), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the editor of your size');
-    await scrollThrough(listIn(WaterSizeEditor), 'the editor of your size');
+    await scrollThrough(tester, listIn(WaterSizeEditor), 'the editor of your size');
     await close();
     await tester.ensureVisible(find.text('Mug'));
     await settle(tester);
@@ -273,9 +274,9 @@ void main() {
     await settle(tester);
     expect(find.byType(WaterSizeEditor), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'a new size copied from a built-in one');
-    await scrollThrough(listIn(WaterSizeEditor), 'a new size copied from a built-in one');
+    await scrollThrough(tester, listIn(WaterSizeEditor), 'a new size copied from a built-in one');
     await close();
-    await backToTop(sizes);
+    await backToTop(tester, sizes);
     await back();
 
     // The Plan tab, with Routines and Save as routine.
@@ -283,22 +284,17 @@ void main() {
     await settle(tester);
     expect(find.text('Save as routine'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the Plan tab');
-    await scrollThrough(listIn(PlanScreen), 'the Plan tab');
+    await scrollThrough(tester, listIn(PlanScreen), 'the Plan tab');
 
     // The Log water sheet, with your sizes and Edit sizes.
-    await tester.pumpWidget(rig.wrap(Scaffold(
-      body: Builder(
-        builder: (context) => Center(
-          child: TextButton(onPressed: () => showWaterEntrySheet(context), child: const Text('log')),
-        ),
-      ),
-    )));
+    await tester.pumpWidget(opener(rig, 'log', (context) => showWaterEntrySheet(context)));
     await settle(tester);
     await tester.tap(find.text('log'));
     await settle(tester);
     expect(find.text('Edit sizes'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'the Log water sheet');
     await scrollThrough(
+      tester,
       find.ancestor(of: find.text('Edit sizes'), matching: find.byType(Scrollable)).first,
       'the Log water sheet',
     );

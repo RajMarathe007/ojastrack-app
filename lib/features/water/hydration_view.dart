@@ -15,18 +15,20 @@ import '../../domain/schedule_types.dart';
 import '../../domain/water_sizes.dart';
 import '../../state/app_state.dart';
 import '../masters/masters_controller.dart';
+import '../masters/water_size_editor.dart' show waterIconOf, waterSizeIcon;
 import '../today/data/today_controller.dart';
 import '../today/widgets/fuel_cards.dart' show WaterBottle;
 import 'water_charts.dart';
 import 'water_controller.dart';
 import 'water_sheets.dart';
 
-/// Icon for a drink of [ml].
-IconData drinkIcon(int ml) => switch (ml) {
-      <= 300 => Icons.local_drink_rounded,
-      <= 400 => Icons.coffee_rounded,
-      _ => Icons.water_drop_rounded,
-    };
+/// Icon for a drink of [ml]: the picture of the size it goes by in
+/// [sizes], the one whose name the day list shows, else the one its
+/// amount suggests.
+IconData drinkIcon(int ml, [WaterSizeBook? sizes]) {
+  final size = sizes?.sizeFor(ml);
+  return size != null ? waterSizeIcon(size) : waterIconOf(null, ml);
+}
 
 /// Hydration: today's bottle and pace, quick add, the last week, any day's
 /// curve and entries, and the month.
@@ -236,8 +238,11 @@ class _Hero extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('of ${fmtLitres(target)}${isCustom ? '' : ' · auto'}',
-                            style: context.text.bodyMedium?.copyWith(color: k.inkMuted)),
+                        // Wraps beside the bottle when the text is large.
+                        Flexible(
+                          child: Text('of ${fmtLitres(target)}${isCustom ? '' : ' · auto'}',
+                              style: context.text.bodyMedium?.copyWith(color: k.inkMuted)),
+                        ),
                         const SizedBox(width: 4),
                         Icon(Icons.edit_rounded, size: 14, color: k.inkMuted),
                       ],
@@ -302,19 +307,37 @@ class _QuickAdd extends StatelessWidget {
           icon: Icons.water_drop_rounded, onAction: () => water.remove(id));
     }
 
+    // Your own sizes come first; the rest are the amounts you log most.
+    final yours = amounts.any((ml) => sizes.entries.any((e) => !e.hidden && e.isYourSize && e.ml == ml));
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Row(
-            children: [
-              Text('Quick add', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Icon(Icons.auto_awesome_rounded, size: 14, color: k.inkMuted),
-              const SizedBox(width: 4),
-              Text('Learns your usual amounts', style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
-            ],
+          // The hint moves under the title when they don't fit side by side.
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Text('Quick add', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.auto_awesome_rounded, size: 14, color: k.inkMuted),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(yours ? 'Your sizes, then what you log most' : 'Learns your usual amounts',
+                          style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         Row(
@@ -322,7 +345,7 @@ class _QuickAdd extends StatelessWidget {
             for (final ml in amounts) ...[
               Expanded(
                 child: _AmountTile(
-                  icon: drinkIcon(ml),
+                  icon: drinkIcon(ml, sizes),
                   value: '$ml',
                   label: ml == usual ? 'usual' : sizes.labelFor(ml),
                   highlight: ml == usual,
@@ -498,14 +521,21 @@ class _DayCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(isToday ? "Today's curve" : fmtShortDate(day),
-                  style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Text('${fmtMl(total)} / ${fmtLitres(targetMl)}',
-                  style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
-            ],
+          // The total moves under the title when they don't fit side by side.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 2,
+              children: [
+                Text(isToday ? "Today's curve" : fmtShortDate(day),
+                    style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text('${fmtMl(total)} / ${fmtLitres(targetMl)}',
+                    style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+              ],
+            ),
           ),
           const SizedBox(height: 4),
           Text('Solid line: what you drank · dashed: an even pace to your target',
@@ -550,7 +580,7 @@ class _DayCard extends StatelessWidget {
                             style: context.text.labelMedium
                                 ?.copyWith(color: k.inkMuted, fontWeight: FontWeight.w600)),
                       ),
-                      IconBubble(icon: drinkIcon(l.ml), color: KColors.water, size: 32),
+                      IconBubble(icon: drinkIcon(l.ml, sizes), color: KColors.water, size: 32),
                       const SizedBox(width: 10),
                       Expanded(child: Text(sizes.labelFor(l.ml), style: context.text.bodyMedium)),
                       Text(fmtMl(l.ml), style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),

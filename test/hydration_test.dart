@@ -1,7 +1,16 @@
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart' show Tooltip;
+import 'package:ojastrack/core/format.dart';
+import 'package:ojastrack/core/widgets/bits.dart';
 import 'package:ojastrack/data/db/database.dart';
 import 'package:ojastrack/domain/hydration.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
+import 'package:ojastrack/features/water/water_sheets.dart';
+
+import 'support/interviews_rig.dart' show settle;
+import 'support/masters_rig.dart';
 
 var _n = 0;
 
@@ -126,9 +135,42 @@ void main() {
 
     test('container names', () {
       expect(containerName(250), 'Glass');
+      expect(containerName(299), 'Glass');
+      // From 300 ml it is a mug, as the built-in Mug is.
+      expect(containerName(300), 'Mug');
       expect(containerName(350), 'Mug');
-      expect(containerName(500), 'Bottle');
-      expect(containerName(1000), 'Big bottle');
+      expect(containerName(500), 'Small bottle');
+      expect(containerName(750), 'Sports bottle');
+      expect(containerName(1000), 'Bottle');
     });
+  });
+
+  testWidgets('the Log water sheet says what its minus and plus do', (tester) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    late MastersRig rig;
+    await tester.runAsync(() async => rig = await MastersRig.open());
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(opener(rig, 'log', (context) => showWaterEntrySheet(context)));
+    await tester.tap(find.text('log'));
+    await settle(tester);
+    final less = find.bySemanticsLabel('Less water'), more = find.bySemanticsLabel('More water');
+    expect(less, findsOneWidget);
+    expect(more, findsOneWidget);
+    for (final tip in ['Less water', 'More water']) {
+      expect(find.byWidgetPredicate((w) => w is Tooltip && w.message == tip), findsOneWidget, reason: tip);
+    }
+
+    final start = rig.water.usual;
+    await tester.tap(more);
+    await settle(tester);
+    expect(find.widgetWithText(PillButton, 'Log ${fmtMl(start + 50)}'), findsOneWidget);
+    await tester.tap(less);
+    await tester.tap(less);
+    await settle(tester);
+    expect(find.widgetWithText(PillButton, 'Log ${fmtMl(start - 50)}'), findsOneWidget);
+
+    semantics.dispose();
+    await closeRig(tester, rig);
   });
 }

@@ -1,7 +1,7 @@
 /// Masters' water sizes put together: the built-in sizes with your changes,
 /// and the sizes you added. The Log water sheet, Quick add, the day's list,
-/// voice and one-tap water (the home-screen widget, the alert's "Drank
-/// water" button and a spoken "drank water") all read them from one
+/// voice and one-tap water (the home-screen widget, the alert's water
+/// button ("+250 ml") and a spoken "drank water") all read them from one
 /// [WaterSizeBook].
 library;
 
@@ -21,13 +21,14 @@ class BuiltinWaterSize {
 }
 
 /// The built-in sizes in their starting order: the Log water sheet's pills.
+/// Voice knows them by these names too: "a mug", "2 small bottles".
 const builtinWaterSizes = [
   BuiltinWaterSize('Small glass', 150),
   BuiltinWaterSize(oneTapBuiltin, oneTapDefaultMl),
-  BuiltinWaterSize('Mug', 350),
-  BuiltinWaterSize('Bottle', 500),
+  BuiltinWaterSize('Mug', 300),
+  BuiltinWaterSize('Small bottle', 500),
   BuiltinWaterSize('Sports bottle', 750),
-  BuiltinWaterSize('Big bottle', 1000),
+  BuiltinWaterSize('Bottle', 1000),
 ];
 
 /// The built-in size one-tap water adds until you choose another.
@@ -60,6 +61,20 @@ abstract final class WaterIcon {
   /// [key] when it is one of [all], else null.
   static String? of(String? key) => all.contains(key) ? key : null;
 }
+
+/// Whether a size kept with these values is just the built-in size [b] as
+/// the app has it: its own name and amount, the picture its amount
+/// suggests, and no words. Hidden, its place and one tap are not values.
+/// WaterSizeEntry.isChanged and the water size editor's save both go by
+/// this, so a size the list shows as built in is one a save keeps built in.
+bool sameAsBuiltinSize(
+  BuiltinWaterSize b, {
+  required String name,
+  required int ml,
+  required String? icon,
+  required String? words,
+}) =>
+    name.trim() == b.name && ml == b.ml && WaterIcon.of(icon) == null && commaList(words).isEmpty;
 
 /// One water size as Masters shows it: a built-in one, as the app has it or
 /// with your change, or one of your own.
@@ -109,11 +124,12 @@ class WaterSizeEntry {
   bool get oneTapOn => row?.oneTap ?? false;
 
   /// A built-in size whose name, amount, picture or words you changed. One
-  /// you only hid, moved or made the one-tap size is not.
+  /// you only hid, moved or made the one-tap size is not. Its values are
+  /// read as the app uses them, as the size editor starts from them.
   bool get isChanged {
-    final b = builtin;
-    if (b == null || row == null) return false;
-    return name != b.name || ml != b.ml || icon != null || words.isNotEmpty;
+    final b = builtin, r = row;
+    if (b == null || r == null) return false;
+    return !sameAsBuiltinSize(b, name: name, ml: ml, icon: icon, words: r.words);
   }
 
   /// One you added, or a built-in one you renamed or resized: a size of
@@ -220,19 +236,23 @@ class WaterSizeBook {
     return null;
   }
 
-  /// The name for a drink of [ml]: a size of that amount of your own making
-  /// first (see [WaterSizeEntry.isYourSize]), then one the Log water sheet
-  /// shows, then a hidden one, else the usual word for it ("Glass").
-  String labelFor(int ml) {
+  /// The size a drink of [ml] goes by: one of that amount of your own
+  /// making first (see [WaterSizeEntry.isYourSize]), then one the Log water
+  /// sheet shows, then a hidden one; null when no size holds [ml].
+  WaterSizeEntry? sizeFor(int ml) {
     final same = [for (final e in entries) if (e.ml == ml) e];
     for (final e in same) {
-      if (!e.hidden && e.isYourSize) return e.name;
+      if (!e.hidden && e.isYourSize) return e;
     }
     for (final e in same) {
-      if (!e.hidden) return e.name;
+      if (!e.hidden) return e;
     }
-    return same.isNotEmpty ? same.first.name : containerName(ml);
+    return same.isNotEmpty ? same.first : null;
   }
+
+  /// The name for a drink of [ml]: the name of the size it goes by
+  /// ([sizeFor]), else the usual word for it ("Glass").
+  String labelFor(int ml) => sizeFor(ml)?.name ?? containerName(ml);
 
   /// Quick add's amounts: the sizes of your own making first (see
   /// [WaterSizeEntry.isYourSize]), in your order, then [learned], the
@@ -248,14 +268,16 @@ class WaterSizeBook {
     return out.take(count).toList();
   }
 
-  /// What you might say for a size, with its amount: the names of sizes of
-  /// your own making and the words you gave any size, hidden ones too.
-  /// Built-in names you left alone are not here: voice keeps its own sense
-  /// of "a glass" or "a bottle" for those.
+  /// What you might say for a size, with its amount, hidden ones too: the
+  /// names of sizes of your own making and the words you gave any size,
+  /// then the names of the built-in sizes you left alone. Where two say the
+  /// same, the first is meant.
   List<(String, int)> get spoken => [
         for (final e in entries) ...[
           if (e.isYourSize) (e.name, e.ml),
           for (final w in e.words) (w, e.ml),
         ],
+        for (final e in entries)
+          if (!e.isYourSize) (e.name, e.ml),
       ];
 }

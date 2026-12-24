@@ -8,16 +8,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ojastrack/core/theme/theme.dart';
 import 'package:ojastrack/core/time/day_phase.dart';
 import 'package:ojastrack/core/time/ojas_clock.dart';
+import 'package:ojastrack/core/widgets/bits.dart' show PillButton;
 import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/domain/nutrition.dart';
 import 'package:ojastrack/domain/profile_enums.dart';
 import 'package:ojastrack/domain/settings.dart';
 import 'package:ojastrack/features/fuel/fuel_screen.dart';
 import 'package:ojastrack/features/meals/meal_controller.dart';
+import 'package:ojastrack/features/meals/meals_view.dart';
 import 'package:ojastrack/features/prep/prep_controller.dart';
 import 'package:ojastrack/features/train/training_controller.dart';
 import 'package:ojastrack/features/today/data/today_controller.dart';
+import 'package:ojastrack/features/water/hydration_view.dart';
 import 'package:ojastrack/features/water/water_controller.dart';
 import 'package:ojastrack/state/app_state.dart';
+
+import 'support/interviews_rig.dart' show settle;
+import 'support/masters_rig.dart';
 
 Future<void> until(Listenable l, bool Function() test) async {
   if (test()) return;
@@ -150,5 +157,75 @@ void main() {
       clock.dispose();
       app.dispose(); // closes the database
     });
+  });
+
+  // After the test above: the app's fonts, loaded here, stay for the rest
+  // of the file.
+  testWidgets('the Fuel tab fits twice the text size on both views, with my meals and targets', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2676); // 412 dp wide at 3x
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    addTearDown(() => FuelScreen.view.value = FuelView.water);
+    const plate = 'Paneer roti plate with a bowl of dal and a salad on the side';
+    late MastersRig rig;
+    late String plateId;
+    await tester.runAsync(() async {
+      rig = await MastersRig.open();
+      await addProfile(rig);
+      await rig.today.addWater(250);
+      await rig.today.addMeal(const MealValues(
+        slot: 'Lunch',
+        description: 'Rice, dal and a big bowl of curd',
+        proteinG: 30,
+        carbsG: 80,
+        fatG: 12,
+        kcal: 560,
+      ));
+      plateId = await rig.addMeal(plate, protein: 32);
+      await rig.addMeal('Protein oats', protein: 30);
+      await until(rig.meals, () => rig.meals.todayProteinG == 30 && rig.meals.saved.length == 2);
+    });
+
+    // The whole tab on [view], its header too, scrolled from top to end.
+    Future<Finder> show(FuelView view, String reason) async {
+      FuelScreen.view.value = view;
+      await tester.pumpWidget(rig.wrap(const Scaffold(body: FuelScreen())));
+      await tester.runAsync(GoogleFonts.pendingFonts);
+      await settle(tester);
+      expect(tester.takeException(), isNull, reason: reason);
+      // Both choices at the top show whole, on two lines if need be.
+      expectNotCut(find.text('Water'), '$reason: the header');
+      expectNotCut(find.text('Meals & protein'), '$reason: the header');
+      final list = find.byType(Scrollable).first;
+      await scrollThrough(tester, list, reason);
+      await backToTop(tester, list);
+      return list;
+    }
+
+    await show(FuelView.water, 'water');
+    expect(find.byType(HydrationView), findsOneWidget);
+    expect(find.text('Quick add'), findsOneWidget);
+    final list = await show(FuelView.meals, 'meals');
+    expect(find.byType(MealsView), findsOneWidget);
+    expect(find.text('PROTEIN TODAY'), findsOneWidget);
+
+    // My meals: the count goes under its title, and each log pill under
+    // the meal's name, which keeps the name wide enough to read.
+    final count = find.text('2 saved');
+    await tester.scrollUntilVisible(count, 300, scrollable: list);
+    await settle(tester);
+    expect(tester.getTopLeft(count).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.text('My meals')).dy - 1));
+    // In the My meals card; Quick log shows it too.
+    final name = find.descendant(of: find.byKey(ValueKey('saved-$plateId')), matching: find.text(plate));
+    await tester.scrollUntilVisible(name, 300, scrollable: list);
+    await settle(tester);
+    expect(
+      tester.getTopLeft(find.widgetWithText(PillButton, '+ 32 g')).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(name).dy),
+    );
+    expect(tester.takeException(), isNull);
+    await closeRig(tester, rig);
   });
 }

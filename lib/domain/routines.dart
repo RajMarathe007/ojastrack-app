@@ -203,7 +203,7 @@ class RoutineTarget {
 
 /// One item of a routine on its way into your plan.
 class RoutineAdd {
-  const RoutineAdd(this.item, this.activity, this.clashes);
+  const RoutineAdd(this.item, this.activity, this.clashes, {this.passedToday = false});
 
   final RoutineItemDraft item;
 
@@ -213,11 +213,15 @@ class RoutineAdd {
   /// The activities in your plan it overlaps, with the weekdays they clash
   /// on (empty for a one-time clash).
   final List<(ActivityRow, List<int>)> clashes;
+
+  /// It lands on today at a time that has already passed, so today would
+  /// show it as missed at once.
+  final bool passedToday;
 }
 
 /// What applying a routine would do.
 class RoutineApplyPlan {
-  const RoutineApplyPlan({required this.adds, required this.existing, required this.offDays});
+  const RoutineApplyPlan({required this.adds, required this.existing, required this.offDays, required this.today});
 
   /// The activities to add, each with what it would clash with.
   final List<RoutineAdd> adds;
@@ -229,14 +233,27 @@ class RoutineApplyPlan {
   /// Items that are not on the chosen days.
   final List<RoutineItemDraft> offDays;
 
+  /// The day it was worked out on ("yyyy-mm-dd"), which
+  /// [RoutineAdd.passedToday] is about.
+  final String today;
+
   /// The adds that would overlap something in your plan.
   List<RoutineAdd> get clashing => [for (final a in adds) if (a.clashes.isNotEmpty) a];
 
-  /// The activities to create; with [leaveOutClashes], the ones that would
-  /// overlap something are left out.
-  List<ActivitiesCompanion> activities({bool leaveOutClashes = false}) => [
+  /// The adds whose time today has passed.
+  List<RoutineAdd> get passed => [for (final a in adds) if (a.passedToday) a];
+
+  /// The adds to make; with [leaveOutClashes], the ones that would overlap
+  /// something are left out, and with [leaveOutPassed] the ones whose time
+  /// today has passed.
+  List<RoutineAdd> chosen({bool leaveOutClashes = false, bool leaveOutPassed = false}) => [
         for (final a in adds)
-          if (!leaveOutClashes || a.clashes.isEmpty) a.activity,
+          if ((!leaveOutClashes || a.clashes.isEmpty) && (!leaveOutPassed || !a.passedToday)) a,
+      ];
+
+  /// The activities to create, of the [chosen] adds.
+  List<ActivitiesCompanion> activities({bool leaveOutClashes = false, bool leaveOutPassed = false}) => [
+        for (final a in chosen(leaveOutClashes: leaveOutClashes, leaveOutPassed: leaveOutPassed)) a.activity,
       ];
 }
 
@@ -249,12 +266,18 @@ class RoutineApplyPlan {
 /// that date already has it. Clashes are checked with [findConflicts], with
 /// one-time activities before [today] ("yyyy-mm-dd") ignored. Paused
 /// activities count as being in your plan; deleted ones don't.
+///
+/// With [nowMin] (minutes since midnight today), an add that lands on
+/// today and starts before then is marked [RoutineAdd.passedToday].
 RoutineApplyPlan planRoutineApply(
   List<RoutineItemDraft> items,
   List<ActivityRow> activities,
   RoutineTarget target, {
   required String today,
+  int? nowMin,
 }) {
+  final todayWeekday = parseDateKey(today).weekday;
+  bool passed(RoutineItemDraft item) => nowMin != null && item.startMin % 1440 < nowMin;
   final live = [for (final a in activities) if (a.deletedAt == null) a];
   final adds = <RoutineAdd>[];
   final existing = <RoutineItemDraft>[];
@@ -288,6 +311,7 @@ RoutineApplyPlan planRoutineApply(
         item,
         _activityOf(item, title, repeat: RepeatKind.days, daysMask: left),
         findConflicts(draft, live, fromDay: today),
+        passedToday: DayMask.has(left, todayWeekday) && passed(item),
       ));
     } else {
       final day = target.onceDay!;
@@ -316,10 +340,11 @@ RoutineApplyPlan planRoutineApply(
         item,
         _activityOf(item, title, repeat: RepeatKind.once, onceDay: day),
         findConflicts(draft, live, fromDay: today),
+        passedToday: day == today && passed(item),
       ));
     }
   }
-  return RoutineApplyPlan(adds: adds, existing: existing, offDays: offDays);
+  return RoutineApplyPlan(adds: adds, existing: existing, offDays: offDays, today: today);
 }
 
 /// The activity [item] becomes: a copy of its values, with no link back.

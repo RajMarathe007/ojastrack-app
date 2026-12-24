@@ -50,7 +50,7 @@ class AlertService extends ChangeNotifier {
   final List<AlertSource> sources;
   final Duration debounce;
 
-  /// Your water sizes, for what the "Drank water" button adds (your
+  /// Your water sizes, for what the water button ("+250 ml") adds (your
   /// one-tap size). Without them it adds the amount you log most.
   final MastersController? masters;
 

@@ -15,10 +15,13 @@ import 'package:ojastrack/domain/masters.dart';
 import 'package:ojastrack/domain/schedule.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/features/alerts/reminder_sheet.dart';
+import 'package:ojastrack/features/interviews/interview_widgets.dart' show TallPill;
+import 'package:ojastrack/features/masters/activity_type_editor.dart';
 import 'package:ojastrack/features/masters/activity_type_writes.dart';
 import 'package:ojastrack/features/masters/masters_controller.dart';
 import 'package:ojastrack/features/plan/activity_editor.dart';
-import 'package:ojastrack/features/today/data/today_models.dart' show activityIcons;
+import 'package:ojastrack/features/today/data/today_models.dart'
+    show activityIconName, activityIconNames, activityIcons;
 
 import 'support/interviews_rig.dart' show settle, until, waitFor;
 import 'support/masters_rig.dart';
@@ -57,13 +60,6 @@ ActivityTypeRow typeRow(
       hidden: hidden,
     );
 
-/// The app around a button that runs [open] on tap.
-Widget opener(MastersRig rig, String label, void Function(BuildContext context) open) => rig.wrap(Scaffold(
-      body: Builder(
-        builder: (context) => Center(child: TextButton(onPressed: () => open(context), child: Text(label))),
-      ),
-    ));
-
 void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
@@ -92,6 +88,72 @@ void main() {
         expect(book.match(b.name), isNull, reason: b.name);
       }
     });
+
+    test('one opened and saved unchanged is still the built-in one', () {
+      for (final b in builtinActivityTypes) {
+        final e = ActivityTypeBook.builtIn.byId(builtinId(b.name))!;
+        // What a save keeps, read back as the Activity types list reads it.
+        ActivityTypeEntry saved(ActivityTypeForm f, {int? position}) {
+          final c = f.toCompanion(position: position ?? e.position);
+          return ActivityTypeBook.of([
+            ActivityTypeRow(
+              id: builtinId(b.name),
+              createdAt: _made,
+              updatedAt: _made,
+              name: c.name.value,
+              category: c.category.value,
+              icon: c.icon.value,
+              picture: c.picture.value,
+              minutes: c.minutes.value,
+              alertBefore: c.alertBefore.value,
+              note: c.note.value,
+              words: c.words.value,
+              position: c.position.value,
+              hidden: c.hidden.value,
+            ),
+          ]).byId(builtinId(b.name))!;
+        }
+
+        expect(ActivityTypeForm.of(e).sameAs(b), isTrue, reason: b.name);
+        expect(ActivityTypeForm.ofBuiltin(b).sameAs(b), isTrue, reason: b.name);
+        expect(e.isChanged, isFalse, reason: b.name);
+        // A blank picture or note is none.
+        final blank = ActivityTypeForm.of(e)
+          ..picture = ' '
+          ..note = '  ';
+        expect(blank.sameAs(b), isTrue, reason: b.name);
+        // Hidden or moved only: a row is kept, but the type isn't changed.
+        final hidden = ActivityTypeForm.of(e)..hidden = true;
+        expect(hidden.sameAs(b), isFalse, reason: b.name);
+        expect((saved(hidden).isChanged, saved(hidden).hidden), (false, true), reason: b.name);
+        expect(saved(ActivityTypeForm.of(e), position: 30).isChanged, isFalse, reason: b.name);
+        // Any one value changed is a change, both before a save and after it.
+        for (final (what, change) in <(String, void Function(ActivityTypeForm))>[
+          ('name', (f) => f.name = '${b.name} again'),
+          ('category', (f) => f.category = b.category == KCategory.focus ? KCategory.routine : KCategory.focus),
+          ('icon', (f) => f.icon = b.icon == 'alarm' ? 'read' : 'alarm'),
+          ("the category's icon", (f) => f.icon = ''),
+          ('picture', (f) => f.picture = 'yoga'),
+          ('length', (f) => f.minutes = b.minutes + 5),
+          ('alert at the start', (f) => f.alertBefore = 0),
+          ('no alert', (f) => f.alertBefore = -1),
+          ('alert before', (f) => f.alertBefore = 10),
+          ('note', (f) => f.note = 'Bring water'),
+          ('words', (f) => f.words = 'iron'),
+        ]) {
+          final f = ActivityTypeForm.of(e);
+          change(f);
+          expect(f.sameAs(b), isFalse, reason: '${b.name}: $what');
+          expect(saved(f).isChanged, isTrue, reason: '${b.name}: $what');
+        }
+      }
+    });
+  });
+
+  test('every icon has a name to be read out, never its key', () {
+    expect(activityIconNames.keys, unorderedEquals(activityIcons.keys));
+    expect(activityIconName('winddown'), 'Wind down');
+    expect(activityIconName('not an icon'), 'Icon');
   });
 
   group('smart entry', () {
@@ -355,6 +417,229 @@ void main() {
       (a.title, a.category, a.iconKey, a.note, a.durationMin, a.alertBefore, a.repeat),
       ('Water plants', KCategory.routine, 'clean', 'The balcony ones', 5, 0, RepeatKind.once),
     );
+
+    await closeRig(tester, rig);
+  });
+
+  group('the activity editor', () {
+    /// A phone with your types Swim laps and Nap, and the editor open.
+    Future<MastersRig> openEditor(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1236, 2676);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final rig = (await tester.runAsync(() async {
+        final rig = await MastersRig.open();
+        final swim = await rig.masters.saveActivityType(
+          null,
+          ActivityTypeForm(
+            name: 'Swim laps',
+            category: KCategory.workout,
+            icon: 'run',
+            minutes: 45,
+            alertBefore: 10,
+            note: 'Bring goggles',
+          ),
+        );
+        // No alert for a nap.
+        final nap = await rig.masters.saveActivityType(
+          null,
+          ActivityTypeForm(name: 'Nap', icon: 'sleep', minutes: 20, alertBefore: -1),
+        );
+        bool both(ActivityTypeBook book) => book.byId(swim) != null && book.byId(nap) != null;
+        await until(rig.masters, () => both(rig.masters.activityTypeBook));
+        return rig;
+      }))!;
+      await tester.pumpWidget(opener(rig, 'open', (context) => showActivityEditor(context)));
+      await tester.tap(find.text('open'));
+      await settle(tester);
+      return rig;
+    }
+
+    Finder title() => find.descendant(of: find.byType(ActivityEditor), matching: find.byType(TextField)).first;
+
+    Future<void> addToPlan(WidgetTester tester, MastersRig rig) async {
+      final add = find.text('Add to plan');
+      await tester.ensureVisible(add);
+      await settle(tester);
+      await tester.tap(add);
+      await waitFor(tester, () => rig.today.activities.length == 1);
+      await settle(tester);
+    }
+
+    testWidgets("a type's alert comes with its title, and goes when the title moves on", (tester) async {
+      final rig = await openEditor(tester);
+      /// Whether no alert is picked, scrolling to it and back to the title.
+      Future<bool> off() async {
+        final pill = find.widgetWithText(PillButton, 'Off');
+        await tester.scrollUntilVisible(pill, 100, scrollable: listIn(ActivityEditor));
+        await settle(tester);
+        final filled = tester.widget<PillButton>(pill).filled;
+        await backToTop(tester, listIn(ActivityEditor));
+        return filled;
+      }
+
+      await tester.enterText(title(), 'Nap');
+      await settle(tester);
+      expect(await off(), isTrue);
+      // Gym, built in, has the usual alert.
+      await tester.enterText(title(), 'Gym');
+      await settle(tester);
+      expect(await off(), isFalse);
+      await addToPlan(tester, rig);
+      final gym = rig.today.activities.single;
+      expect((gym.title, gym.iconKey, gym.durationMin, gym.alertBefore), ('Gym', 'gym', 60, null));
+
+      await closeRig(tester, rig);
+    });
+
+    testWidgets('a type picked after you chose some things fills in only the rest', (tester) async {
+      final rig = await openEditor(tester);
+      final list = listIn(ActivityEditor);
+      Future<void> pick(String label) async {
+        final pill = find.widgetWithText(PillButton, label);
+        await tester.scrollUntilVisible(pill, 100, scrollable: list);
+        await settle(tester);
+        await tester.tap(pill);
+        await settle(tester);
+      }
+
+      // A length, no alert and a note of your own, then the type.
+      await pick('20m');
+      await pick('Off');
+      final note = find.widgetWithText(TextField, 'Details, like "500 ml water" or "Chest & triceps"');
+      await tester.scrollUntilVisible(note, 100, scrollable: list);
+      await settle(tester);
+      await tester.enterText(note, 'Lane four');
+      await settle(tester);
+      await backToTop(tester, list);
+      final chip = find.widgetWithText(PillButton, 'Swim laps');
+      await tester.ensureVisible(chip);
+      await settle(tester);
+      await tester.tap(chip);
+      await settle(tester);
+      await addToPlan(tester, rig);
+      final made = rig.today.activities.single;
+      expect(
+        (made.title, made.category, made.iconKey, made.durationMin, made.alertBefore, made.note),
+        ('Swim laps', KCategory.workout, 'run', 20, -1, 'Lane four'),
+      );
+
+      await closeRig(tester, rig);
+    });
+
+    testWidgets('what a picked type fills in stays, whatever the title becomes', (tester) async {
+      final rig = await openEditor(tester);
+      final chip = find.widgetWithText(PillButton, 'Swim laps');
+      await tester.ensureVisible(chip);
+      await settle(tester);
+      await tester.tap(chip);
+      await settle(tester);
+      await backToTop(tester, listIn(ActivityEditor));
+      // Typed alone, Gym would bring its own icon and an hour.
+      await tester.enterText(title(), 'Gym');
+      await settle(tester);
+      await addToPlan(tester, rig);
+      final made = rig.today.activities.single;
+      expect(
+        (made.title, made.category, made.iconKey, made.durationMin, made.alertBefore, made.note),
+        ('Gym', KCategory.workout, 'run', 45, 10, 'Bring goggles'),
+      );
+
+      await closeRig(tester, rig);
+    });
+
+    testWidgets('icons are read out by their names, here and in the editor of a type', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final rig = await openEditor(tester);
+      Future<void> pickWindDown() async {
+        final icons = tester.state<ScrollableState>(
+          find.ancestor(of: find.bySemanticsLabel('Wake up'), matching: find.byType(Scrollable)).first,
+        );
+        icons.position.jumpTo(icons.position.maxScrollExtent);
+        await settle(tester);
+        final windDown = find.bySemanticsLabel('Wind down');
+        expect(windDown, findsOneWidget);
+        expect(find.bySemanticsLabel('winddown'), findsNothing);
+        await tester.tap(windDown);
+        await settle(tester);
+      }
+
+      await tester.enterText(title(), 'Quiet hour');
+      await settle(tester);
+      await pickWindDown();
+      await addToPlan(tester, rig);
+      expect(rig.today.activities.single.iconKey, 'winddown');
+
+      await tester.pumpWidget(opener(rig, 'type', (context) => showActivityTypeEditor(context, name: 'Quiet hour')));
+      await tester.tap(find.text('type'));
+      await settle(tester);
+      expect(find.bySemanticsLabel('The category icon'), findsOneWidget);
+      await pickWindDown();
+      final add = find.widgetWithText(TallPill, 'Add type');
+      await tester.ensureVisible(add);
+      await settle(tester);
+      await tester.tap(add);
+      await waitFor(tester, () => rig.masters.activityTypeBook.yoursCount == 3);
+      await settle(tester);
+      final quiet = rig.masters.activityTypeBook.entries.firstWhere((e) => e.name == 'Quiet hour');
+      expect(quiet.iconKey, 'winddown');
+
+      semantics.dispose();
+      await closeRig(tester, rig);
+    });
+
+    testWidgets('at twice the text size each length fits whole, and the last can be picked', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final rig = await openEditor(tester);
+      expect(tester.takeException(), isNull, reason: 'the editor');
+      final shortest = find.widgetWithText(PillButton, '5m');
+      await tester.scrollUntilVisible(shortest, 100, scrollable: listIn(ActivityEditor));
+      await settle(tester);
+      expectNotCut(find.ancestor(of: shortest, matching: find.byType(SingleChildScrollView)).first, 'the lengths');
+      // The row scrolls sideways to the longest.
+      final longest = find.widgetWithText(PillButton, '3h');
+      await tester.ensureVisible(longest);
+      await settle(tester);
+      await tester.tap(longest);
+      await settle(tester);
+      expect(tester.takeException(), isNull, reason: 'the lengths, scrolled');
+      await backToTop(tester, listIn(ActivityEditor));
+      await tester.enterText(title(), 'Long ride');
+      await settle(tester);
+      await addToPlan(tester, rig);
+      expect(rig.today.activities.single.durationMin, 180);
+
+      await closeRig(tester, rig);
+    });
+  });
+
+  testWidgets('an activity type that fails to save can be saved again', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2676);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final rig = (await tester.runAsync(MastersRig.open))!;
+    // As if the phone's storage were full for a moment.
+    await tester.runAsync(() => rig.db.customStatement(
+          "CREATE TRIGGER no_room BEFORE INSERT ON activity_types BEGIN SELECT RAISE(ABORT, 'no room'); END",
+        ));
+    await tester.pumpWidget(opener(rig, 'type', (context) => showActivityTypeEditor(context, name: 'Quiet hour')));
+    await tester.tap(find.text('type'));
+    await settle(tester);
+    final add = find.widgetWithText(TallPill, 'Add type');
+    await tester.tap(add);
+    await waitFor(tester, () => find.text("Couldn't save the activity type").evaluate().isNotEmpty);
+    expect(find.byType(ActivityTypeEditor), findsOneWidget);
+    expect(rig.masters.activityTypeBook.yoursCount, 0);
+
+    await tester.runAsync(() => rig.db.customStatement('DROP TRIGGER no_room'));
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    await tester.tap(add);
+    await waitFor(tester, () => rig.masters.activityTypeBook.yoursCount == 1);
+    await settle(tester);
+    expect(find.byType(ActivityTypeEditor), findsNothing);
+    expect(rig.masters.activityTypeBook.yours.single.name, 'Quiet hour');
 
     await closeRig(tester, rig);
   });

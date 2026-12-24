@@ -1,10 +1,19 @@
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ojastrack/data/db/database.dart';
 import 'package:ojastrack/domain/exercise_library.dart';
 import 'package:ojastrack/domain/profile_enums.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/training.dart';
 import 'package:ojastrack/domain/training_types.dart';
+import 'package:ojastrack/features/masters/exercise_writes.dart';
+import 'package:ojastrack/features/train/train_screen.dart';
+import 'package:ojastrack/features/train/workout_editor.dart';
+
+import 'support/interviews_rig.dart' show settle, until;
+import 'support/masters_rig.dart';
 
 final _t0 = DateTime(2026, 12, 1);
 
@@ -210,5 +219,90 @@ void main() {
     expect(const SetTarget(reps: 12).describe(ExerciseKind.bodyweight), '12 reps');
     expect((fmtVolume(12030, short: true), daysLabel(1), daysLabel(1 | 4 | 16), daysLabel(0)),
         ('12 t', 'Mondays', 'Mon, Wed, Fri', 'Any day'));
+  });
+
+  group('on a phone', () {
+    setUpAll(() {
+      GoogleFonts.config.allowRuntimeFetching = false;
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    });
+
+    testWidgets('the Train tab fits twice the text size: to start, ready, under way and done', (tester) async {
+      tester.view.physicalSize = const Size(1236, 2676); // 412 dp wide at 3x
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const long = 'Single-arm landmine press with a pause at the top';
+      late MastersRig rig;
+      await tester.runAsync(() async {
+        rig = await MastersRig.open();
+        await addProfile(rig);
+        await rig.masters.saveExercise(null, ExerciseForm(name: long, muscle: Muscle.shoulders));
+        await until(rig.masters, () => rig.masters.exerciseBook.yoursCount == 1);
+      });
+
+      // The app's own fonts, as the phone has them.
+      Future<void> check(String state) async {
+        await tester.pumpWidget(rig.wrap(const Scaffold(body: TrainScreen())));
+        await tester.runAsync(GoogleFonts.pendingFonts);
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: state);
+        final list = listIn(TrainScreen);
+        await scrollThrough(tester, list, state);
+        await backToTop(tester, list);
+      }
+
+      await check('nothing planned yet');
+      await tester.runAsync(() async {
+        await rig.training.savePlan(
+          PlanDraft(
+            name: 'Upper body strength and conditioning',
+            daysMask: DayMask.everyDay,
+            exercises: [
+              for (final n in ['Bench press', 'Pull-ups', long, 'Plank'])
+                ExerciseDraft.forName(n, book: rig.masters.exerciseBook),
+            ],
+          ),
+          activities: rig.today.activities,
+        );
+        await until(rig.training, () => rig.training.plans.length == 1);
+        await until(rig.today, () => rig.today.activities.length == 1);
+      });
+      await check('a workout ready');
+      expect(find.text('Start workout'), findsOneWidget);
+
+      late String id;
+      await tester.runAsync(() async {
+        id = await rig.training.start(plan: rig.training.plans.single);
+        await until(rig.training, () => rig.training.active?.id == id && rig.training.setsOf(id).isNotEmpty);
+      });
+      await check('a workout under way');
+      expect(find.text('Resume'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        for (final s in rig.training.setsOf(id)) {
+          await rig.training.toggleSet(s);
+        }
+        await rig.training.finish(id);
+        await until(rig.training, () => rig.training.active == null && rig.training.finished.length == 1);
+      });
+      await check('a workout done, its muscles in the balance');
+      expect(find.text('See workout'), findsOneWidget);
+      await closeRig(tester, rig);
+    });
+
+    testWidgets("the workout editor's back button says what it is to screen readers", (tester) async {
+      final semantics = tester.ensureSemantics();
+      late MastersRig rig;
+      await tester.runAsync(() async => rig = await MastersRig.open());
+      await tester.pumpWidget(rig.wrap(const WorkoutEditorScreen(draft: PlanDraft(name: 'Push day'))));
+      await settle(tester);
+      final back = find.bySemanticsLabel('Back');
+      expect(back, findsOneWidget);
+      expect(tester.getSemantics(back), isSemantics(isButton: true, hasTapAction: true));
+      semantics.dispose();
+      await closeRig(tester, rig);
+    });
   });
 }

@@ -229,11 +229,11 @@ class AlertInputs {
   /// The glass you usually log.
   final int sipMl;
 
-  /// What the "Drank water" button adds: your one-tap water size. Null
+  /// What the water button ("+250 ml") adds: your one-tap water size. Null
   /// uses [sipMl].
   final int? oneTapMl;
 
-  /// What the "Drank water" button adds.
+  /// What the water button ("+250 ml") adds.
   int get drinkMl => oneTapMl ?? sipMl;
   final int proteinTargetG;
   final int proteinTodayG;

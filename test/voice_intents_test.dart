@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/domain/food_book.dart';
 import 'package:ojastrack/domain/prep_types.dart';
 import 'package:ojastrack/domain/training_types.dart';
 import 'package:ojastrack/domain/voice_intents.dart';
@@ -26,6 +28,18 @@ const ctx = VoiceContext(
 
 List<String> summaries(String text) => [for (final i in parseUtterance(text, context: ctx)) i.summary];
 
+/// One of your foods, as the foods table keeps it.
+FoodItemRow _yourFood(String name) => FoodItemRow(
+      id: 'own-$name',
+      createdAt: DateTime(2026, 12, 1),
+      updatedAt: DateTime(2026, 12, 1),
+      name: name,
+      liquid: false,
+      protein: 4,
+      servingG: 150,
+      hidden: false,
+    );
+
 /// Utterances and what each must come back as, one chip per entry.
 const _cases = <String, Map<String, List<String>>>{
   'water': {
@@ -51,6 +65,19 @@ const _cases = <String, Map<String, List<String>>>{
     'drank a glass of coconut water': ['+250 ml water'],
     'drank nariyal pani': ['+250 ml water'],
     'drank a glass of chia seed water': ['+250 ml water'],
+    // The water sizes by name, as the app has them.
+    'drank a small glass of water': ['+150 ml water'],
+    'drank a mug of water': ['+300 ml water'],
+    'drank 2 small bottles of water': ['+1,000 ml water'],
+    'drank a sports bottle': ['+750 ml water'],
+    'drank a big glass of water': ['+350 ml water'],
+    // An amount in ml or litres is what was drunk, whatever it came in.
+    'drank 500 ml of water from my bottle': ['+500 ml water'],
+    // With a count of them before it, that much is in each.
+    'drank 2 glasses of 250 ml': ['+500 ml water'],
+    'drank 2 bottles of 500 ml water': ['+1,000 ml water'],
+    'drank 2 sports bottles of 750 ml water': ['+1,500 ml water'],
+    'drank half a bottle of 1 litre': ['+500 ml water'],
   },
   'times of day are not amounts': {
     'drank water at 5 pm': ['+250 ml water'],
@@ -100,7 +127,16 @@ const _cases = <String, Map<String, List<String>>>{
     'add 2 eggs': ['2 eggs · 13 g protein'],
     'ate 6 pani puris': ['6 pani puris'],
     'had 2 samosas': ['2 samosas · 8 g protein'],
-    'ate vada pav': ['Vada, pav · 10 g protein'],
+    'had 2 aloo samosas': ['2 aloo samosas · 8 g protein'],
+    'ate vada pav': ['Vada, pav · 7 g protein'],
+    'ate 3 dates': ['3 dates'],
+    'had dates': ['Dates'],
+    'dates for breakfast': ['Dates'],
+    'ate for dates': ['4 dates'],
+    '3 dates and 10 almonds': ['3 dates, 10 almonds · 3 g protein'],
+    'ate a date': ['1 date'],
+    'ate pumpkin seeds': ['Pumpkin seeds · 5 g protein'],
+    'had a glass of lauki juice': ['1 glass of lauki juice · 2 g protein'],
     'drank 2 glasses of cold drink': ['2 glasses of cold drink'],
   },
   'saved meals': {
@@ -224,6 +260,14 @@ const _nothing = [
   'trying to drink more water',
   'had pani puri',
   'drank 10 litres of water',
+  // Dates that aren't eaten.
+  'set the dates',
+  'save the dates',
+  'update dates',
+  'set the interview dates',
+  'went out for dates',
+  'i have two dates this week',
+  'had a date with her',
 ];
 
 void main() {
@@ -299,6 +343,64 @@ void main() {
       expect(item.estimated, isFalse);
       expect(item.label, '2 gulab jamuns');
       expect(item.withProtein(4).proteinG, 4);
+    });
+
+    test('a dish named after a food is the dish', () {
+      final samosas = (parseUtterance('had 2 aloo samosas').single as MealIntent).items;
+      expect(samosas.map((i) => (i.food?.name, i.amount)), [('samosa', 2)]);
+      final juice = (parseUtterance('had a glass of lauki juice').single as MealIntent).items.single;
+      expect((juice.food?.name, juice.kcal), ('vegetable juice', 50));
+      for (final said in ['drank a glass of karele ka juice', 'had cucumber juice']) {
+        final items = (parseUtterance(said).single as MealIntent).items;
+        expect(items.map((i) => i.food?.name), ['vegetable juice'], reason: said);
+      }
+      final vadaPav = (parseUtterance('ate vada pav').single as MealIntent).items;
+      expect(vadaPav.map((i) => i.food?.name), ['potato vada', 'pav']);
+    });
+
+    test('dates and the like are food only when you are eating them', () {
+      List<String> meals(String said) => [
+            for (final i in parseUtterance(said, context: ctx))
+              if (i is MealIntent) i.summary,
+          ];
+      expect(meals('had oats, then set the dates'), ['Oats · 5 g protein']);
+      expect(meals('ate oats and set the dates'), ['Oats · 5 g protein']);
+      expect(meals('ate oats and dates'), ['Oats, dates · 6 g protein']);
+    });
+
+    test('one of a food the list names in the plural is said in the singular', () {
+      MealItem only(String said) => (parseUtterance(said).single as MealIntent).items.single;
+      expect(only('had dates').withAmount(1).label, '1 date');
+      expect(only('had dates').withAmount(2).label, '2 dates');
+      expect(only('had strawberries').withAmount(1).label, '1 strawberry');
+      expect(only('had almonds').withAmount(1).label, '1 almond');
+      expect(only('ate pumpkin seeds').label, 'pumpkin seeds');
+    });
+
+    test('your foods with "with" or "plus" in their names stay whole', () {
+      final foods = FoodBook.of([_yourFood('Curd with sugar'), _yourFood('Oats plus whey')]);
+      final context = VoiceContext(foods: foods);
+      final m = parseUtterance('ate curd with sugar', context: context).single as MealIntent;
+      expect(m.items.map((i) => i.food?.name), ['Curd with sugar']);
+      final two = parseUtterance('had oats plus whey with a banana', context: context).single as MealIntent;
+      expect(two.items.map((i) => i.food?.name), ['Oats plus whey', 'banana']);
+    });
+
+    test('a name with nothing left to match is left out', () {
+      const exercises = VoiceContext(exercises: ['सूर्य नमस्कार']);
+      expect((parseUtterance('weighed 72 kg', context: exercises).single as WeightIntent).kg, 72);
+      expect((parseUtterance('ran 5 km', context: exercises).single as WorkoutIntent).exercise, 'Running');
+      expect((parseUtterance('did 20 push-ups', context: exercises).single as WorkoutIntent).exercise, 'Push-ups');
+
+      const meals = VoiceContext(meals: [KnownMeal('दाल चावल', proteinG: 12)]);
+      expect((parseUtterance('drank 2 glasses of water', context: meals).single as WaterIntent).ml, 500);
+      final eggs = parseUtterance('ate 2 eggs', context: meals).single as MealIntent;
+      expect(eggs.items.map((i) => i.food?.name), ['egg']);
+
+      const tracks = VoiceContext(tracks: ['गणित']);
+      expect(parseUtterance('ran for 30 minutes', context: tracks).single, isA<WorkoutIntent>());
+      final study = parseUtterance('studied for 30 minutes', context: tracks).single as StudyIntent;
+      expect((study.track, study.minutes), (null, 30));
     });
 
     test('a workout carries the exercise, sets, reps, weight, distance and time', () {

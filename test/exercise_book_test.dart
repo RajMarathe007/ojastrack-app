@@ -290,6 +290,28 @@ void main() {
       expect(f.problems(book)[ExerciseField.name], 'At most 60 letters');
     });
 
+    test('other names and notes must fit as they are kept, not only as typed', () {
+      final book = ExerciseBook.of([_hackSquat()]);
+      // Twenty names with bare commas fit the box, but they are kept with
+      // ", " between, which the database refuses.
+      final names = [for (var i = 1; i <= 20; i++) 'variant${i.toString().padLeft(2, '0')}'];
+      final f = ExerciseForm(name: 'Belt squat', muscle: Muscle.legs, aliases: names.join(','));
+      expect(f.aliases.length, 199);
+      expect(commaText(commaList(f.aliases))!.length, 218);
+      const tooLong = {ExerciseField.aliases: 'At most 200 letters in all'};
+      expect(f.problems(book), tooLong);
+      expect(f.problems(book, id: builtinId('Plank'), builtin: true), tooLong, reason: 'a built-in one too');
+      f.aliases = names.take(18).join(', ');
+      expect(f.problems(book), isEmpty);
+
+      // An emoji is one letter in the box but two in the database.
+      f.notes = '\u{1F4AA}' * 300;
+      expect(f.notes.runes.length, lessThan(exerciseNotesMaxLength));
+      expect(f.problems(book), {ExerciseField.notes: 'At most 500 letters'});
+      f.notes = '\u{1F4AA}' * 250;
+      expect(f.problems(book), isEmpty);
+    });
+
     test('a built-in one keeps only what differs from the app', () {
       final b = exerciseLibrary.firstWhere((e) => e.name == 'Bench press');
       final entry = ExerciseBook.builtIn.builtInNamed('Bench press')!;
@@ -307,6 +329,74 @@ void main() {
       expect(c.weightStep.value, isNull);
     });
 
+    test('a built-in one opened and saved unchanged is still the built-in one', () {
+      // What a save keeps, read back as the Exercises list reads it.
+      ExerciseEntry saved(ExerciseInfo b, ExerciseForm f) {
+        final c = f.toCompanion(builtin: b);
+        return ExerciseBook.of([
+          _row(
+            builtinId(b.name),
+            c.name.value,
+            aliases: c.aliases.value,
+            kind: c.kind.value,
+            muscle: c.muscle.value,
+            sets: c.sets.value,
+            reps: c.reps.value,
+            seconds: c.seconds.value,
+            restSec: c.restSec.value,
+            weightStep: c.weightStep.value,
+            notes: c.notes.value,
+            hidden: c.hidden.value,
+          ),
+        ]).builtInNamed(b.name)!;
+      }
+
+      for (final e in ExerciseBook.builtIn.entries) {
+        final b = e.builtin!;
+        final timed = b.kind == ExerciseKind.timed;
+        expect(ExerciseForm.of(e).sameAs(b), isTrue, reason: b.name);
+        expect(e.isEdited, isFalse, reason: b.name);
+        // Hidden only: a row is kept, but the exercise isn't changed.
+        final hidden = ExerciseForm.of(e)..hidden = true;
+        expect(hidden.sameAs(b), isFalse, reason: b.name);
+        expect((saved(b, hidden).isEdited, saved(b, hidden).hidden), (false, true), reason: b.name);
+        // A count it isn't measured by is no change.
+        final other = ExerciseForm.of(e);
+        if (timed) {
+          other.reps += 1;
+        } else {
+          other.seconds += 5;
+        }
+        expect(other.sameAs(b), isTrue, reason: b.name);
+        // Any one value changed is a change, both before a save and after it.
+        for (final (what, change) in <(String, void Function(ExerciseForm))>[
+          ('sets', (f) => f.sets = b.sets < 10 ? b.sets + 1 : b.sets - 1),
+          if (timed) ('seconds', (f) => f.seconds += 5) else ('reps', (f) => f.reps += 1),
+          ('rest', (f) => f.restSec += 15),
+          ('weight step', (f) => f.stepKg += 0.5),
+          ('other names', (f) => f.aliases = 'x'),
+          ('notes', (f) => f.notes = 'Slow on the way down'),
+        ]) {
+          final f = ExerciseForm.of(e);
+          change(f);
+          expect(f.sameAs(b), isFalse, reason: '${b.name}: $what');
+          expect(saved(b, f).isEdited, isTrue, reason: '${b.name}: $what');
+        }
+      }
+    });
+
+    test('a target kept out of bounds is read as the app has it, and is no change', () {
+      final b = exerciseLibrary.firstWhere((e) => e.name == 'Bench press');
+      // As another version or a hand-edited backup may have kept it.
+      final odd = ExerciseBook.of([
+        _row(builtinId(b.name), b.name, sets: 0, reps: 500, restSec: 9999, weightStep: -1),
+      ]).builtInNamed(b.name)!;
+      expect((odd.sets, odd.reps, odd.restSec, odd.stepKg), (b.sets, b.reps, b.restSec, b.stepKg));
+      expect(odd.isChanged, isTrue, reason: 'it has a row');
+      expect(odd.isEdited, isFalse);
+      expect(ExerciseForm.of(odd).sameAs(b), isTrue);
+    });
+
     test('a copy of a built-in one becomes yours, moving like it', () {
       final entry = ExerciseBook.builtIn.builtInNamed('Plank')!;
       final f = ExerciseForm.copyOf(entry);
@@ -315,6 +405,19 @@ void main() {
       expect(f.kind, ExerciseKind.timed);
       expect(f.main, entry.muscles.primary);
       expect(ExerciseForm.copyName('x' * 60).length, 60);
+    });
+
+    test('a copy of one of yours leaves its other names with it, so it can be saved', () {
+      final book = ExerciseBook.of([_hackSquat(aliases: 'sled squat')]);
+      final f = ExerciseForm.copyOf(book.find('Hack squat')!);
+      expect(f.name, 'Hack squat (copy)');
+      expect(f.aliases, isEmpty);
+      expect(f.problems(book), isEmpty);
+      // Everything else comes along.
+      expect((f.kind, f.muscle, f.equipment, f.sets, f.reps, f.restSec, f.stepKg),
+          (ExerciseKind.weighted, Muscle.legs, Equipment.machine, 4, 8, 120, 5.0));
+      expect(f.main, {MuscleRegion.quads, MuscleRegion.glutes});
+      expect(f.helping, {MuscleRegion.adductors});
     });
   });
 }

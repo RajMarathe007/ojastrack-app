@@ -116,17 +116,22 @@ class ActivityTypeForm {
     );
   }
 
-  /// Nothing differs from the built-in type [b] as the app has it.
+  /// Nothing differs from the built-in type [b] as the app has it, and it
+  /// isn't hidden. What a save would keep is judged by sameAsBuiltinType,
+  /// as the Activity types list judges whether a type is changed.
   bool sameAs(BuiltinActivityType b) =>
       !hidden &&
-      name.trim() == b.name &&
-      category == b.category &&
-      icon.trim() == b.icon &&
-      picture == null &&
-      minutes == b.minutes &&
-      alertBefore == null &&
-      note.trim().isEmpty &&
-      commaList(words).isEmpty;
+      sameAsBuiltinType(
+        b,
+        name: name,
+        category: category,
+        icon: icon,
+        picture: picture,
+        minutes: minutes.clamp(activityTypeMinMinutes, activityTypeMaxMinutes),
+        alertBefore: alertBefore,
+        note: note,
+        words: words,
+      );
 }
 
 /// Writes that change activity types.

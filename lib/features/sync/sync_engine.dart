@@ -36,6 +36,12 @@ abstract final class SyncKeys {
   /// Set by a restore (the second it was stamped with) until a run has
   /// finished: the restored data is the copy that should win everywhere.
   static const restore = 'sync_restore';
+
+  /// The database's schema version when the cursor was last started over.
+  /// An older version skips what it can't store (a table, or a column, it
+  /// doesn't have yet) and still moves the cursor past it, so after an
+  /// update the next pull reads everything once more.
+  static const schema = 'sync_schema';
 }
 
 /// What one run did, for the screen and the tests.
@@ -248,6 +254,16 @@ class SyncEngine {
     void Function(SyncProgress)? onProgress, {
     int? restoreAt,
   }) async {
+    final schema = '${db.schemaVersion}';
+    if (await _read(db, SyncKeys.schema) != schema) {
+      // Read everything again from the start, once: what is the same here
+      // is left alone, and the cursor saved with each page carries a read
+      // cut short on from there.
+      await db.transaction(() async {
+        await _put(db, SyncKeys.cursor, 0);
+        await _put(db, SyncKeys.schema, schema);
+      });
+    }
     var cursor = await _readInt(db, SyncKeys.cursor) ?? 0;
     while (true) {
       final page = await api.sync(deviceId: deviceId, cursor: cursor, limit: pageSize);
@@ -294,12 +310,14 @@ class SyncEngine {
       final local = await _localRows(table, key, latest.keys.toList());
       final rows = <Map<String, Object?>>[];
       for (final c in latest.values) {
-        final row = {...c.data, key: c.id, 'updated_at': c.updatedAt};
+        final mine = local[c.id];
+        // A column the sender left out (one its version doesn't have yet)
+        // keeps this phone's value instead of being emptied.
+        final row = {...?mine, ...c.data, key: c.id, 'updated_at': c.updatedAt};
         if (!_fits(table, row)) {
           report.skipped++;
           continue;
         }
-        final mine = local[c.id];
         if (restoreAt != null && mine == null && c.updatedAt <= restoreAt && !_readFromHealth(table, row)) {
           final tomb = c.deleted ? null : _bury(table, key, row, c.updatedAt);
           if (tomb != null && !await _clashes(table, key, tomb) && await _write(table, [tomb], report) > 0) {

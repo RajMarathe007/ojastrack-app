@@ -267,7 +267,9 @@ class MastersRepository {
   /// Renames your exercise [id] from [from] to [to] everywhere, in one go:
   /// its own row (with [values], the rest of what you changed), the
   /// exercises in your workouts and the sets you logged that are [from]
-  /// without case or extra spaces, deleted ones too, and your photos of it.
+  /// without case or extra spaces, deleted ones too, your photos of it, and
+  /// workouts without a plan that are named after it, as one logged by voice
+  /// is ("Hack squat", "Hack squat · 5 km").
   Future<void> renameExercise(
     String id, {
     required String from,
@@ -301,7 +303,36 @@ class MastersRepository {
                 ..where((p) => p.kind.equalsValue(PhotoKind.exercise) & p.refId.equals(oldKey)))
               .write(PhotosCompanion(refId: Value(newKey), updatedAt: Value(at)));
         }
+        // A workout from a plan carries the plan's name, so it stays.
+        final ws = _db.workoutSessions;
+        for (final r in await (_db.selectOnly(ws)
+              ..addColumns([ws.id, ws.title])
+              ..where(ws.planId.isNull()))
+            .get()) {
+          final title = r.read(ws.title)!;
+          final next = _retitled(title, from: from, to: name);
+          if (next == null || next.isEmpty || next == title) continue;
+          await (_db.update(ws)..where((s) => s.id.equals(r.read(ws.id)!)))
+              .write(WorkoutSessionsCompanion(title: Value(next), updatedAt: Value(at)));
+        }
       });
+
+  /// A workout's [title] with the exercise [from] it is named after given
+  /// as [to], cut to the 40 letters a title holds; null when it isn't named
+  /// after [from]. A workout logged by voice is called "Hack squat" or
+  /// "Hack squat · 5 km", cut short when the name is long.
+  static String? _retitled(String title, {required String from, required String to}) {
+    String fit(String s) => (s.length > 40 ? s.substring(0, 40) : s).replaceFirst(RegExp(r'[ ·]+$'), '');
+    bool same(String a, String b) => a.toLowerCase() == b.toLowerCase();
+    final f = from.trim(), named = '$f · ';
+    if (normalizeName(title) == normalizeName(f)) return fit(to);
+    if (title.length > named.length && same(title.substring(0, named.length), named)) {
+      return fit('$to${title.substring(f.length)}');
+    }
+    // Cut at 40 letters partway through the name, or just after it.
+    if (title.length == 40 && named.length >= 40 && same(title, named.substring(0, 40))) return fit(to);
+    return null;
+  }
 
   // ---- Activity types ----
 

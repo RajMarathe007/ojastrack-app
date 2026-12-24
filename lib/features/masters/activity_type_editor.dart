@@ -115,7 +115,16 @@ class _ActivityTypeEditorState extends State<ActivityTypeEditor> {
     HapticFeedback.mediumImpact();
     final nav = Navigator.of(context);
     final route = ModalRoute.of(context);
-    final id = await _masters.saveActivityType(widget.entry, _form);
+    final String id;
+    try {
+      id = await _masters.saveActivityType(widget.entry, _form);
+    } catch (_) {
+      // Nothing was saved, and Save can be tapped again.
+      if (mounted) showKSnack(context, "Couldn't save the activity type", icon: Icons.error_outline_rounded);
+      return;
+    } finally {
+      _saving = false;
+    }
     // If the sheet was swiped away while saving, popping now would close
     // the screen under it instead.
     if (!mounted || !(route?.isCurrent ?? false)) return;
@@ -277,7 +286,7 @@ class _ActivityTypeEditorState extends State<ActivityTypeEditor> {
                     for (final e in activityIcons.entries)
                       _IconChoice(
                         icon: e.value,
-                        label: e.key,
+                        label: activityIconName(e.key),
                         color: color,
                         selected: e.key == _form.icon,
                         onTap: () => setState(() => _form.icon = e.key),
@@ -306,6 +315,7 @@ class _ActivityTypeEditorState extends State<ActivityTypeEditor> {
                 min: activityTypeMinMinutes.toDouble(),
                 max: activityTypeMaxMinutes.toDouble(),
                 format: (v) => fmtMins(v.round()),
+                typeUnit: 'min',
                 color: color,
                 onChanged: (v) => setState(() => _form.minutes = v.round()),
               ),

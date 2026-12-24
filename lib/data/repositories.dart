@@ -5,6 +5,7 @@ import '../domain/schedule_types.dart';
 import '../domain/settings.dart';
 import '../domain/training.dart';
 import 'db/database.dart';
+import 'masters_repository.dart';
 
 class ProfileRepository {
   ProfileRepository(this._db);
@@ -62,6 +63,33 @@ class ScheduleRepository {
 
   Future<void> addAll(List<ActivitiesCompanion> activities) =>
       _db.batch((b) => b.insertAll(_db.activities, activities));
+
+  /// Adds [activities], their ids set, all together or not at all. Those
+  /// whose ids are in [skip] start after [day] ("yyyy-mm-dd"): that day
+  /// shows them as moved, as when their time there has already passed.
+  Future<void> addAllSkipping(
+    List<ActivitiesCompanion> activities, {
+    required String day,
+    Set<String> skip = const {},
+  }) =>
+      _db.batch((b) {
+        b.insertAll(_db.activities, activities);
+        b.insertAll(_db.occurrences, [
+          for (final id in skip) OccurrencesCompanion.insert(activityId: id, day: day, status: OccurrenceStatus.moved),
+        ]);
+      });
+
+  /// Deletes the activities [ids] and what was recorded for them, at one
+  /// time: how adding them in one go is taken back.
+  Future<void> deleteAll(List<String> ids) {
+    final at = DateTime.now();
+    return _db.transaction(() async {
+      await (_db.update(_db.activities)..where((a) => a.id.isIn(ids) & a.deletedAt.isNull()))
+          .write(ActivitiesCompanion(deletedAt: Value(at), updatedAt: Value(at)));
+      await (_db.update(_db.occurrences)..where((o) => o.activityId.isIn(ids) & o.deletedAt.isNull()))
+          .write(OccurrencesCompanion(deletedAt: Value(at), updatedAt: Value(at)));
+    });
+  }
 
   Future<void> update(String id, ActivitiesCompanion changes) =>
       (_db.update(_db.activities)..where((a) => a.id.equals(id)))
@@ -234,11 +262,16 @@ class MealRepository {
           .get())
       .isNotEmpty;
 
-  Future<void> unsave(String id) => (_db.update(_db.savedMeals)..where((s) => s.id.equals(id)))
-      .write(SavedMealsCompanion(deletedAt: Value(DateTime.now()), updatedAt: Value(DateTime.now())));
+  /// Deletes the saved meal [id] the way Masters does, so a meal made of
+  /// foods goes with its parts.
+  Future<void> unsave(String id) => MastersRepository(_db).deleteSavedMeal(id);
 
-  Future<void> resave(String id) => (_db.update(_db.savedMeals)..where((s) => s.id.equals(id)))
-      .write(SavedMealsCompanion(deletedAt: const Value(null), updatedAt: Value(DateTime.now())));
+  /// Brings back the saved meal [id] with the parts deleted with it. Parts
+  /// it lost before then stay deleted.
+  Future<void> resave(String id) async {
+    final at = (await (_db.select(_db.savedMeals)..where((s) => s.id.equals(id))).getSingleOrNull())?.deletedAt;
+    if (at != null) await MastersRepository(_db).restoreSavedMeal(id, at);
+  }
 }
 
 /// Workout plans with their exercises, and the sessions and sets you log.

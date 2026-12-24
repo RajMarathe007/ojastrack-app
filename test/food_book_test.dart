@@ -7,6 +7,8 @@ import 'package:ojastrack/domain/masters.dart';
 import 'package:ojastrack/domain/voice_intents.dart';
 import 'package:ojastrack/features/masters/food_writes.dart';
 
+import 'support/masters_rig.dart' show builtInFoodChanges;
+
 final _t0 = DateTime(2026, 12, 1, 9);
 
 /// A row of the foods table: one of your foods, or with [builtin] your
@@ -53,6 +55,32 @@ FoodItemRow food(
     );
 
 Food builtIn(String name) => foods.firstWhere((f) => f.name == name);
+
+/// The built-in food [b] as Foods shows it once [d] is saved as your change
+/// to it: from the row the repository keeps for it.
+FoodEntry saved(Food b, FoodDraft d) {
+  final c = d.toCompanion(builtin: b);
+  final row = FoodItemRow(
+    id: builtinId(b.name),
+    createdAt: _t0,
+    updatedAt: _t0,
+    name: c.name.value,
+    aliases: c.aliases.value,
+    category: c.category.value,
+    liquid: c.liquid.value,
+    protein: c.protein.value,
+    carbs: c.carbs.value,
+    fat: c.fat.value,
+    kcal: c.kcal.value,
+    servingG: c.servingG.value,
+    servingLabel: c.servingLabel.value,
+    pieceG: c.pieceG.value,
+    pieceWord: c.pieceWord.value,
+    picture: c.picture.value,
+    hidden: c.hidden.value,
+  );
+  return FoodBook.of([row]).byId(builtinId(b.name))!;
+}
 
 void main() {
   group('the merged foods', () {
@@ -136,9 +164,17 @@ void main() {
       final book = FoodBook.of([
         food('Kimchi', id: 'a', protein: 1, updatedAt: _t0),
         food('kimchi ', id: 'b', protein: 2, updatedAt: _t0.add(const Duration(minutes: 1))),
+        food('KIMCHI', id: 'c', protein: 3, updatedAt: _t0.subtract(const Duration(minutes: 1))),
       ]);
       expect(book.yoursCount, 1);
       expect(book.named('KIMCHI')!.id, 'b');
+      // A meal made on the other phone, of the older one, finds the one kept.
+      expect(book.byId('a'), same(book.named('kimchi')));
+      expect(book.byId('c'), same(book.named('kimchi')));
+      expect(book.sameNameIds('b'), unorderedEquals(['a', 'c']));
+      expect(book.sameNameIds('a'), isEmpty);
+      final part = MealPartDraft(foodId: 'a', foodName: 'Kimchi', amount: 100, unit: PartUnit.g);
+      expect(part.worked(book).$2.protein, closeTo(2, 1e-9));
     });
 
     test('a value your food leaves unknown makes that total unknown', () {
@@ -148,6 +184,38 @@ void main() {
       expect(e.kcal, isNull);
       expect(e.fatG, isNotNull);
       expect(e.proteinG, (0.5 + 12.6).round());
+    });
+
+    test('a search finds a built-in food by the words the app knows it by', () {
+      final book = FoodBook.of([food('Kimchi', aliases: 'kimchee', protein: 1)]);
+      List<String> found(String query) => [
+            for (final e in book.entries)
+              if (e.foundBy(normalizeName(query))) e.name,
+          ];
+      expect(found('dahi'), contains('curd'));
+      expect(found('Chapati'), contains('roti'));
+      expect(found('phulka'), contains('roti'));
+      expect(found('anda'), contains('egg'));
+      expect(found('chaas'), contains('buttermilk'));
+      expect(found('doodh'), contains('milk'));
+      expect(found('kela'), contains('banana'));
+      expect(found('badam'), contains('almonds'));
+      expect(found('chawal'), contains('rice'));
+      expect(found('chole'), contains('chana'));
+      // A changed built-in food is still found by them.
+      final changed = FoodBook.of([food('', builtin: 'curd', protein: 4)]);
+      expect(changed.byId(builtinId('curd'))!.foundBy('dahi'), isTrue);
+      // Part of a name, or of another name you gave, as before.
+      expect(found('kimch'), ['Kimchi']);
+      expect(found('kimche'), ['Kimchi']);
+      expect(found(''), hasLength(book.entries.length));
+      // The app's own words are whole words, and a letter alone is none.
+      expect(found('dah'), isNot(contains('curd')));
+      bool inNames(FoodEntry e, String q) =>
+          normalizeName(e.name).contains(q) || e.aliases.any((a) => normalizeName(a).contains(q));
+      for (final letter in ['a', 'e', 'i', 'o', 's', 'x', '1']) {
+        expect(found(letter), [for (final e in book.entries) if (inNames(e, letter)) e.name], reason: letter);
+      }
     });
 
     test('words no food knows are given back without their amounts', () {
@@ -173,6 +241,30 @@ void main() {
       expect(shake.units, [PartUnit.serving, PartUnit.ml]);
     });
 
+    test('a food of small pieces starts at a serving; bigger pieces start at one', () {
+      FoodEntry builtInEntry(String name) => FoodBook.builtIn.byId(builtinId(name))!;
+      final raisins = builtInEntry('raisins');
+      expect(raisins.smallPieces, isTrue);
+      expect(raisins.usualUnit, PartUnit.serving);
+      expect(raisins.summary, '1 serving (15 g) · 0.42 g protein · 45 kcal');
+      expect(raisins.units, [PartUnit.piece, PartUnit.serving, PartUnit.g]); // pieces can still be chosen
+      final almonds = builtInEntry('almonds');
+      expect(almonds.usualUnit, PartUnit.serving);
+      expect(almonds.summary, '1 serving (25 g) · ${fmtNumber(5.25)} g protein · 145 kcal');
+      expect(builtInEntry('nuts').usualUnit, PartUnit.serving);
+      expect(MealPartDraft.of(raisins).unit, PartUnit.serving);
+      for (final name in ['dates', 'strawberries', 'biscuits', 'ghee or oil', 'egg', 'roti']) {
+        final e = builtInEntry(name);
+        expect(e.smallPieces, isFalse, reason: name);
+        expect(e.usualUnit, PartUnit.piece, reason: name);
+      }
+      expect(builtInEntry('dates').summary, startsWith('1 date (10 g) · '));
+      // One of yours with tiny pieces too.
+      final seeds = FoodBook.of([food('Roasted chana', protein: 20, servingG: 30, pieceG: 0.8)]).named('roasted chana')!;
+      expect(seeds.usualUnit, PartUnit.serving);
+      expect(builtInEntry('dal').smallPieces, isFalse); // no pieces at all
+    });
+
     test('parts of a meal in words', () {
       final book = FoodBook.builtIn;
       expect(partLabel(book.byId(builtinId('roti')), 'roti', 2, PartUnit.piece), '2 rotis');
@@ -182,6 +274,33 @@ void main() {
       expect(partLabel(null, 'kimchi', 2, PartUnit.piece), '2 pieces of kimchi');
       expect(countOf('strawberry', 2), 'strawberries');
       expect(countOf('tbsp', 2), 'tbsp');
+    });
+
+    test('more than one glass is glasses, and more than one potato is potatoes', () {
+      expect(countOf('glass', 2), 'glasses');
+      expect(countOf('glass', 1.5), 'glasses');
+      expect(countOf('Glass', 2), 'Glasses');
+      expect(countOf('glass', 1), 'glass');
+      for (final (word, words) in [
+        ('potato', 'potatoes'),
+        ('sweet potato', 'sweet potatoes'),
+        ('tomato', 'tomatoes'),
+        ('mango', 'mangoes'),
+        ('momo', 'momos'),
+        ('sandwich', 'sandwiches'),
+      ]) {
+        expect(countOf(word, 2), words, reason: word);
+      }
+      // A word already ending in "s" stays as it is.
+      expect(countOf('biscuits', 2), 'biscuits');
+      expect(countOf('oats', 3), 'oats');
+      final book = FoodBook.builtIn;
+      expect(partLabel(book.byId(builtinId('potato')), 'potato', 2, PartUnit.piece), '2 potatoes');
+      expect(partLabel(book.byId(builtinId('sweet potato')), 'sweet potato', 2, PartUnit.piece), '2 sweet potatoes');
+      final lassi = FoodBook.of([food('Sweet lassi', protein: 3, liquid: true, servingG: 250, servingLabel: 'glass')])
+          .named('sweet lassi')!;
+      expect(lassi.amountLabel(2, PartUnit.serving), '2 glasses');
+      expect(partLabel(lassi, lassi.name, 1.5, PartUnit.serving), '1.5 glasses of Sweet lassi');
     });
 
     test('an estimated amount reads in the food\'s own unit', () {
@@ -220,14 +339,76 @@ void main() {
       expect(FoodDraft(name: 'X', protein: 5).problems(book), isEmpty);
     });
 
-    test('a built-in food opened and saved unchanged is still the built-in one', () {
-      for (final name in ['egg', 'whey', 'milk', 'dal']) {
-        final e = FoodBook.builtIn.byId(builtinId(name))!;
-        expect(FoodDraft.of(e).sameAs(e.builtin!), isTrue, reason: name);
-        expect((FoodDraft.of(e)..hidden = true).sameAs(e.builtin!), isFalse, reason: name);
-        expect((FoodDraft.of(e)..protein = 1).sameAs(e.builtin!), isFalse, reason: name);
-        expect((FoodDraft.of(e)..aliases = 'x').sameAs(e.builtin!), isFalse, reason: name);
+    test('protein, carbs and fat together must fit what the food weighs too', () {
+      final book = FoodBook.builtIn;
+      const tooMuch = {FoodField.protein: 'Protein, carbs and fat weigh more than the food'};
+      // A bar's label, per 100 g, typed for its 60 g serving.
+      expect(
+        FoodDraft(name: 'Oat bar', protein: 55, carbs: 61.7, fat: 20, kcal: 633, servingG: 60).problems(book),
+        tooMuch,
+      );
+      expect(
+        FoodDraft(name: 'Oat bar', protein: 33, carbs: 37, fat: 12, kcal: 380, servingG: 60).problems(book),
+        isEmpty,
+      );
+      // An unknown value counts for nothing.
+      expect(FoodDraft(name: 'X', protein: 60, carbs: 50).problems(book), tooMuch);
+      expect(FoodDraft(name: 'X', protein: 60, fat: 50).problems(book), tooMuch);
+      expect(FoodDraft(name: 'X', protein: 60, carbs: 40).problems(book), isEmpty);
+      // A label's rounding is let through.
+      expect(FoodDraft(name: 'Ghee', protein: 0.3, carbs: 0.6, fat: 100, kcal: 900).problems(book), isEmpty);
+      expect(FoodDraft(name: 'X', protein: 30, carbs: 50, fat: 22).problems(book), isEmpty);
+      expect(FoodDraft(name: 'X', protein: 30, carbs: 50, fat: 22.5).problems(book), tooMuch);
+      // A value too much on its own is said once, under it.
+      expect(FoodDraft(name: 'X', protein: 50, carbs: 120).problems(book).keys, [FoodField.carbs]);
+      // Every built-in food, as the app has it, can be saved.
+      for (final e in book.entries) {
+        expect(FoodDraft.of(e).problems(book, id: e.id), isEmpty, reason: e.name);
       }
+    });
+
+    test('a built-in food opened and saved unchanged is still the built-in one', () {
+      for (final e in FoodBook.builtIn.entries) {
+        final b = e.builtin!;
+        expect(FoodDraft.of(e).sameAs(b), isTrue, reason: b.name);
+        expect(e.isEdited, isFalse, reason: b.name);
+        // Hidden only: a row is kept, but the food isn't changed.
+        final hidden = FoodDraft.of(e)..hidden = true;
+        expect(hidden.sameAs(b), isFalse, reason: b.name);
+        expect(saved(b, hidden).isEdited, isFalse, reason: b.name);
+        expect(saved(b, hidden).hidden, isTrue, reason: b.name);
+        // Any one value changed is a change, both before a save and after it.
+        for (final (field, change) in builtInFoodChanges(b)) {
+          final d = change(FoodDraft.of(e));
+          expect(d.sameAs(b), isFalse, reason: '${b.name}: $field');
+          expect(saved(b, d).isEdited, isTrue, reason: '${b.name}: $field');
+        }
+        // A word for a piece of a food that has no pieces is no change.
+        if (b.pieceG == null) {
+          final word = FoodDraft.of(e)..pieceWord = 'bite';
+          expect(word.sameAs(b), isTrue, reason: b.name);
+          expect(saved(b, word..hidden = true).isEdited, isFalse, reason: b.name);
+        }
+      }
+    });
+
+    test('a food shows as changed only when a save would keep the change', () {
+      final dal = builtIn('dal'), roti = builtIn('roti');
+      // A word for a piece, kept without a piece size, counts for nothing.
+      final word = FoodBook.of([
+        food('', builtin: 'dal', protein: 6, carbs: 15, fat: 2.5, kcal: 105, servingG: 150, pieceWord: 'bowl',
+            category: FoodCategory.legumes),
+      ]).byId(builtinId('dal'))!;
+      expect(word.isEdited, isFalse);
+      expect(FoodDraft.of(word).sameAs(dal), isTrue);
+      // A size that makes no sense is read as the app's own.
+      final odd = FoodBook.of([
+        food('', builtin: 'roti', protein: 8, carbs: 43, fat: 7, kcal: 265, servingG: -1, pieceG: 40,
+            category: FoodCategory.grains),
+      ]).byId(builtinId('roti'))!;
+      expect(odd.food.servingG, roti.servingG);
+      expect(odd.isEdited, isFalse);
+      expect(FoodDraft.of(odd).sameAs(roti), isTrue);
     });
 
     test('a draft keeps unknown values unknown', () {

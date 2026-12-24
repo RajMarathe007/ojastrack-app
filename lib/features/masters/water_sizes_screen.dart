@@ -92,9 +92,10 @@ class _WaterSizesScreenState extends State<WaterSizesScreen> {
                       style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 2),
+                    // Names the button as it reads on the widget and on alerts.
                     Text(
-                      'The home-screen widget, the alert\'s "Drank water" button and a spoken "drank water" '
-                      'add it. Tap the round mark beside a size to change it.',
+                      'The "+${fmtMl(tap.ml)}" button on the home-screen widget and on water alerts, and saying '
+                      '"drank water", add it. Tap the round mark beside a size to change it.',
                       style: context.text.bodySmall?.copyWith(color: k.inkMuted),
                     ),
                   ],

@@ -2,11 +2,15 @@
 library;
 
 import 'package:drift/drift.dart' show Value;
+import 'package:uuid/uuid.dart';
 
 import '../../data/db/database.dart';
 import '../../domain/routines.dart';
+import '../../domain/schedule_types.dart';
 import '../today/data/today_controller.dart';
 import 'masters_controller.dart';
+
+const _uuid = Uuid();
 
 /// A routine as the editor holds it.
 class RoutineForm {
@@ -37,6 +41,10 @@ class RoutineForm {
     if (n.isEmpty) return 'Give it a name';
     if (n.length > routineNameMaxLength) return 'At most $routineNameMaxLength letters';
     if (items.isEmpty) return 'Add at least one item';
+    // Measured as the database does, so emoji count twice.
+    if (items.any((i) => i.title.trim().length > routineItemTitleMaxLength)) {
+      return 'Item titles can have at most $routineItemTitleMaxLength letters';
+    }
     return null;
   }
 
@@ -105,10 +113,27 @@ extension RoutineWrites on MastersController {
 }
 
 /// Adds [plan]'s activities to your plan in one go; with [leaveOutClashes]
-/// the ones that would overlap something are left out. Only adds: nothing
-/// already in your plan changes. Returns how many were added.
-Future<int> applyRoutinePlan(TodayController today, RoutineApplyPlan plan, {bool leaveOutClashes = false}) async {
-  final list = plan.activities(leaveOutClashes: leaveOutClashes);
-  if (list.isNotEmpty) await today.schedule.addAll(list);
-  return list.length;
+/// the ones that would overlap something are left out, and with
+/// [leaveOutPassed] the ones whose time today has passed. Repeating ones
+/// whose time today has passed start next time: today shows them as moved,
+/// so they don't count as missed. Only adds: nothing already in your plan
+/// changes. Returns the new activities' ids, so Undo can take them back.
+Future<List<String>> applyRoutinePlan(
+  TodayController today,
+  RoutineApplyPlan plan, {
+  bool leaveOutClashes = false,
+  bool leaveOutPassed = false,
+}) async {
+  final adds = plan.chosen(leaveOutClashes: leaveOutClashes, leaveOutPassed: leaveOutPassed);
+  if (adds.isEmpty) return const [];
+  final ids = [for (final _ in adds) _uuid.v4()];
+  await today.addActivities(
+    [for (final (n, a) in adds.indexed) a.activity.copyWith(id: Value(ids[n]))],
+    later: {
+      for (final (n, a) in adds.indexed)
+        if (a.passedToday && a.activity.repeat.value == RepeatKind.days) ids[n],
+    },
+    day: plan.today,
+  );
+  return ids;
 }

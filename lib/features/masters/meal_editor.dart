@@ -27,6 +27,25 @@ import 'masters_widgets.dart';
 /// The longest a meal's name can be.
 const mealNameMaxLength = 200;
 
+/// [text] cut at a whole character so that it is at most [max] long as the
+/// database counts it (String.length, in UTF-16 units), ending in "…" when
+/// anything was cut.
+String fitText(String text, int max) {
+  if (text.length <= max) return text;
+  final kept = StringBuffer();
+  for (final c in text.characters) {
+    if (kept.length + c.length >= max) break;
+    kept.write(c);
+  }
+  return '${kept.toString().trimRight()}…';
+}
+
+/// "Protein oats (copy)", cut to fit a meal's name.
+String copyMealName(String name) {
+  const tail = ' (copy)';
+  return '${fitText(name.trim(), mealNameMaxLength - tail.length)}$tail';
+}
+
 /// Adds one of your meals, or edits [meal]. A new one can start from
 /// [name], [slot] and [parts] (a typed meal's estimate), or as a copy of
 /// [meal] with [copy]. Returns the meal's id once saved.
@@ -70,7 +89,7 @@ class _MealEditorState extends State<MealEditor> {
   late final String? _id = widget.copy ? null : _meal?.id;
 
   late final _name = TextEditingController(
-    text: widget.copy && _meal != null ? '${_meal.description} (copy)' : _meal?.description ?? widget.name ?? '',
+    text: widget.copy && _meal != null ? copyMealName(_meal.description) : _meal?.description ?? widget.name ?? '',
   );
   late final _protein = TextEditingController(text: _meal?.proteinG.toString() ?? '');
   late final _carbs = TextEditingController(text: _meal?.carbsG?.toString() ?? '');
@@ -103,12 +122,18 @@ class _MealEditorState extends State<MealEditor> {
 
   int? _int(TextEditingController c) => int.tryParse(c.text.trim());
 
+  /// A name longer than the database keeps, as it counts (emoji count
+  /// twice).
+  static const _tooLong = 'At most $mealNameMaxLength letters';
+
   /// What is wrong; empty when it can be saved.
   List<String> _problems() {
     final out = <String>[];
     final name = _name.text.trim();
     if (name.isEmpty) {
       out.add('Give it a name');
+    } else if (name.length > mealNameMaxLength) {
+      out.add(_tooLong);
     } else if (_taken(name) case final other?) {
       out.add('You already have a meal called $other');
     }
@@ -151,11 +176,20 @@ class _MealEditorState extends State<MealEditor> {
             fatG: Value(_int(_fat)),
             kcal: Value(_int(_kcal)),
           );
-    final id = await _masters.saveMeal(
-      id: _id,
-      meal: totals.copyWith(description: Value(name), slot: Value(_slot), picture: Value(_picture)),
-      parts: _byFoods ? [for (final p in _parts) p.toCompanion(book)] : const [],
-    );
+    final String id;
+    try {
+      id = await _masters.saveMeal(
+        id: _id,
+        meal: totals.copyWith(description: Value(name), slot: Value(_slot), picture: Value(_picture)),
+        parts: _byFoods ? [for (final p in _parts) p.toCompanion(book)] : const [],
+      );
+    } catch (_) {
+      // Nothing was saved, and Save can be tapped again.
+      if (mounted) showKSnack(context, "Couldn't save the meal", icon: Icons.error_outline_rounded);
+      return;
+    } finally {
+      _saving = false;
+    }
     if (!mounted || !(route?.isCurrent ?? false)) return;
     showKSnack(context, _isNew ? 'Saved $name to my meals' : 'Saved $name', icon: Icons.star_rounded);
     nav.pop(id);
@@ -267,7 +301,9 @@ class _MealEditorState extends State<MealEditor> {
                                 ? 'You already have a meal called $taken'
                                 : problems.contains('Give it a name')
                                     ? 'Give it a name'
-                                    : null,
+                                    : problems.contains(_tooLong)
+                                        ? _tooLong
+                                        : null,
                             errorMaxLines: 2,
                             hintStyle: context.text.titleLarge?.copyWith(color: k.inkMuted.withValues(alpha: 0.6)),
                           ),
@@ -408,6 +444,8 @@ class _PartRow extends StatelessWidget {
 
   double get _step => switch (part.unit) {
         PartUnit.g || PartUnit.ml => part.amount >= 100 ? 25 : 10,
+        // Small pieces, like raisins, are counted whole.
+        PartUnit.piece when part.entryIn(book)?.smallPieces ?? false => 1,
         _ => 0.5,
       };
 
@@ -428,9 +466,10 @@ class _PartRow extends StatelessWidget {
     final grams = gramsIn(e.food, part.amount, part.unit);
     final each = gramsIn(e.food, 1, unit);
     final amount = grams / each;
+    final whole = unit == PartUnit.g || unit == PartUnit.ml || (unit == PartUnit.piece && e.smallPieces);
     part
       ..unit = unit
-      ..amount = unit == PartUnit.g || unit == PartUnit.ml
+      ..amount = whole
           ? (amount.round() < 1 ? 1 : amount.roundToDouble())
           : ((amount * 2).round() / 2 < 0.5 ? 0.5 : (amount * 2).round() / 2);
     onChanged();
@@ -704,10 +743,7 @@ class _FoodPickerState extends State<_FoodPicker> {
         final q = normalizeName(_query.text);
         final list = [
           for (final e in book.visible)
-            if (q.isEmpty ||
-                normalizeName(e.name).contains(q) ||
-                e.aliases.any((a) => normalizeName(a).contains(q)))
-              e,
+            if (e.foundBy(q)) e,
         ]..sort((a, b) {
             if (a.isYours != b.isYours) return a.isYours ? -1 : 1;
             return a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -790,6 +826,7 @@ class _FoodPickerState extends State<_FoodPicker> {
                       label: _query.text.trim().isEmpty ? 'New food' : 'New food "${_query.text.trim()}"',
                       icon: Icons.add_rounded,
                       color: KColors.protein,
+                      wrap: true,
                       onTap: _newFood,
                     ),
                   ),

@@ -21,6 +21,7 @@ import 'package:ojastrack/domain/food_estimate.dart';
 import 'package:ojastrack/domain/prep_library.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/settings.dart';
+import 'package:ojastrack/domain/training_types.dart' show Muscle;
 import 'package:ojastrack/features/dev/emoji_gallery_screen.dart';
 import 'package:ojastrack/features/today/data/today_models.dart' show activityIcons;
 import 'package:ojastrack/state/app_state.dart';
@@ -372,6 +373,18 @@ void main() {
       expect(workoutKindOf('Bench press'), WorkoutKind.strength);
       expect(workoutKindOf('Lateral raise'), WorkoutKind.strength);
       expect(workoutKindOf('Something new'), isNull);
+    });
+
+    test('an exercise of yours is pictured by its muscle group', () {
+      // No rule and no built-in exercise knows battle ropes, so without
+      // its muscle group a strength workout's lifter would show.
+      expect(workoutPicture('Battle ropes', kind: WorkoutKind.strength), 'lifting');
+      expect(workoutPicture('Battle ropes', kind: WorkoutKind.strength, muscle: Muscle.cardio), 'running_shoe');
+      expect(workoutPicture('Battle ropes', muscle: Muscle.legs), 'leg');
+      expect(workoutKindOf('Battle ropes'), isNull);
+      expect(workoutKindOf('Battle ropes', muscle: Muscle.cardio), WorkoutKind.cardio);
+      // A name a rule knows keeps its own picture.
+      expect(workoutPicture('Cricket', muscle: Muscle.cardio), 'cricket');
     });
   });
 

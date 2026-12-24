@@ -84,6 +84,30 @@ const exerciseAliasesMaxLength = 200;
 /// The longest an exercise's notes can be.
 const exerciseNotesMaxLength = 500;
 
+/// Whether an exercise kept with these targets, other names and notes is
+/// just the built-in exercise [b] as the app has it: its own sets, reps
+/// (seconds when it is timed), rest and weight step, no other names and no
+/// notes. Hidden is not a value. ExerciseEntry.isEdited and the exercise
+/// editor's save both go by this, so an exercise the list shows as built in
+/// is one a save keeps built in.
+bool sameAsBuiltinExercise(
+  ExerciseInfo b, {
+  required int sets,
+  required int? reps,
+  required int? seconds,
+  required int restSec,
+  required double stepKg,
+  required String? aliases,
+  required String? notes,
+}) =>
+    commaList(aliases).isEmpty &&
+    (notes?.trim() ?? '').isEmpty &&
+    sets == b.sets &&
+    // An entry reads a library value it lacks as 10 reps or 45 seconds.
+    (b.kind == ExerciseKind.timed ? seconds == (b.seconds ?? 45) : reps == (b.reps ?? 10)) &&
+    restSec == b.restSec &&
+    (stepKg - b.stepKg).abs() < 1e-9;
+
 /// One exercise as Masters shows it: a built-in one, as the app has it or
 /// with your change, or one of your own.
 class ExerciseEntry {
@@ -109,17 +133,21 @@ class ExerciseEntry {
   bool get isChanged => builtin != null && row != null;
 
   /// A built-in exercise whose starting targets, other names or notes you
-  /// changed; one you only hid is not.
+  /// changed; one you only hid is not. Its targets are read as the app uses
+  /// them, as the exercise editor starts from them.
   bool get isEdited {
     final b = builtin, r = row;
     if (b == null || r == null) return false;
-    return aliases.isNotEmpty ||
-        notes != null ||
-        (r.sets != null && r.sets != b.sets) ||
-        (b.kind != ExerciseKind.timed && r.reps != null && r.reps != b.reps) ||
-        (b.kind == ExerciseKind.timed && r.seconds != null && r.seconds != b.seconds) ||
-        (r.restSec != null && r.restSec != b.restSec) ||
-        (r.weightStep != null && (r.weightStep! - b.stepKg).abs() > 1e-9);
+    return !sameAsBuiltinExercise(
+      b,
+      sets: sets,
+      reps: reps,
+      seconds: seconds,
+      restSec: restSec,
+      stepKg: stepKg,
+      aliases: r.aliases,
+      notes: r.notes,
+    );
   }
 
   /// Left out of the picker; what you type or say still finds it.

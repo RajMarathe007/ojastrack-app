@@ -129,10 +129,15 @@ class _FoodEditorState extends State<FoodEditor> {
     if (p == _per) return;
     HapticFeedback.selectionClick();
     setState(() {
-      for (final v in _typed) {
-        _exact[v] = _per100(v);
+      // Values typed for a size not filled in yet can't be worked out per
+      // 100, so they stay as typed, now for the new choice.
+      final g = _basis;
+      if (g != null && g > 0) {
+        for (final v in _typed) {
+          _exact[v] = _per100(v);
+        }
+        _typed.clear();
       }
-      _typed.clear();
       _per = p;
       _show();
     });
@@ -182,7 +187,16 @@ class _FoodEditorState extends State<FoodEditor> {
     final nav = Navigator.of(context);
     final route = ModalRoute.of(context);
     final name = widget.entry?.name ?? _draft.name.trim();
-    final id = await _masters.saveFood(widget.entry, _draft);
+    final String id;
+    try {
+      id = await _masters.saveFood(widget.entry, _draft);
+    } catch (_) {
+      // Nothing was saved, and Save can be tapped again.
+      if (mounted) showKSnack(context, "Couldn't save the food", icon: Icons.error_outline_rounded);
+      return;
+    } finally {
+      _saving = false;
+    }
     // If the sheet was swiped away while saving, popping now would close
     // the screen under it instead.
     if (!mounted || !(route?.isCurrent ?? false)) return;
@@ -192,7 +206,7 @@ class _FoodEditorState extends State<FoodEditor> {
 
   Future<void> _delete() async {
     final e = widget.entry!;
-    await _masters.deleteFood(e.id);
+    await _masters.deleteOwnFood(e.id);
     if (!mounted) return;
     showKSnack(
       context,
@@ -410,7 +424,12 @@ class _FoodEditorState extends State<FoodEditor> {
               TextField(
                 controller: _aliases,
                 maxLength: foodAliasesMaxLength,
-                decoration: masterField(context, hint: 'With commas between, like chapati, phulka'),
+                onChanged: (_) => setState(() {}),
+                decoration: masterField(
+                  context,
+                  hint: 'With commas between, like chapati, phulka',
+                  error: problems[FoodField.aliases],
+                ),
               ),
               const MasterFieldLabel('Group'),
               Wrap(
@@ -463,7 +482,8 @@ class _FoodEditorState extends State<FoodEditor> {
   }
 }
 
-/// A setting that is on or off, with a line saying what it does.
+/// A setting that is on or off, with a line saying what it does. TalkBack
+/// reads the row as one switch, with its name.
 class _SwitchRow extends StatelessWidget {
   const _SwitchRow({
     required this.icon,
@@ -480,26 +500,28 @@ class _SwitchRow extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => onChanged(!value),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              IconBubble(icon: icon, color: KColors.protein, size: 36),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: context.text.titleSmall),
-                    Text(subtitle, style: context.text.bodySmall?.copyWith(color: context.k.inkMuted)),
-                  ],
+  Widget build(BuildContext context) => MergeSemantics(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => onChanged(!value),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                IconBubble(icon: icon, color: KColors.protein, size: 36),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: context.text.titleSmall),
+                      Text(subtitle, style: context.text.bodySmall?.copyWith(color: context.k.inkMuted)),
+                    ],
+                  ),
                 ),
-              ),
-              Switch(value: value, activeThumbColor: KColors.protein, onChanged: onChanged),
-            ],
+                Switch(value: value, activeThumbColor: KColors.protein, onChanged: onChanged),
+              ],
+            ),
           ),
         ),
       );

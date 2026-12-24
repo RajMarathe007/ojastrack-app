@@ -33,11 +33,14 @@ class MasterHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
               ),
               Text(
                 subtitle,
@@ -110,7 +113,8 @@ class MasterBadge extends StatelessWidget {
       );
 }
 
-/// A small caps label over a field in an editor.
+/// A small caps label over a field in an editor. Screen readers can jump
+/// between these.
 class MasterFieldLabel extends StatelessWidget {
   const MasterFieldLabel(this.text, {super.key});
 
@@ -119,12 +123,15 @@ class MasterFieldLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 18, bottom: 8),
-        child: Text(
-          text.toUpperCase(),
-          style: context.text.labelMedium?.copyWith(
-            color: context.k.inkMuted,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.2,
+        child: Semantics(
+          header: true,
+          child: Text(
+            text.toUpperCase(),
+            style: context.text.labelMedium?.copyWith(
+              color: context.k.inkMuted,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.2,
+            ),
           ),
         ),
       );

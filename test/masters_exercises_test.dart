@@ -5,9 +5,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ojastrack/core/time/ojas_clock.dart';
 import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/data/masters_repository.dart';
 import 'package:ojastrack/domain/body_types.dart';
 import 'package:ojastrack/domain/exercise_book.dart';
-import 'package:ojastrack/domain/profile_enums.dart';
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/training.dart';
 import 'package:ojastrack/domain/training_types.dart';
@@ -19,6 +19,7 @@ import 'package:ojastrack/features/masters/masters_controller.dart';
 import 'package:ojastrack/features/masters/workout_plans_screen.dart';
 import 'package:ojastrack/features/train/train_screen.dart';
 import 'package:ojastrack/features/train/train_sheets.dart';
+import 'package:ojastrack/features/train/train_widgets.dart' show ValueStepper;
 import 'package:ojastrack/features/train/training_controller.dart';
 
 import 'support/interviews_rig.dart' show settle, until, waitFor;
@@ -26,12 +27,23 @@ import 'support/masters_rig.dart';
 
 final _t = DateTime(2026, 12, 20, 9);
 
+/// When a rename is stamped: after every other write in these tests.
+final _renameAt = DateTime(2030, 1, 1, 12);
+
 ExerciseDraft _ex(String name, {int sets = 3}) =>
     ExerciseDraft(name: name, kind: ExerciseKind.weighted, sets: sets, reps: 8, restSec: 90);
 
-/// A finished session of [names], each done in two sets.
-Future<void> _logSession(TrainingController training, List<String> names) => training.repo.startSession(
-      WorkoutSessionsCompanion.insert(day: '2026-12-20', title: 'Legs', startedAt: _t, endedAt: Value(_t)),
+/// A finished session called [title] of [names], each done in two sets;
+/// returns its id.
+Future<String> _logSession(TrainingController training, List<String> names, {String title = 'Legs', String? planId}) =>
+    training.repo.startSession(
+      WorkoutSessionsCompanion.insert(
+        day: '2026-12-20',
+        planId: Value(planId),
+        title: title,
+        startedAt: _t,
+        endedAt: Value(_t),
+      ),
       [
         for (final (p, n) in names.indexed)
           for (var i = 0; i < 2; i++)
@@ -53,6 +65,20 @@ Future<void> _photo(OjasDatabase db, PhotoKind kind, String refId) => db.into(db
       PhotosCompanion.insert(kind: kind, refId: Value(refId), day: '2026-12-20', takenAt: _t),
     );
 
+/// Masters whose first new exercise isn't saved, as when the phone is full.
+class _FailsOnce extends MastersRepository {
+  _FailsOnce(super.db);
+
+  bool _failed = false;
+
+  @override
+  Future<String> addExercise(CustomExercisesCompanion exercise) {
+    if (_failed) return super.addExercise(exercise);
+    _failed = true;
+    return Future.error(StateError('No room left'));
+  }
+}
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -62,10 +88,14 @@ void main() {
     late MastersController masters;
     late TrainingController training;
 
+    /// When Masters stamps what it writes from here on; null for now.
+    DateTime? stampAt;
+
     setUp(() async {
       db = OjasDatabase(NativeDatabase.memory());
       clock = OjasClock();
-      masters = MastersController(db);
+      stampAt = null;
+      masters = MastersController(db, repository: MastersRepository(db, now: () => stampAt ?? DateTime.now()));
       training = TrainingController(db, clock)..exerciseBook = (() => masters.exerciseBook);
       await until(masters, () => masters.loaded);
       await until(training, () => training.loaded);
@@ -91,10 +121,41 @@ void main() {
       return training.plans.firstWhere((p) => p.name == name);
     }
 
-    test('renaming your exercise moves its workouts, sets and photos in one go', () async {
+    /// When each row of the tables a rename writes was last stamped, by id.
+    Future<Map<String, DateTime>> stamps() async => {
+          for (final e in await db.select(db.planExercises).get()) e.id: e.updatedAt,
+          for (final s in await db.select(db.setLogs).get()) s.id: s.updatedAt,
+          for (final p in await db.select(db.photos).get()) p.id: p.updatedAt,
+          for (final w in await db.select(db.workoutSessions).get()) w.id: w.updatedAt,
+        };
+
+    /// Renames [entry] to [to] at [_renameAt], as the editor does.
+    Future<void> rename(ExerciseEntry entry, String to) async {
+      stampAt = _renameAt;
+      await masters.renameExercise(entry, ExerciseForm.of(entry)..name = to);
+      stampAt = null;
+      await until(masters, () => masters.exerciseBook.byId(entry.id)?.name == to);
+    }
+
+    test('renaming your exercise moves its workouts, sets, photos and titles in one go', () async {
       final hack = await addExercise(ExerciseForm(name: 'Hack squat', muscle: Muscle.legs));
-      await addPlan('Legs', exercises: [_ex('hack  squat'), _ex('Back squat')]);
-      await _logSession(training, ['HACK SQUAT', 'Back squat']);
+      final legs = await addPlan('Legs', exercises: [_ex('hack  squat'), _ex('Back squat'), _ex('Hack squat hold')]);
+      // Taken out of the workout before: renamed too, and still out.
+      await db.into(db.planExercises).insert(PlanExercisesCompanion.insert(
+            planId: legs.id,
+            position: 9,
+            name: 'Hack squat',
+            kind: ExerciseKind.weighted,
+            sets: 3,
+            restSec: 60,
+            deletedAt: Value(DateTime(2026, 1, 1)),
+          ));
+      final logged = await _logSession(training, ['HACK SQUAT', 'Back squat', 'Hack squat hold']);
+      // Workouts logged by voice are named after their exercise; one from a
+      // plan carries the plan's name, whatever it is.
+      final spoken = await _logSession(training, const [], title: 'Hack squat');
+      final ran = await _logSession(training, const [], title: 'Hack squat · 5 km');
+      final planned = await _logSession(training, const [], title: 'Hack squat', planId: legs.id);
       await _photo(db, PhotoKind.exercise, 'hack squat');
       await _photo(db, PhotoKind.exercise, 'back squat');
       await _photo(db, PhotoKind.meal, 'hack squat');
@@ -103,24 +164,76 @@ void main() {
       final uses = await masters.repo.exerciseNameUses('Hack Squat');
       expect((uses.plans, uses.sets), (1, 2));
 
-      await masters.renameExercise(hack, ExerciseForm.of(hack)..name = 'Machine hack squat');
-      await until(masters, () => masters.exerciseBook.byId(hack.id)?.name == 'Machine hack squat');
+      final before = await stamps();
+      await rename(hack, 'Machine hack squat');
       expect(masters.exerciseBook.byId(hack.id)!.name, 'Machine hack squat');
+      // Everything renamed is stamped with the rename, so sync passes it
+      // on, and nothing else is touched.
+      final own = await (db.select(db.customExercises)..where((e) => e.id.equals(hack.id))).getSingle();
+      expect((own.name, own.updatedAt), ('Machine hack squat', _renameAt));
 
       final plan = await db.select(db.planExercises).get();
-      expect({for (final e in plan) e.name}, {'Machine hack squat', 'Back squat'});
+      expect({for (final e in plan) (e.name, e.deletedAt == null, e.updatedAt == _renameAt)}, {
+        ('Machine hack squat', true, true),
+        ('Back squat', true, false),
+        ('Hack squat hold', true, false),
+        ('Machine hack squat', false, true),
+      });
       final sets = await db.select(db.setLogs).get();
       expect(sets.where((s) => s.exercise == 'Machine hack squat'), hasLength(2));
       expect(sets.where((s) => s.exercise == 'Back squat'), hasLength(2));
+      expect(sets.where((s) => s.exercise == 'Hack squat hold'), hasLength(2));
       final photos = await (db.select(db.photos)..orderBy([(p) => OrderingTerm.asc(p.refId)])).get();
-      expect(
-        {for (final p in photos) (p.kind, p.refId)},
-        {(PhotoKind.exercise, 'machine hack squat'), (PhotoKind.exercise, 'back squat'), (PhotoKind.meal, 'hack squat')},
-      );
-      // Everything renamed was stamped, so sync passes it on.
-      expect(sets.where((s) => s.exercise == 'Machine hack squat').every((s) => s.updatedAt.isAfter(_t)), isTrue);
+      expect({for (final p in photos) (p.kind, p.refId, p.updatedAt == _renameAt)}, {
+        (PhotoKind.exercise, 'machine hack squat', true),
+        (PhotoKind.exercise, 'back squat', false),
+        (PhotoKind.meal, 'hack squat', false),
+      });
+      final sessions = {for (final w in await db.select(db.workoutSessions).get()) w.id: (w.title, w.updatedAt)};
+      expect(sessions[spoken], ('Machine hack squat', _renameAt));
+      expect(sessions[ran], ('Machine hack squat · 5 km', _renameAt));
+      expect(sessions[planned], ('Hack squat', before[planned]));
+      expect(sessions[logged], ('Legs', before[logged]));
+      final after = await stamps();
+      for (final MapEntry(:key, :value) in after.entries) {
+        if (value != _renameAt) expect(value, before[key], reason: 'untouched rows keep their stamp');
+      }
+      expect(after.values.where((at) => at == _renameAt), hasLength(2 + 2 + 1 + 2));
+
       await until(training, () => training.historyOf('Machine hack squat').isNotEmpty);
       expect(training.historyOf('hack squat'), isEmpty);
+    });
+
+    test('a rename that only changes letter case rewrites the spellings and leaves the photos', () async {
+      final hack = await addExercise(ExerciseForm(name: 'Hack squat', muscle: Muscle.legs));
+      await addPlan('Legs', exercises: [_ex('hack  squat')]);
+      await _logSession(training, ['HACK SQUAT']);
+      await _photo(db, PhotoKind.exercise, 'hack squat');
+      final photo = await db.select(db.photos).getSingle();
+
+      await rename(hack, 'Hack Squat');
+      expect([for (final e in await db.select(db.planExercises).get()) (e.name, e.updatedAt)], [('Hack Squat', _renameAt)]);
+      expect({for (final s in await db.select(db.setLogs).get()) (s.exercise, s.updatedAt)}, {('Hack Squat', _renameAt)});
+      final still = await db.select(db.photos).getSingle();
+      expect((still.refId, still.updatedAt), ('hack squat', photo.updatedAt));
+    });
+
+    test('a workout title cut at 40 letters follows a long name\'s rename', () async {
+      // 42 and 38 letters: by voice, "name" and "name · 5 km" are cut at 40.
+      const long = 'Hack squat with a long pause at the bottom';
+      const near = 'Hack squat with a slow pause at bottom';
+      final a = await addExercise(ExerciseForm(name: long, muscle: Muscle.legs));
+      final b = await addExercise(ExerciseForm(name: near, muscle: Muscle.legs));
+      final cut = await _logSession(training, const [], title: long.substring(0, 40));
+      final cutRun = await _logSession(training, const [], title: '$near · 5 km'.substring(0, 40));
+      final other = await _logSession(training, const [], title: 'Hack squat with a');
+
+      await rename(a, 'Machine hack squat with a long pause at the bottom');
+      await rename(b, 'Slow hack squat');
+      final sessions = {for (final w in await db.select(db.workoutSessions).get()) w.id: w.title};
+      expect(sessions[cut], 'Machine hack squat with a long pause at');
+      expect(sessions[cutRun], 'Slow hack squat');
+      expect(sessions[other], 'Hack squat with a');
     });
 
     test('deleting your exercise keeps the names in workouts and history', () async {
@@ -170,6 +283,22 @@ void main() {
       await training.movePlan(training.plans.first, 1);
       await until(training, () => training.plans.first.name == 'Legs');
       expect([for (final p in training.plans) p.name], ['Legs', 'Push', 'Pull']);
+    });
+
+    test('a new workout goes after the others, also when some before it were deleted', () async {
+      for (final name in ['Push', 'Pull', 'Legs', 'Arms']) {
+        await addPlan(name);
+      }
+      for (final name in ['Push', 'Pull']) {
+        await training.deletePlan(training.plans.firstWhere((p) => p.name == name));
+      }
+      await until(training, () => training.plans.length == 2);
+      await addPlan('Core');
+      expect([for (final p in training.plans) p.name], ['Legs', 'Arms', 'Core']);
+      // A split's workouts go after them too, in the split's order.
+      await training.applySplit(splitTemplates.firstWhere((t) => t.id == 'ppl3'), activities: const []);
+      await until(training, () => training.plans.length == 6);
+      expect([for (final p in training.plans) p.name], ['Legs', 'Arms', 'Core', 'Push day', 'Pull day', 'Leg day']);
     });
 
     test('Duplicate copies the workout and its exercises, without days in your plan', () async {
@@ -284,6 +413,83 @@ void main() {
       await closeRig(tester, rig);
     });
 
+    testWidgets('a save that fails says so, and Save can be tapped again', (tester) async {
+      usePhone(tester);
+      late MastersRig rig;
+      await tester.runAsync(() async => rig = await MastersRig.open(repository: _FailsOnce.new));
+      await tester.pumpWidget(opener(
+        rig,
+        'open',
+        (context) => showExerciseMasterEditor(context, from: ExerciseForm(name: 'Tai chi', muscle: Muscle.core)),
+      ));
+      await tester.tap(find.text('open'));
+      await settle(tester);
+      expect(find.text('New exercise'), findsOneWidget);
+
+      await tester.tap(find.text('Add exercise'));
+      await waitFor(tester, () => find.text("Couldn't save the exercise").evaluate().isNotEmpty);
+      expect(find.byType(ExerciseEditor), findsOneWidget, reason: 'what was typed is still there');
+      expect(rig.masters.exerciseBook.yoursCount, 0);
+
+      await tester.tap(find.text('Add exercise'));
+      await waitFor(tester, () => rig.masters.exerciseBook.exact('Tai chi') != null);
+      await settle(tester);
+      expect(find.byType(ExerciseEditor), findsNothing);
+      expect(find.text('Added Tai chi'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await closeRig(tester, rig);
+    });
+
+    testWidgets('the editor\'s − and + say what they change, and a time is typed in seconds', (tester) async {
+      usePhone(tester);
+      final semantics = tester.ensureSemantics();
+      late MastersRig rig;
+      await tester.runAsync(() async => rig = await MastersRig.open());
+      final plank = rig.masters.exerciseBook.builtInNamed('Plank')!;
+      await tester.pumpWidget(rig.wrap(Scaffold(
+        body: Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () => showExerciseMasterEditor(context, entry: plank),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      )));
+      await tester.tap(find.text('open'));
+      await settle(tester);
+      expect(find.byType(ExerciseEditor), findsOneWidget);
+      Finder stepper(String label) => find.byWidgetPredicate((w) => w is ValueStepper && w.label == label);
+      double valueOf(String label) => tester.widget<ValueStepper>(stepper(label)).value;
+
+      await tester.ensureVisible(stepper('Sets'));
+      await settle(tester);
+      expect(find.bySemanticsLabel('Less Sets'), findsOneWidget);
+      final sets = valueOf('Sets');
+      await tester.tap(find.bySemanticsLabel('More Sets'));
+      await tester.pump();
+      expect(valueOf('Sets'), sets + 1);
+
+      await tester.ensureVisible(stepper('Time'));
+      await settle(tester);
+      expect(find.bySemanticsLabel('Less Time'), findsOneWidget);
+      expect(find.bySemanticsLabel('More Time'), findsOneWidget);
+      final seconds = valueOf('Time').round();
+      await tester.tap(find.descendant(of: stepper('Time'), matching: find.text(fmtSeconds(seconds), findRichText: true)));
+      await settle(tester);
+      final box = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+      final field = tester.widget<TextField>(box);
+      expect((field.controller!.text, field.decoration!.suffixText), ('$seconds', 's'));
+      await tester.enterText(box, '90');
+      await tester.tap(find.widgetWithText(TextButton, 'Set'));
+      await settle(tester);
+      expect(valueOf('Time'), 90);
+      expect(find.descendant(of: stepper('Time'), matching: find.text('1:30', findRichText: true)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+      await closeRig(tester, rig);
+    });
+
     testWidgets('the picker offers yours under Mine, leaves hidden ones out and caps the name', (tester) async {
       usePhone(tester);
       late MastersRig rig;
@@ -370,14 +576,7 @@ void main() {
       late MastersRig rig;
       await tester.runAsync(() async {
         rig = await MastersRig.open();
-        await rig.app.createProfile(ProfilesCompanion.insert(
-          name: 'Test',
-          weightKg: 64,
-          heightCm: const Value(165),
-          goal: Goal.buildMuscle,
-          activityLevel: ActivityLevel.moderate,
-        ));
-        await until(rig.app, () => rig.app.profile != null);
+        await addProfile(rig);
         await rig.training.savePlan(PlanDraft(name: 'Push', exercises: [_ex('Dips')]), activities: rig.today.activities);
         await until(rig.training, () => rig.training.plans.length == 1);
       });

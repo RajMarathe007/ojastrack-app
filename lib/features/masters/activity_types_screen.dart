@@ -135,6 +135,7 @@ class _ActivityTypesScreenState extends State<ActivityTypesScreen> {
                   icon: Icons.add_rounded,
                   color: KColors.routine,
                   filled: true,
+                  wrap: true,
                   onTap: () => _add(typed),
                 ),
               ),

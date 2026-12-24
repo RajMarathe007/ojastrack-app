@@ -14,14 +14,15 @@ import 'masters_widgets.dart';
 import 'water_size_writes.dart';
 
 /// The icon for a water size's picture key ([WaterIcon]), or for a drink of
-/// [ml] when it has none.
+/// [ml] when it has none: a glass below 300 ml, a mug up to 400 (the
+/// built-in Mug is 300), else a bottle, as the day list names them.
 IconData waterIconOf(String? key, int ml) => switch (key) {
       WaterIcon.glass => Icons.local_drink_rounded,
       WaterIcon.cup => Icons.local_cafe_rounded,
       WaterIcon.mug => Icons.coffee_rounded,
       WaterIcon.tea => Icons.emoji_food_beverage_rounded,
       WaterIcon.bottle => Icons.water_drop_rounded,
-      _ => ml <= 300
+      _ => ml < 300
           ? Icons.local_drink_rounded
           : ml <= 400
               ? Icons.coffee_rounded
@@ -104,12 +105,20 @@ class _WaterSizeEditorState extends State<WaterSizeEditor> {
     final route = ModalRoute.of(context);
     final wasOneTap = widget.entry != null && _masters.waterSizes.oneTap.id == widget.entry!.id;
     final String id;
-    if (_oneTap && !wasOneTap) {
-      id = await _masters.saveWaterSizeForOneTap(widget.entry, _form);
-    } else {
-      id = await _masters.saveWaterSize(widget.entry, _form);
-      // Back to the built-in glass.
-      if (!_oneTap && wasOneTap) await _masters.useForOneTap(null);
+    try {
+      if (_oneTap && !wasOneTap) {
+        id = await _masters.saveWaterSizeForOneTap(widget.entry, _form);
+      } else {
+        id = await _masters.saveWaterSize(widget.entry, _form);
+        // Back to the built-in glass.
+        if (!_oneTap && wasOneTap) await _masters.useForOneTap(null);
+      }
+    } catch (_) {
+      // Save can be tapped again.
+      if (mounted) showKSnack(context, "Couldn't save the size", icon: Icons.error_outline_rounded);
+      return;
+    } finally {
+      _saving = false;
     }
     if (!mounted || !(route?.isCurrent ?? false)) return;
     showKSnack(context, '${_isNew ? 'Added' : 'Saved'} ${_form.name.trim()}', icon: Icons.water_drop_rounded);
@@ -274,7 +283,8 @@ class _WaterSizeEditorState extends State<WaterSizeEditor> {
                 subtitle: Text(
                   glassIsDefault && _oneTap
                       ? 'The one-tap size until you pick another'
-                      : 'What the widget, the alert\'s "Drank water" and a spoken "drank water" add',
+                      : 'The widget and water alerts show "+${fmtMl(_form.ml)}" for it, and saying "drank water" '
+                          'adds it',
                 ),
               ),
             ],

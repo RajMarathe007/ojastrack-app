@@ -87,7 +87,7 @@ class VoiceActions {
       usualWaterMl: masters?.waterSizes.oneTapMl ?? today.water.usual,
       foods: masters?.foodBook,
       exerciseBook: masters?.exerciseBook,
-      waterSizes: masters?.waterSizes.spoken ?? const [],
+      waterSizes: masters?.waterSizes,
     );
   }
 

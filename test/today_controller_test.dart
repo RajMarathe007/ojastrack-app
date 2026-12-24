@@ -293,6 +293,44 @@ void main() {
     await until(ctrl, () => meals.saved.isEmpty);
   });
 
+  test('a saved meal made of foods goes with its parts, and comes back without one taken out before', () async {
+    final id = await meals.save(const MealValues(slot: 'Lunch', description: 'Paneer roti plate', proteinG: 30));
+    await until(ctrl, () => meals.saved.length == 1);
+    final longAgo = DateTime(2026, 1, 1);
+    for (final (i, food) in ['paneer', 'roti', 'dal'].indexed) {
+      await db.into(db.savedMealParts).insert(SavedMealPartsCompanion.insert(
+            savedMealId: id,
+            position: i,
+            foodId: Value('builtin:$food'),
+            foodName: food,
+            amount: 1,
+            unit: 'serving',
+            grams: 100,
+            protein: 10,
+            // The dal was taken out of the meal long ago.
+            deletedAt: Value(food == 'dal' ? longAgo : null),
+          ));
+    }
+    Future<Map<String, int?>> parts() async => {
+          for (final p in await (db.select(db.savedMealParts)..where((p) => p.savedMealId.equals(id))).get())
+            p.foodName: p.deletedAt?.millisecondsSinceEpoch,
+        };
+
+    await meals.unsave(id);
+    await until(ctrl, () => meals.saved.isEmpty);
+    final gone = await parts();
+    expect(gone['paneer'], isNotNull);
+    expect(gone['roti'], gone['paneer'], reason: 'deleted with the meal, at the same time');
+    expect(gone['dal'], longAgo.millisecondsSinceEpoch);
+
+    await meals.resave(id);
+    await until(ctrl, () => meals.saved.length == 1);
+    final back = await parts();
+    expect(back['paneer'], isNull);
+    expect(back['roti'], isNull);
+    expect(back['dal'], longAgo.millisecondsSinceEpoch, reason: 'taken out before, it stays out');
+  });
+
   test('in the evening a protein gap offers your go-to meal in one tap', () async {
     await meals.save(const MealValues(slot: 'Snack', description: 'Whey shake', proteinG: 24));
     await ctrl.addMeal(const MealValues(slot: 'Lunch', description: 'Rice and dal', proteinG: 30));

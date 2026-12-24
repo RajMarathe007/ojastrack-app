@@ -281,6 +281,7 @@ class TallPill extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.filled = false,
+    this.wrap = false,
   });
 
   final String label;
@@ -289,15 +290,26 @@ class TallPill extends StatelessWidget {
   final IconData? icon;
   final bool filled;
 
+  /// See [PillButton.wrap]. Only for a pill whose width is bounded.
+  final bool wrap;
+
   @override
   Widget build(BuildContext context) => ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
-        child: PillButton(label: label, color: color, onTap: onTap, icon: icon, filled: filled),
+        child: PillButton(
+          label: label,
+          color: color,
+          onTap: onTap,
+          icon: icon,
+          filled: filled,
+          wrap: wrap,
+        ),
       );
 }
 
 /// One option in a row of choices. Long labels end in "…" instead of running
-/// off the sheet.
+/// off the sheet. With large text a label may take two lines and the whole
+/// row, so the words that tell the options apart stay in view.
 class ChoicePill extends StatelessWidget {
   const ChoicePill({
     super.key,
@@ -319,22 +331,27 @@ class ChoicePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = selected ? Colors.white : context.k.ink;
+    final large = MediaQuery.textScalerOf(context).scale(10) >= 13;
+    // Two lines of large text need squarer corners than a stadium, or the
+    // first and last words run past its curved ends.
+    final ShapeBorder shape =
+        large ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)) : const StadiumBorder();
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
         color: selected ? color : color.withValues(alpha: 0.14),
-        shape: const StadiumBorder(),
+        shape: shape,
         child: InkWell(
-          customBorder: const StadiumBorder(),
+          customBorder: shape,
           onTap: () {
             HapticFeedback.selectionClick();
             onTap();
           },
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: 44, maxWidth: maxWidth),
+            constraints: BoxConstraints(minHeight: 44, maxWidth: large ? double.infinity : maxWidth),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: large ? 2 : 0),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -345,7 +362,8 @@ class ChoicePill extends StatelessWidget {
                   Flexible(
                     child: Text(
                       label,
-                      maxLines: 1,
+                      maxLines: large ? 2 : 1,
+                      softWrap: true,
                       overflow: TextOverflow.ellipsis,
                       style: context.text.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w700),
                     ),
@@ -386,7 +404,8 @@ class GlassIconButton extends StatelessWidget {
       );
 }
 
-/// A small caps heading over a section.
+/// A small caps heading over a section. Screen readers can jump between
+/// these.
 class InterviewLabel extends StatelessWidget {
   const InterviewLabel(this.text, {super.key, this.trailing});
 
@@ -399,14 +418,17 @@ class InterviewLabel extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(
-                text.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.text.labelMedium?.copyWith(
-                  color: context.k.inkMuted,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.4,
+              child: Semantics(
+                header: true,
+                child: Text(
+                  text.toUpperCase(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.labelMedium?.copyWith(
+                    color: context.k.inkMuted,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.4,
+                  ),
                 ),
               ),
             ),

@@ -22162,7 +22162,7 @@ class WaterPresetRow extends DataClass implements Insertable<WaterPresetRow> {
   final bool hidden;
 
   /// The amount one-tap water adds: the home-screen widget, the alert's
-  /// "Drank water" and a spoken "drank water". Only one is meant to be on;
+  /// "+ water" button and a spoken "drank water". Only one is meant to be on;
   /// if sync leaves two, the newest wins, and with none it is a glass.
   final bool oneTap;
 

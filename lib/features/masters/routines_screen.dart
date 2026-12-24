@@ -109,6 +109,7 @@ class _RoutinesScreenState extends State<RoutinesScreen> {
                   label: 'Start empty',
                   icon: Icons.add_rounded,
                   color: KColors.routine,
+                  wrap: true,
                   onTap: () {
                     Navigator.pop(sheet);
                     Navigator.of(context).push(RoutineEditorScreen.route());
@@ -118,6 +119,7 @@ class _RoutinesScreenState extends State<RoutinesScreen> {
                   label: 'From a day of your plan',
                   icon: Icons.today_rounded,
                   color: KColors.routine,
+                  wrap: true,
                   onTap: () {
                     Navigator.pop(sheet);
                     _fromDay();
@@ -128,6 +130,7 @@ class _RoutinesScreenState extends State<RoutinesScreen> {
                     label: 'Copy the Starter routine',
                     icon: Icons.copy_rounded,
                     color: KColors.routine,
+                    wrap: true,
                     onTap: () {
                       Navigator.pop(sheet);
                       _copyStarter(p);
@@ -423,8 +426,10 @@ class _RoutineActions extends StatelessWidget {
   Future<void> _duplicate(BuildContext context) async {
     Navigator.pop(context);
     final masters = MastersScope.of(host);
-    await masters.duplicateRoutine(routine);
-    if (host.mounted) showKSnack(host, 'Copied ${routine.name}', icon: Icons.copy_rounded);
+    final id = await masters.duplicateRoutine(routine);
+    if (!host.mounted) return;
+    // Undo takes the copy away again.
+    showKSnack(host, 'Copied ${routine.name}', icon: Icons.copy_rounded, onAction: () => masters.deleteRoutine(id));
   }
 
   Future<void> _delete(BuildContext context) async {

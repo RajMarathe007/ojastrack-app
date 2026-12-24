@@ -137,16 +137,21 @@ class _Header extends StatelessWidget {
         const SizedBox(width: 12),
         // Routines live in Masters; the Plan tab is where they are used.
         if (MastersScope.maybeOf(context) != null) ...[
-          Material(
-            color: KColors.routine.withValues(alpha: 0.2),
-            shape: const CircleBorder(),
-            elevation: 0,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () => Navigator.of(context).push(RoutinesScreen.route()),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Icon(Icons.view_day_rounded, color: k.ink, semanticLabel: 'Routines'),
+          Tooltip(
+            message: 'Routines',
+            // The icon already says it to screen readers.
+            excludeFromSemantics: true,
+            child: Material(
+              color: KColors.routine.withValues(alpha: 0.2),
+              shape: const CircleBorder(),
+              elevation: 0,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => Navigator.of(context).push(RoutinesScreen.route()),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Icon(Icons.view_day_rounded, color: k.ink, semanticLabel: 'Routines'),
+                ),
               ),
             ),
           ),
@@ -362,7 +367,8 @@ class _Routines extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Routines', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          // Not "Routines": that is the day templates the round button opens.
+          Text('How your activities repeat', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           Text('Tap any activity to change its time, days or details',
               style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
           for (final (label, icon, list) in groups)

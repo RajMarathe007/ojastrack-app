@@ -193,13 +193,14 @@ HydrationSummary summarize(
   );
 }
 
-/// What a drink of [ml] most looks like, for labels and icons.
+/// What a drink of [ml] most looks like, for labels and icons. From 300 ml
+/// it is a mug, as the built-in Mug is.
 String containerName(int ml) => switch (ml) {
       <= 120 => 'Sip',
       <= 200 => 'Small glass',
-      <= 300 => 'Glass',
+      < 300 => 'Glass',
       <= 400 => 'Mug',
-      <= 600 => 'Bottle',
+      <= 600 => 'Small bottle',
       <= 800 => 'Sports bottle',
-      _ => 'Big bottle',
+      _ => 'Bottle',
     };

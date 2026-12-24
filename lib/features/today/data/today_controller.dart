@@ -311,6 +311,16 @@ class TodayController extends ChangeNotifier {
 
   Future<void> deleteActivity(String id) => schedule.delete(id);
 
+  /// Adds [activities] (their ids set) in one go. Those whose ids are in
+  /// [later] start after [day] ("yyyy-mm-dd", today unless given), as their
+  /// time that day has passed: they don't show as missed there.
+  Future<void> addActivities(List<ActivitiesCompanion> activities, {Set<String> later = const {}, String? day}) =>
+      schedule.addAllSkipping(activities, day: day ?? todayKey, skip: later);
+
+  /// Takes back activities added in one go: [ids] go at one time, with
+  /// what was recorded for them.
+  Future<void> deleteActivities(List<String> ids) => schedule.deleteAll(ids);
+
   /// Fills an empty schedule with a routine built from your rhythm.
   Future<void> addStarterRoutine({
     required int wakeMin,

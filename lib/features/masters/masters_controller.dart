@@ -163,6 +163,9 @@ class MastersController extends ChangeNotifier {
   /// builtinId(builtin) undoes it.
   Future<void> resetBuiltinFood(String builtin) => repo.resetBuiltinFood(builtin);
 
+  /// Deletes the food row [id] alone. One of your foods goes through
+  /// deleteOwnFood (food_writes.dart), which takes in your other foods by
+  /// its name first.
   Future<void> deleteFood(String id) => repo.deleteFood(id);
 
   Future<void> restoreFood(String id) => repo.restoreFood(id);

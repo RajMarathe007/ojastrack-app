@@ -164,11 +164,15 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
     final sections = <Widget>[
       Row(
         children: [
-          GlassCard(
-            radius: 22,
-            padding: const EdgeInsets.all(9),
-            onTap: () => Navigator.pop(context),
-            child: Icon(Icons.arrow_back_rounded, color: k.ink, size: 22),
+          Semantics(
+            button: true,
+            label: 'Back',
+            child: GlassCard(
+              radius: 22,
+              padding: const EdgeInsets.all(9),
+              onTap: () => Navigator.pop(context),
+              child: Icon(Icons.arrow_back_rounded, color: k.ink, size: 22),
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(

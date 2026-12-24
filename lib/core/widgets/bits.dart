@@ -63,12 +63,18 @@ class PillButton extends StatelessWidget {
     this.icon,
     this.filled = false,
     this.fit = false,
+    this.wrap = false,
+    this.semanticLabel,
   });
 
   final String label;
   final Color color;
   final VoidCallback onTap;
   final IconData? icon;
+
+  /// Read out by screen readers instead of [label], when the label alone
+  /// doesn't say what the button does ("+ 30 g").
+  final String? semanticLabel;
 
   /// Solid accent background with white text instead of a light tint.
   final bool filled;
@@ -78,14 +84,24 @@ class PillButton extends StatelessWidget {
   /// width is bounded.
   final bool fit;
 
+  /// Lets a long label wrap onto up to three centred lines, then end in "…",
+  /// instead of running past the edge. Only for a button whose width is
+  /// bounded.
+  final bool wrap;
+
   @override
   Widget build(BuildContext context) {
     final fg = filled ? Colors.white : context.k.ink;
+    // A label on two or three lines needs squarer corners than a stadium, or
+    // its first and last words run past the curved ends. One line at the
+    // usual text size looks the same as before.
+    final ShapeBorder shape =
+        wrap ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)) : const StadiumBorder();
     return Material(
       color: filled ? color : color.withValues(alpha: 0.18),
-      shape: const StadiumBorder(),
+      shape: shape,
       child: InkWell(
-        customBorder: const StadiumBorder(),
+        customBorder: shape,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -103,14 +119,28 @@ class PillButton extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     child: Text(
                       label,
+                      semanticsLabel: semanticLabel,
                       maxLines: 1,
                       style: context.text.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w700),
                     ),
                   ),
                 )
+              else if (wrap)
+                Flexible(
+                  child: Text(
+                    label,
+                    semanticsLabel: semanticLabel,
+                    maxLines: 3,
+                    softWrap: true,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: context.text.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w700),
+                  ),
+                )
               else
                 Text(
                   label,
+                  semanticsLabel: semanticLabel,
                   style: context.text.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w700),
                 ),
             ],

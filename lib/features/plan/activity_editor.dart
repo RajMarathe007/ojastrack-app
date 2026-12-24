@@ -114,28 +114,33 @@ class _ActivityEditorState extends State<ActivityEditor> {
     final g = hit == null ? guessActivity(text) : ActivityGuess(hit.category, hit.icon, hit.minutes);
     setState(() {
       _guess = g;
+      // A type's own alert goes with it: a title that no longer matches the
+      // type is back to your usual alert.
+      if (!_touchedAlert) _alertBefore = hit?.alertBefore;
       if (g == null) return;
       if (!_touchedCategory) _category = g.category;
       if (!_touchedIcon) _iconKey = g.iconKey.isEmpty ? null : g.iconKey;
       if (!_touchedDuration) _duration = g.durationMin;
-      if (hit?.alertBefore case final alert? when !_touchedAlert) _alertBefore = alert;
     });
   }
 
-  /// Picking a type fills in a copy of it: its name, category, icon,
-  /// length, alert and note, all still yours to change. The activity keeps
-  /// no link to the type.
+  /// Picking a type fills in a copy of it: its name, and its category,
+  /// icon, length and alert where you haven't picked them by hand, and its
+  /// note if yours is empty; all still yours to change. What it fills in
+  /// stays, whatever the title becomes. The activity keeps no link to the
+  /// type.
   void _pickType(ActivityTypeEntry t) {
     HapticFeedback.selectionClick();
     final note = t.note;
     setState(() {
       _title.text = t.name;
       _guess = ActivityGuess(t.category, t.icon, t.minutes);
-      _category = t.category;
-      _iconKey = t.iconKey;
-      _duration = t.minutes;
-      _alertBefore = t.alertBefore;
-      if (note != null) _note.text = note.length > 120 ? note.substring(0, 120) : note;
+      if (!_touchedCategory) _category = t.category;
+      if (!_touchedIcon) _iconKey = t.iconKey;
+      if (!_touchedDuration) _duration = t.minutes;
+      if (!_touchedAlert) _alertBefore = t.alertBefore;
+      _touchedCategory = _touchedIcon = _touchedDuration = _touchedAlert = true;
+      if (note != null && _note.text.trim().isEmpty) _note.text = note.length > 120 ? note.substring(0, 120) : note;
     });
   }
 
@@ -167,9 +172,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
   bool get _canSave =>
       _title.text.trim().isNotEmpty && (_repeat == RepeatKind.once || _mask != 0);
 
-  String get _ruleText => _repeat == RepeatKind.once
-      ? _relativeDay(_onceDay)
-      : DayMask.describe(_mask).toLowerCase().replaceFirst('only ', 'on ');
+  String get _ruleText => _repeat == RepeatKind.once ? _relativeDay(_onceDay) : DayMask.phrase(_mask);
 
   Future<void> _save() async {
     if (!_canSave) return;
@@ -392,6 +395,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
                         padding: const EdgeInsets.only(right: 8),
                         child: _IconChoice(
                           icon: e.value,
+                          label: activityIconName(e.key),
                           color: color,
                           selected: e.key == _iconKey,
                           onTap: () => setState(() {
@@ -428,10 +432,11 @@ class _ActivityEditorState extends State<ActivityEditor> {
                 ],
               ),
               const SizedBox(height: 10),
-              SizedBox(
-                height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
+              // Sized by its pills, so they fit at any text size.
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                child: Row(
                   children: [
                     for (final d in _durations)
                       Padding(
@@ -677,25 +682,39 @@ class _AlertChoice extends StatelessWidget {
 }
 
 class _IconChoice extends StatelessWidget {
-  const _IconChoice({required this.icon, required this.color, required this.selected, required this.onTap});
+  const _IconChoice({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
 
   final IconData icon;
+
+  /// What a screen reader calls it.
+  final String label;
   final Color color;
   final bool selected;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          width: 48,
-          decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.25) : context.k.track,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: selected ? color : Colors.transparent, width: 2),
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            width: 48,
+            decoration: BoxDecoration(
+              color: selected ? color.withValues(alpha: 0.25) : context.k.track,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: selected ? color : Colors.transparent, width: 2),
+            ),
+            child: Icon(icon, size: 22, color: selected ? color : context.k.inkMuted),
           ),
-          child: Icon(icon, size: 22, color: selected ? color : context.k.inkMuted),
         ),
       );
 }

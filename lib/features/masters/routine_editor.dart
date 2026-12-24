@@ -47,6 +47,14 @@ class RoutineEditorScreen extends StatefulWidget {
 class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
   late final MastersController _masters = MastersScope.of(context);
   late final RoutineForm _form = _start();
+
+  /// The routine as it was opened: its name, icon, days and items.
+  late final (String, String?, int?, List<RoutineItemDraft>) _opened = (
+    _form.name.trim(),
+    _form.icon,
+    _form.days,
+    List.of(_form.items),
+  );
   late final _name = TextEditingController(text: _form.name);
   late bool _custom = _form.days != null && !_dayPresets.any((p) => p.$2 == _form.days);
   bool _tried = false;
@@ -59,6 +67,42 @@ class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
     if (row != null) return _masters.routineForm(row);
     final from = widget.from;
     return RoutineForm(name: from?.name ?? '', icon: from?.icon, days: from?.days, items: sortedItems(from?.items ?? []));
+  }
+
+  /// Whether anything differs from how the routine was opened.
+  bool get _changed {
+    final (name, icon, days, items) = _opened;
+    if (_name.text.trim() != name || _form.icon != icon) return true;
+    // No days means every day.
+    if ((_form.days ?? DayMask.everyDay) != (days ?? DayMask.everyDay)) return true;
+    if (_form.items.length != items.length) return true;
+    for (final (i, a) in _form.items.indexed) {
+      final b = items[i];
+      if ((a.id, a.title, a.category, a.icon, a.startMin, a.minutes, a.note, a.alertBefore) !=
+          (b.id, b.title, b.category, b.icon, b.startMin, b.minutes, b.note, b.alertBefore)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Asks before Back throws away what isn't saved.
+  Future<void> _leave() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(_isNew ? 'Discard this routine?' : 'Discard your changes?'),
+        content: Text(_isNew ? "Its name and items aren't saved yet." : "What you changed isn't saved yet."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep editing')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard', style: TextStyle(color: KColors.danger)),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) Navigator.pop(context);
   }
 
   @override
@@ -77,11 +121,17 @@ class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
       startMin: last == null ? 7 * 60 : (last.endMin + 15) % 1440 ~/ 5 * 5,
     );
     if (got == null || !mounted) return;
-    setState(() {
-      if (index != null) items.removeAt(index);
-      if (got.item case final i?) items.add(i);
-      _form.items = sortedItems(items);
-    });
+    final edited = got.item;
+    // Remove in the sheet works as a swipe does, with Undo.
+    if (edited == null) {
+      if (index != null) _remove(index);
+      return;
+    }
+    setState(() => _form.items = sortedItems([
+          for (final (i, x) in items.indexed)
+            if (i != index) x,
+          edited,
+        ]));
   }
 
   void _remove(int index) {
@@ -110,7 +160,15 @@ class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
     HapticFeedback.mediumImpact();
     final nav = Navigator.of(context);
     final route = ModalRoute.of(context);
-    await _masters.saveRoutineForm(widget.routineId, _form);
+    try {
+      await _masters.saveRoutineForm(widget.routineId, _form);
+    } catch (_) {
+      // Nothing was saved, and Save can be tapped again.
+      if (mounted) showKSnack(context, "Couldn't save the routine", icon: Icons.error_outline_rounded);
+      return;
+    } finally {
+      _saving = false;
+    }
     if (!mounted || !(route?.isCurrent ?? false)) return;
     showKSnack(context, '${_isNew ? 'Saved' : 'Updated'} ${_form.name.trim()}', icon: Icons.view_day_rounded);
     nav.pop();
@@ -164,9 +222,8 @@ class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
               maxLength: routineNameMaxLength,
               textCapitalization: TextCapitalization.sentences,
               style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w600),
-              onChanged: (_) {
-                if (_tried) setState(() {});
-              },
+              // Rebuilt as you type, for the error and for asking before Back.
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 border: InputBorder.none,
                 counterText: '',
@@ -190,7 +247,7 @@ class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
                   for (final e in activityIcons.entries)
                     _IconPick(
                       icon: e.value,
-                      label: e.key,
+                      label: activityIconName(e.key),
                       selected: _form.icon == e.key,
                       onTap: () => setState(() => _form.icon = e.key),
                     ),
@@ -240,7 +297,13 @@ class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
         ),
       ),
       const SizedBox(height: 16),
-      InterviewLabel(items.isEmpty ? 'Items' : 'Items · ${routineSummary(items)}'),
+      const InterviewLabel('Items'),
+      // The summary has a line of its own, so the label is never cut.
+      if (items.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(left: 6, bottom: 8),
+          child: Text(routineSummary(items), style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+        ),
       GlassCard(
         padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
         child: Column(
@@ -293,14 +356,22 @@ class _RoutineEditorScreenState extends State<RoutineEditorScreen> {
         ],
       ),
     ];
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: AmbientBackground(
-        child: ListView(
-          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsets.fromLTRB(16, pad.top + 12, 16, pad.bottom + 40),
-          children: children,
+    // Back, the header's or the phone's, asks first when something isn't
+    // saved. Save and Delete close the page themselves.
+    return PopScope(
+      canPop: !_changed,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: AmbientBackground(
+          child: ListView(
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(16, pad.top + 12, 16, pad.bottom + 40),
+            children: children,
+          ),
         ),
       ),
     );

@@ -135,7 +135,7 @@ class _WaterEntrySheetState extends State<_WaterEntrySheet> {
                     Text(sizes.labelFor(_ml), style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
                     Row(
                       children: [
-                        _Round(Icons.remove_rounded, () => _setMl(_ml - 50)),
+                        _Round(Icons.remove_rounded, 'Less water', () => _setMl(_ml - 50)),
                         Expanded(
                           child: Center(
                             child: Text.rich(TextSpan(children: [
@@ -146,7 +146,7 @@ class _WaterEntrySheetState extends State<_WaterEntrySheet> {
                             ])),
                           ),
                         ),
-                        _Round(Icons.add_rounded, () => _setMl(_ml + 50)),
+                        _Round(Icons.add_rounded, 'More water', () => _setMl(_ml + 50)),
                       ],
                     ),
                   ],
@@ -172,13 +172,13 @@ class _WaterEntrySheetState extends State<_WaterEntrySheet> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              // A long name of your own shrinks to fit the sheet.
+              // A long name of your own goes onto more lines.
               for (final s in sizes.visible)
                 PillButton(
-                  label: '${s.name} · ${s.ml}',
+                  label: s.label,
                   color: KColors.water,
                   filled: s.ml == _ml,
-                  fit: true,
+                  wrap: true,
                   onTap: () => _setMl(s.ml),
                 ),
             ],
@@ -248,19 +248,33 @@ class _WaterEntrySheetState extends State<_WaterEntrySheet> {
 }
 
 class _Round extends StatelessWidget {
-  const _Round(this.icon, this.onTap);
+  const _Round(this.icon, this.label, this.onTap);
 
   final IconData icon;
+
+  /// What it does, such as "More water": its tooltip and what TalkBack reads.
+  final String label;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: context.k.track,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
+  Widget build(BuildContext context) => Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: Semantics(
+          container: true,
+          button: true,
+          label: label,
           onTap: onTap,
-          child: Padding(padding: const EdgeInsets.all(10), child: Icon(icon, size: 20, color: context.k.ink)),
+          excludeSemantics: true,
+          child: Material(
+            color: context.k.track,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: Padding(padding: const EdgeInsets.all(10), child: Icon(icon, size: 20, color: context.k.ink)),
+            ),
+          ),
         ),
       );
 }

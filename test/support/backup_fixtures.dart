@@ -11,6 +11,7 @@ import 'package:ojastrack/data/photo_store.dart';
 import 'package:ojastrack/data/repositories.dart';
 import 'package:ojastrack/data/rows.dart';
 import 'package:ojastrack/domain/body_types.dart';
+import 'package:ojastrack/domain/food_estimate.dart' show FoodCategory;
 import 'package:ojastrack/domain/interview_types.dart';
 import 'package:ojastrack/domain/prep_types.dart';
 import 'package:ojastrack/domain/profile_enums.dart';
@@ -197,7 +198,7 @@ Future<String> fillEverything(OjasDatabase db) async {
   final chilla = await db.into(db.foodItems).insertReturning(FoodItemsCompanion.insert(
         name: 'Moong dal chilla',
         aliases: const Value('cheela, pesarattu'),
-        category: const Value('dish'),
+        category: const Value(FoodCategory.dishes),
         protein: 9.5,
         carbs: const Value(22),
         fat: const Value(4),

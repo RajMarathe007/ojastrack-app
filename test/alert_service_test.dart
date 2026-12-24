@@ -557,9 +557,16 @@ void main() {
     await tester.tap(find.text('new'));
     await settle(tester);
     await tester.enterText(find.byType(TextField).first, 'Gym');
-    await tester.scrollUntilVisible(find.text('Usual · 5 min'), 200,
+    // What the title brings in first: its type, and a note that it overlaps
+    // the reminder, taller or shorter by the hour (late in the evening it
+    // has no other time to offer). Both move the alert choices down.
+    await settle(tester);
+    final thirty = find.text('30 min');
+    await tester.scrollUntilVisible(thirty, 200,
         scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first);
-    await tester.tap(find.text('30 min'));
+    await settle(tester);
+    expect(find.text('Usual · 5 min'), findsOneWidget);
+    await tester.tap(thirty);
     await settle(tester);
     expect(find.textContaining(', 30 min before.'), findsOneWidget);
     await tester.tap(find.text('Add to plan'));

@@ -13,7 +13,7 @@ import '../../domain/training_types.dart';
 import 'masters_controller.dart';
 
 /// The fields of the exercise editor that can be wrong.
-enum ExerciseField { name, aliases, muscle }
+enum ExerciseField { name, aliases, muscle, notes }
 
 /// An exercise as the editor holds it.
 class ExerciseForm {
@@ -60,15 +60,16 @@ class ExerciseForm {
   }
 
   /// A new exercise of yours to start from [e]: its measure, muscles,
-  /// figure and targets, called "Plank (copy)" for Plank.
+  /// figure and targets, called "Plank (copy)" for Plank. Its other names
+  /// stay with [e], which already goes by them.
   factory ExerciseForm.copyOf(ExerciseEntry e) {
     final form = ExerciseForm.of(e)
       ..name = copyName(e.name)
-      ..hidden = false;
+      ..hidden = false
+      ..aliases = '';
     if (e.builtin case final b?) {
       final work = e.muscles;
       form
-        ..aliases = ''
         ..main = {...work.primary}
         ..helping = work.secondary.difference(work.primary)
         ..movesLike = b.name;
@@ -115,6 +116,8 @@ class ExerciseForm {
   /// What is wrong, by field; empty when it can be saved. A name, or an
   /// other name, that another exercise in [book] (not the one with [id])
   /// already goes by is refused, and one of yours needs a muscle group.
+  /// Lengths are of the text as it is kept (other names get ", " between
+  /// them), counted as the database counts them: an emoji takes two.
   Map<ExerciseField, String> problems(ExerciseBook book, {String? id, bool builtin = false}) {
     final out = <ExerciseField, String>{};
     if (!builtin) {
@@ -137,6 +140,13 @@ class ExerciseForm {
         out[ExerciseField.aliases] = '${other.name} already goes by "$a"';
         break;
       }
+    }
+    if ((commaText(commaList(aliases)) ?? '').length > exerciseAliasesMaxLength) {
+      out[ExerciseField.aliases] = 'At most $exerciseAliasesMaxLength letters in all';
+    }
+    // A built-in one's notes can't be changed here.
+    if (!builtin && notes.trim().length > exerciseNotesMaxLength) {
+      out[ExerciseField.notes] = 'At most $exerciseNotesMaxLength letters';
     }
     return out;
   }
@@ -170,15 +180,21 @@ class ExerciseForm {
     );
   }
 
-  /// Nothing differs from the built-in exercise [b] as the app has it.
+  /// Nothing differs from the built-in exercise [b] as the app has it, and
+  /// it isn't hidden. Judged by sameAsBuiltinExercise, as the Exercises
+  /// list judges whether an exercise is changed.
   bool sameAs(ExerciseInfo b) =>
       !hidden &&
-      commaList(aliases).isEmpty &&
-      notes.trim().isEmpty &&
-      sets == b.sets &&
-      (b.kind == ExerciseKind.timed ? seconds == b.seconds : reps == b.reps) &&
-      restSec == b.restSec &&
-      (stepKg - b.stepKg).abs() < 1e-9;
+      sameAsBuiltinExercise(
+        b,
+        sets: sets,
+        reps: reps,
+        seconds: seconds,
+        restSec: restSec,
+        stepKg: stepKg,
+        aliases: aliases,
+        notes: notes,
+      );
 }
 
 /// Writes that change exercises.

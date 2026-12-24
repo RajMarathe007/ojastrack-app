@@ -122,36 +122,63 @@ class RoutineApplySheet extends StatefulWidget {
 }
 
 class _RoutineApplySheetState extends State<RoutineApplySheet> {
+  late final OjasClock _clock = ClockScope.of(context);
   late int _mask = widget.days == null || widget.days == 0 ? DayMask.everyDay : widget.days!;
   bool _custom = false;
   bool _once = false;
-  late DateTime _day = dayOf(ClockScope.of(context).now);
+  late DateTime _day = dayOf(_clock.now);
   bool _leaveOut = false;
+
+  /// On today's date alone, items whose time has passed would show as
+  /// missed at once, so they are left out unless you keep them.
+  bool _leavePassed = true;
   bool _adding = false;
 
   @override
   void initState() {
     super.initState();
     _custom = !_dayPresets.any((p) => p.$2 == _mask);
+    // Which items' time today has passed changes as the minutes go by.
+    _clock.minutes.addListener(_onMinute);
   }
+
+  @override
+  void dispose() {
+    _clock.minutes.removeListener(_onMinute);
+    super.dispose();
+  }
+
+  void _onMinute() => setState(() {});
 
   RoutineTarget get _target => _once ? RoutineTarget.once(dateKey(_day)) : RoutineTarget.days(_mask);
 
   Future<void> _apply(RoutineApplyPlan plan) async {
-    final count = plan.activities(leaveOutClashes: _leaveOut).length;
+    final leavePassed = _once && _leavePassed;
+    final count = plan.activities(leaveOutClashes: _leaveOut, leaveOutPassed: leavePassed).length;
     if (count == 0 || _adding) return;
     _adding = true;
     HapticFeedback.mediumImpact();
     final today = TodayScope.of(context);
     final nav = Navigator.of(context);
     final route = ModalRoute.of(context);
-    final added = await applyRoutinePlan(today, plan, leaveOutClashes: _leaveOut);
+    final List<String> ids;
+    try {
+      ids = await applyRoutinePlan(today, plan, leaveOutClashes: _leaveOut, leaveOutPassed: leavePassed);
+    } catch (_) {
+      // They go in one write, so nothing was added, and Add can be tapped
+      // again.
+      _adding = false;
+      if (mounted) showKSnack(context, "Couldn't add the routine", icon: Icons.error_outline_rounded);
+      return;
+    }
     if (!mounted || !(route?.isCurrent ?? false)) return;
-    final where = _once ? 'on ${fmtShortDate(_day)}' : DayMask.describe(_mask).toLowerCase().replaceFirst('only ', 'on ');
+    final where = _once ? 'on ${fmtShortDate(_day)}' : DayMask.phrase(_mask);
     showKSnack(
       context,
-      added == 1 ? 'Added 1 activity, $where' : 'Added $added activities, $where',
+      ids.length == 1 ? 'Added 1 activity, $where' : 'Added ${ids.length} activities, $where',
       icon: Icons.event_available_rounded,
+      // Takes back exactly what this added, and nothing else.
+      onAction: () => today.deleteActivities(ids),
     );
     nav.pop();
   }
@@ -160,10 +187,22 @@ class _RoutineApplySheetState extends State<RoutineApplySheet> {
   Widget build(BuildContext context) {
     final k = context.k;
     final ctrl = TodayScope.of(context);
-    final today = dayOf(ClockScope.of(context).now);
-    final plan = planRoutineApply(widget.items, ctrl.activities, _target, today: dateKey(today));
+    final now = _clock.now;
+    final today = dayOf(now);
+    final plan = planRoutineApply(
+      widget.items,
+      ctrl.activities,
+      _target,
+      today: dateKey(today),
+      nowMin: now.hour * 60 + now.minute,
+    );
     final clashing = plan.clashing;
-    final count = plan.activities(leaveOutClashes: _leaveOut).length;
+    // Today's items whose time has passed: on days, the ones added start
+    // next time; on today's date alone, they can be left out.
+    final passed = _once
+        ? plan.passed
+        : [for (final a in plan.chosen(leaveOutClashes: _leaveOut)) if (a.passedToday) a];
+    final count = plan.activities(leaveOutClashes: _leaveOut, leaveOutPassed: _once && _leavePassed).length;
     final tomorrow = today.add(const Duration(days: 1));
     final otherDay = _day != today && _day != tomorrow;
     return Column(
@@ -177,9 +216,7 @@ class _RoutineApplySheetState extends State<RoutineApplySheet> {
             children: [
               Expanded(
                 child: Text(
-                  'Add ${widget.name} to your plan',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  'Add to your plan',
                   style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
@@ -196,6 +233,10 @@ class _RoutineApplySheetState extends State<RoutineApplySheet> {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
             children: [
+              // The routine's name scrolls with the rest, so a long one is
+              // never cut short.
+              Text(widget.name, style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
               Text(
                 'Adds activities to your plan; nothing you already have changes.',
                 style: context.text.bodySmall?.copyWith(color: k.inkMuted),
@@ -272,7 +313,22 @@ class _RoutineApplySheetState extends State<RoutineApplySheet> {
               else if (_custom)
                 DayToggles(mask: _mask, color: KColors.routine, onChanged: (m) => setState(() => _mask = m)),
               const SizedBox(height: 14),
-              _Preview(plan: plan),
+              _Preview(plan: plan, passed: passed, once: _once),
+              if (_once && passed.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ChoicePill(
+                    label: passed.length == 1
+                        ? 'Leave out the earlier one'
+                        : 'Leave out the ${passed.length} earlier ones',
+                    icon: Icons.filter_alt_rounded,
+                    color: KColors.routine,
+                    selected: _leavePassed,
+                    onTap: () => setState(() => _leavePassed = !_leavePassed),
+                  ),
+                ),
+              ],
               if (clashing.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 _Clashes(adds: clashing),
@@ -322,9 +378,13 @@ class _RoutineApplySheetState extends State<RoutineApplySheet> {
 
 /// What applying would add, and what it leaves out.
 class _Preview extends StatelessWidget {
-  const _Preview({required this.plan});
+  const _Preview({required this.plan, required this.passed, required this.once});
 
   final RoutineApplyPlan plan;
+
+  /// The adds whose time today has passed, and whether they go on one date.
+  final List<RoutineAdd> passed;
+  final bool once;
 
   @override
   Widget build(BuildContext context) {
@@ -333,6 +393,8 @@ class _Preview extends StatelessWidget {
       final shown = [for (final i in items.take(4)) i.title];
       return items.length > 4 ? '${shown.join(', ')} and ${items.length - 4} more' : shown.join(', ');
     }
+
+    final earlier = names([for (final a in passed) a.item]);
 
     return GlassCard(
       radius: 18,
@@ -374,6 +436,19 @@ class _Preview extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text('and ${plan.adds.length - 8} more', style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+            ),
+          if (passed.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                switch ((once, passed.length)) {
+                  (true, 1) => '1 is earlier today and would show as missed: $earlier.',
+                  (true, final n) => '$n are earlier today and would show as missed: $earlier.',
+                  (false, 1) => '1 starts next time, as its time today has passed.',
+                  (false, final n) => '$n start next time, as their time today has passed.',
+                },
+                style: context.text.bodySmall?.copyWith(color: k.inkMuted),
+              ),
             ),
           if (plan.existing.isNotEmpty)
             Padding(
@@ -473,6 +548,7 @@ const _alerts = <(String, int?)>[
   ('10 min', 10),
   ('15 min', 15),
   ('30 min', 30),
+  ('1 hour', 60),
   ('Off', -1),
 ];
 
@@ -494,15 +570,12 @@ class _RoutineItemSheetState extends State<RoutineItemSheet> {
   late int _start = widget.item?.startMin ?? widget.startMin ?? 8 * 60;
   late int _minutes = widget.item?.minutes ?? 30;
   late int? _alert = widget.item?.alertBefore;
-  bool _touched = false;
+
+  /// Fields picked by hand, which smart entry and type chips leave alone;
+  /// all of them on an item being edited.
+  late bool _touchedCategory = !_isNew, _touchedIcon = !_isNew, _touchedMinutes = !_isNew, _touchedAlert = !_isNew;
 
   bool get _isNew => widget.item == null;
-
-  @override
-  void initState() {
-    super.initState();
-    _touched = !_isNew;
-  }
 
   @override
   void dispose() {
@@ -514,34 +587,41 @@ class _RoutineItemSheetState extends State<RoutineItemSheet> {
   ActivityTypeBook get _types => MastersScope.maybeOf(context)?.activityTypeBook ?? ActivityTypeBook.builtIn;
 
   void _onTitle(String text) {
-    // Smart entry, as in the activity editor, until a field is picked by hand.
+    // Smart entry, as in the activity editor: each field follows the title
+    // until it is picked by hand.
     final hit = _types.match(text);
+    final g = hit == null ? guessActivity(text) : null;
     setState(() {
-      if (_touched) return;
+      // A type's own alert goes with it: a title that no longer matches the
+      // type is back to the usual alert.
+      if (!_touchedAlert) _alert = hit?.alertBefore;
       if (hit != null) {
-        _category = hit.category;
-        _icon = hit.iconKey;
-        _minutes = hit.minutes;
-        _alert = hit.alertBefore ?? _alert;
+        if (!_touchedCategory) _category = hit.category;
+        if (!_touchedIcon) _icon = hit.iconKey;
+        if (!_touchedMinutes) _minutes = hit.minutes;
         return;
       }
-      final g = guessActivity(text);
       if (g == null) return;
-      _category = g.category;
-      _icon = g.iconKey;
-      _minutes = g.durationMin;
+      if (!_touchedCategory) _category = g.category;
+      if (!_touchedIcon) _icon = g.iconKey.isEmpty ? null : g.iconKey;
+      if (!_touchedMinutes) _minutes = g.durationMin;
     });
   }
 
+  /// Picking a type fills in what you haven't picked by hand, and the note
+  /// if it is empty. What it fills in stays, whatever the title becomes.
   void _pickType(ActivityTypeEntry t) {
     HapticFeedback.selectionClick();
     setState(() {
       _title.text = t.name;
-      _category = t.category;
-      _icon = t.iconKey;
-      _minutes = t.minutes;
-      _alert = t.alertBefore;
-      if (t.note case final n?) _note.text = n.length > routineItemNoteMaxLength ? n.substring(0, routineItemNoteMaxLength) : n;
+      if (!_touchedCategory) _category = t.category;
+      if (!_touchedIcon) _icon = t.iconKey;
+      if (!_touchedMinutes) _minutes = t.minutes;
+      if (!_touchedAlert) _alert = t.alertBefore;
+      _touchedCategory = _touchedIcon = _touchedMinutes = _touchedAlert = true;
+      if (t.note case final n? when _note.text.trim().isEmpty) {
+        _note.text = n.length > routineItemNoteMaxLength ? n.substring(0, routineItemNoteMaxLength) : n;
+      }
     });
   }
 
@@ -549,6 +629,11 @@ class _RoutineItemSheetState extends State<RoutineItemSheet> {
     final title = _title.text.trim();
     if (title.isEmpty) {
       showKSnack(context, 'Give it a title', icon: Icons.edit_rounded);
+      return;
+    }
+    // Measured as the database does, so emoji count twice.
+    if (title.length > routineItemTitleMaxLength) {
+      showKSnack(context, 'At most $routineItemTitleMaxLength letters', icon: Icons.edit_rounded);
       return;
     }
     HapticFeedback.mediumImpact();
@@ -624,13 +709,21 @@ class _RoutineItemSheetState extends State<RoutineItemSheet> {
               ),
               if (_isNew && _title.text.isEmpty && types.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final t in types)
-                      PillButton(label: t.name, color: t.category.color, onTap: () => _pickType(t)),
-                  ],
+                // One row that scrolls sideways, as in the activity editor,
+                // so a long name fits and the sheet stays short however
+                // many types you have.
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
+                  child: Row(
+                    children: [
+                      for (final t in types)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: PillButton(label: t.name, color: t.category.color, onTap: () => _pickType(t)),
+                        ),
+                    ],
+                  ),
                 ),
               ],
               const MasterFieldLabel('Category'),
@@ -646,7 +739,7 @@ class _RoutineItemSheetState extends State<RoutineItemSheet> {
                       selected: c == _category,
                       onTap: () => setState(() {
                         _category = c;
-                        _touched = true;
+                        _touchedCategory = true;
                       }),
                     ),
                 ],
@@ -663,12 +756,12 @@ class _RoutineItemSheetState extends State<RoutineItemSheet> {
                         child: Semantics(
                           button: true,
                           selected: e.key == _icon,
-                          label: e.key,
+                          label: activityIconName(e.key),
                           child: GestureDetector(
                             onTap: () => setState(() {
                               HapticFeedback.selectionClick();
                               _icon = e.key;
-                              _touched = true;
+                              _touchedIcon = true;
                             }),
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 220),
@@ -719,10 +812,11 @@ class _RoutineItemSheetState extends State<RoutineItemSheet> {
                 min: 5,
                 max: 600,
                 format: (v) => fmtMins(v.round()),
+                typeUnit: 'min',
                 color: color,
                 onChanged: (v) => setState(() {
                   _minutes = v.round();
-                  _touched = true;
+                  _touchedMinutes = true;
                 }),
               ),
               MasterQuickPicks(
@@ -732,7 +826,7 @@ class _RoutineItemSheetState extends State<RoutineItemSheet> {
                 color: color,
                 onPick: (v) => setState(() {
                   _minutes = v;
-                  _touched = true;
+                  _touchedMinutes = true;
                 }),
               ),
               const MasterFieldLabel('Alert'),
@@ -746,7 +840,10 @@ class _RoutineItemSheetState extends State<RoutineItemSheet> {
                       icon: v == -1 ? Icons.notifications_off_rounded : null,
                       color: color,
                       selected: _alert == v,
-                      onTap: () => setState(() => _alert = v),
+                      onTap: () => setState(() {
+                        _alert = v;
+                        _touchedAlert = true;
+                      }),
                     ),
                 ],
               ),

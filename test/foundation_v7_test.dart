@@ -30,13 +30,23 @@ void main() {
       'job_applications',
       'interview_rounds',
       'weekly_reviews',
+      // and the Masters tables of version 8
+      'foods',
+      'saved_meal_parts',
+      'custom_exercises',
+      'activity_types',
+      'routines',
+      'routine_items',
+      'water_presets',
     ]) {
       await d.customStatement('DROP TABLE $t');
     }
+    // saved_meals as version 6 had it, without a picture.
+    await d.customStatement('ALTER TABLE saved_meals DROP COLUMN picture');
     await d.customStatement('PRAGMA user_version = 6');
     await d.close();
 
-    d = OjasDatabase(NativeDatabase(file)); // migrates 6 → 7
+    d = OjasDatabase(NativeDatabase(file)); // migrates 6 → 7 → 8
     addTearDown(d.close);
     expect((await d.select(d.waterLogs).getSingle()).ml, 300);
     final app = await d.into(d.jobApplications).insertReturning(

@@ -131,10 +131,11 @@ class _ExercisePickerState extends State<_ExercisePicker> {
                 ),
               ),
               const SizedBox(height: 10),
-              SizedBox(
-                height: 38,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
+              // As tall as the pills need, so large text isn't cut.
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                child: Row(
                   children: [
                     for (final m in [null, ...Muscle.values])
                       Padding(
@@ -274,6 +275,7 @@ class _ExerciseEditorState extends State<_ExerciseEditor> {
                         min: 5,
                         max: 7200,
                         format: (v) => fmtSeconds(v.round()),
+                        typeUnit: 's',
                         onChanged: (v) => setState(() => _e = e.copyWith(seconds: v.round())),
                       )
                     : ValueStepper(
@@ -420,6 +422,7 @@ class _SetEditorState extends State<_SetEditor> {
               min: 5,
               max: 7200,
               format: (v) => fmtSeconds(v.round()),
+              typeUnit: 's',
               onChanged: (v) => setState(() => _seconds = v.round()),
             )
           else

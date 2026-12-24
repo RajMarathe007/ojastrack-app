@@ -16,11 +16,18 @@ import 'food_book.dart';
 import 'food_estimate.dart';
 import 'prep_types.dart';
 import 'training_types.dart';
+import 'water_sizes.dart';
 
 // ---- Amounts people say ----
+//
+// A water size is what the water sizes say it is ("a mug" is your Mug);
+// these are for the words no size goes by, and match the built-in sizes.
 
 /// A glass of water, in ml.
 const glassMl = 250;
+
+/// A small glass, in ml.
+const smallGlassMl = 150;
 
 /// A bottle of water (the usual one-litre bottle), in ml.
 const bottleMl = 1000;
@@ -67,7 +74,7 @@ class VoiceContext {
     this.usualWaterMl = glassMl,
     this.foods,
     this.exerciseBook,
-    this.waterSizes = const [],
+    this.waterSizes,
   });
 
   static const empty = VoiceContext();
@@ -96,11 +103,12 @@ class VoiceContext {
   /// the library. Null means the library as the app has it.
   final ExerciseBook? exerciseBook;
 
-  /// Your water sizes as you might say them, with their amounts: the names
-  /// of the sizes you made or changed, and the words you gave any of them
-  /// ("steel bottle", 750). They are listened for before the built-in
-  /// words, which keep their own amounts ("a glass" is 250 ml).
-  final List<(String, int)> waterSizes;
+  /// Your water sizes: a size said by its name or a word you gave it ("a
+  /// mug", "my steel bottle", "a flask") is its amount there, hidden sizes
+  /// too, as the Log water sheet has it. Null means the built-in sizes as
+  /// the app has them. Words no size goes by keep their usual amounts ("a
+  /// cup" is 200 ml).
+  final WaterSizeBook? waterSizes;
 }
 
 // ---- What was understood ----
@@ -240,7 +248,7 @@ final class MealItem {
       case null:
         if (meal != null) return a == 1 ? name : '$q × $name';
         if (!countable) return '$q ${many ? 'servings' : 'serving'} of $name';
-        return '$q ${many ? pluralOf(name) : name}';
+        return '$q ${many ? pluralOf(name) : _one}';
       case 'g' || 'ml':
         return '$q $unit $name';
       case 'kg':
@@ -253,6 +261,15 @@ final class MealItem {
         final what = _containers.contains(u) && countable && food != null ? pluralOf(name) : name;
         return '$q $units of $what';
     }
+  }
+
+  /// One of it, in words: one of a food the list calls by its plural
+  /// ("dates", "almonds") is a "date", an "almond".
+  String get _one {
+    final f = food;
+    if (f == null || name != f.name.toLowerCase()) return name;
+    final piece = builtInPieceWord(f);
+    return pluralOf(piece) == name ? piece : name;
   }
 
   @override
@@ -477,14 +494,12 @@ String fmtAmount(double v) {
   return _kg(v);
 }
 
-/// Foods ending in "o" that take "-es"; the rest take "-s" (momos, burritos).
-const _esAfterO = {'potato', 'tomato', 'mango'};
-
-/// "egg" → "eggs", "masala dosa" → "masala dosas", "sandwich" → "sandwiches".
+/// "egg" → "eggs", "masala dosa" → "masala dosas", "sandwich" → "sandwiches",
+/// "potato" → "potatoes" but "momo" → "momos" (see [esAfterO]).
 String pluralOf(String name) {
   if (name.endsWith('s')) return name;
   if (RegExp(r'(?:ch|sh|x)$').hasMatch(name)) return '${name}es';
-  if (name.endsWith('o')) return _esAfterO.contains(name.split(' ').last) ? '${name}es' : '${name}s';
+  if (name.endsWith('o')) return esAfterO.contains(name.split(' ').last) ? '${name}es' : '${name}s';
   if (RegExp(r'[^aeiou]y$').hasMatch(name)) return '${name.substring(0, name.length - 1)}ies';
   return '${name}s';
 }
@@ -821,6 +836,11 @@ final _waterWord = RegExp('\\b(?:$_waterNames)\\b');
 final _drinkVerb = RegExp(r'\b(?:drank|drink|drinking|drunk|had|sipped|gulped|finished)\b');
 final _waterAmount = RegExp(r'\b(\d+(?:\.\d+)?) (?:(small|big|large|full|tall|medium) )?'
     r'(ml|litre|glass(?:es)?|bottles?|cups?|mugs?|sips?|tumblers?)\b');
+
+/// A count of glasses, bottles, cups or mugs that ends the text, before
+/// what each holds: the "2 glasses of " in "2 glasses of 250 ml", or "2
+/// steel bottles of ".
+final _waterCount = RegExp(r'\b(\d+(?:\.\d+)?) (?:[a-z]+ )?(?:glass(?:es)?|bottles?|cups?|mugs?|tumblers?) of $');
 final _waterNoise = RegExp(r'\b(?:\d+(?:\.\d+)?|drank|drink|drinking|drunk|had|have|sipped|gulped|finished|of|a|an|'
     r'my|i|some|more|another|small|big|large|full|tall|medium|ml|litre|glass|glasses|bottle|bottles|cup|cups|mug|'
     r'mugs|sip|sips|tumbler|tumblers|cold|warm|hot|plain|fresh|full|whole)\b');
@@ -938,29 +958,29 @@ class _Parser {
   _Parser(this.ctx)
       : _foods = (ctx.foods ?? FoodBook.builtIn).matchers(normalizeSpeech),
         _yourFoods = (ctx.foods ?? FoodBook.builtIn).yourMatchers(normalizeSpeech),
-        _acts = [for (final a in ctx.activities) (a, normalizeSpeech(a))],
-        _tracks = [for (final t in ctx.tracks) (t, normalizeSpeech(t))],
+        // A name with nothing left once tidied (one written in another
+        // script) would be found in every clause, so it is left out.
+        _acts = [
+          for (final a in ctx.activities)
+            if (normalizeSpeech(a) case final key when key.isNotEmpty) (a, key),
+        ],
+        _tracks = [
+          for (final t in ctx.tracks)
+            if (normalizeSpeech(t) case final key when key.isNotEmpty) (t, key),
+        ],
         _book = ctx.exerciseBook ?? ExerciseBook.builtIn,
         _exs = [
-          for (final e in ctx.exercises) (e, normalizeSpeech(e)),
+          for (final e in ctx.exercises)
+            if (normalizeSpeech(e) case final key when key.isNotEmpty) (e, key),
           // Your exercises and the other names you gave any exercise.
           for (final (name, words) in ctx.exerciseBook?.spokenNames ?? const <(String, String)>[])
             if (normalizeSpeech(words) case final key when key.isNotEmpty) (name, key),
         ]..sort((a, b) => b.$2.length.compareTo(a.$2.length)),
-        _meals = [for (final m in ctx.meals) (m, normalizeSpeech(m.name))]
-          ..sort((a, b) => b.$2.length.compareTo(a.$2.length)),
-        _sizes = [
-          for (final (words, ml) in ctx.waterSizes)
-            if (normalizeSpeech(words) case final key when key.isNotEmpty && ml > 0)
-              (
-                key,
-                ml,
-                // A count may come first ("2 steel bottles"); a size word
-                // just before it ("a big flask") makes it another drink.
-                RegExp('(?:\\b(\\d+(?:\\.\\d+)?) )?(?<!\\b(?:small|big|large|tall|medium) )'
-                    '\\b${RegExp.escape(key)}(?:e?s)?\\b'),
-              ),
-        ]..sort((a, b) => b.$1.length.compareTo(a.$1.length)) {
+        _meals = [
+          for (final m in ctx.meals)
+            if (normalizeSpeech(m.name) case final key when key.isNotEmpty) (m, key),
+        ]..sort((a, b) => b.$2.length.compareTo(a.$2.length)),
+        _sizes = _sizesOf(ctx.waterSizes ?? WaterSizeBook.builtIn) {
     final book = ctx.foods ?? FoodBook.builtIn;
     _names = [
       for (final (_, n) in _acts) n,
@@ -992,9 +1012,26 @@ class _Parser {
   final List<(String, String)> _exs;
   final List<(KnownMeal, String)> _meals;
 
-  /// Your water sizes by what you might say, longest first, with their
+  /// The water sizes by what you might say, longest first, with their
   /// amounts and how to find them in a clause.
   final List<(String, int, RegExp)> _sizes;
+
+  /// What [sizes] go by, said, each once: the first size to go by it.
+  static List<(String, int, RegExp)> _sizesOf(WaterSizeBook sizes) {
+    final heard = <String>{};
+    return [
+      for (final (words, ml) in sizes.spoken)
+        if (normalizeSpeech(words) case final key when key.isNotEmpty && ml > 0 && heard.add(key))
+          (
+            key,
+            ml,
+            // A count may come first ("2 steel bottles"); a size word just
+            // before it ("a big flask") makes it another drink.
+            RegExp('(?:\\b(\\d+(?:\\.\\d+)?) )?(?<!\\b(?:small|big|large|tall|medium) )'
+                '\\b${RegExp.escape(key)}(?:e?s)?\\b'),
+          ),
+    ]..sort((a, b) => b.$1.length.compareTo(a.$1.length));
+  }
 
   /// Every name from your day, longest first.
   late final List<String> _names;
@@ -1254,7 +1291,7 @@ class _Parser {
     return null;
   }
 
-  /// One of your water sizes in [c], with the amount it comes to: "2 steel
+  /// A water size said in [c], with the amount it comes to: "2 steel
   /// bottles" is twice the bottle. Null when none is said.
   ({int ml, int start, int end})? _yourSize(String c) {
     for (final (_, ml, re) in _sizes) {
@@ -1267,13 +1304,20 @@ class _Parser {
     return null;
   }
 
-  /// The amount of water in [c]: one of your sizes ("my flask"), else "2
-  /// glasses", "1.5 litre", "300", "a small bottle".
+  /// The amount of water in [c]: "1.5 litre" or "500 ml", whatever it came
+  /// in, that much in each of a count said before it ("2 glasses of 250
+  /// ml" is 500 ml); else a water size ("a mug", "my flask", "2 glasses");
+  /// else "a tall glass", "300".
   int? _waterMl(String c) {
-    if (_yourSize(c) case final size?) return size.ml;
-    final m = _waterAmount.firstMatch(c);
+    final amounts = _waterAmount.allMatches(c).toList();
+    final measured = amounts.where((a) => a[3] == 'ml' || a[3] == 'litre').firstOrNull;
+    if (measured == null) {
+      if (_yourSize(c) case final size?) return size.ml;
+    }
+    final m = measured ?? amounts.firstOrNull;
     if (m != null) {
-      final n = double.parse(m[1]!);
+      final count = measured == null ? null : _waterCount.firstMatch(c.substring(0, measured.start));
+      final n = double.parse(m[1]!) * double.parse(count?[1] ?? '1');
       final size = m[2];
       final small = size == 'small', big = size == 'big' || size == 'large' || size == 'tall';
       final unit = m[3]!;
@@ -1282,7 +1326,7 @@ class _Parser {
           : unit == 'litre'
               ? 1000
               : unit.startsWith('glass')
-                  ? (small ? 200 : big ? 350 : glassMl)
+                  ? (small ? smallGlassMl : big ? 350 : glassMl)
                   : unit.startsWith('bottle')
                       ? (small ? smallBottleMl : bottleMl)
                       : unit.startsWith('cup')
@@ -1549,23 +1593,61 @@ class _Parser {
       items.add(MealItem.ofMeal(meal, amount: _qty(m[1])));
       t = t.replaceRange(m.start, m.end, ' , ');
     }
-    for (final seg in t.split(RegExp(r'\bwith\b|\bplus\b|,'))) {
-      items.addAll(_foodsInSegment(seg, eat: eat));
+    // Your foods whose names hold "with", "plus" or a comma ("curd with
+    // sugar") stay whole.
+    final whole = <String>[];
+    var parts = t;
+    for (final (re, _) in _yourFoods) {
+      parts = parts.replaceAllMapped(re, (m) {
+        if (!_mealJoin.hasMatch(m[0]!)) return m[0]!;
+        whole.add(m[0]!);
+        return ' §${whole.length - 1}§ ';
+      });
+    }
+    for (final seg in parts.split(_mealJoin)) {
+      final s = seg.replaceAllMapped(RegExp(r'§(\d+)§'), (m) => whole[int.parse(m[1]!)]);
+      items.addAll(_foodsInSegment(s, eat: eat));
+    }
+    // "Dates", "chips", "cookies" and "cereal" are food in a clause about
+    // eating: one with a verb of eating or a mealtime in it, or one with
+    // nothing but foods and how much ("3 dates and 10 almonds"). "Set the
+    // dates" is not, even after "had oats".
+    if (items.any(_everyday) && slot == null && !_ateVerb.hasMatch(c) && !_onlyFood(t)) {
+      items.removeWhere(_everyday);
     }
     if (items.isEmpty) return null;
     return MealIntent(items, slot: slot);
   }
 
+  /// What joins foods in one meal: "rice with dal", "oats plus milk".
+  static final _mealJoin = RegExp(r'\bwith\b|\bplus\b|,');
+
+  /// Food words that often mean something else: "save the dates".
+  static const _everydayWords = {'date', 'dates', 'cookie', 'cookies', 'chips', 'cereal', 'cereals'};
+
+  static bool _everyday(MealItem i) => i.food != null && _everydayWords.contains(i.name);
+
+  /// A verb of eating said outright. Not "have": "I have two dates this week".
+  static final _ateVerb = RegExp(r'\b(?:ate|eaten|eat|eating|had|having|drank|consumed|snacked|munched)\b');
+
+  /// What a clause about food says besides the foods: how much, and eating.
+  static final _foodNoise = RegExp('\\b(?:\\d+(?:\\.\\d+)?|ate|eaten|eat|eating|drank|drink|drinking|drunk|consumed|'
+      'snacked|munched|had|having|a|an|my|some|the|also|just|more|another|little|bit|for|of|with|plus|and|small|'
+      'big|large|medium|full|heaped|level|extra|$_unitAlt)\\b|,');
+
+  /// Whether [t] says nothing but foods and how much of them.
+  bool _onlyFood(String t) {
+    var rest = t;
+    for (final (start, end, _) in claimFoods(t, _foods).reversed) {
+      rest = rest.replaceRange(start, end, ' ');
+    }
+    return _collapse(rest.replaceAll(_foodNoise, ' ')).isEmpty;
+  }
+
   List<MealItem> _foodsInSegment(String segment, {required bool eat}) {
     final s = _collapse(segment);
     if (s.isEmpty) return const [];
-    final found = <(int, int, Food)>[];
-    for (final (re, food) in _foods) {
-      for (final m in re.allMatches(s)) {
-        if (found.any((f) => m.start < f.$2 && m.end > f.$1)) continue;
-        found.add((m.start, m.end, food));
-      }
-    }
+    final found = claimFoods(s, _foods);
     if (found.isEmpty) {
       if (!eat) return const [];
       // Something eaten that the food list doesn't know: keep the words, without numbers.
@@ -1580,7 +1662,6 @@ class _Parser {
       }
       return [MealItem(name: name, amount: amount, unit: _unitOf(m[2]))];
     }
-    found.sort((a, b) => a.$1.compareTo(b.$1));
     final out = <MealItem>[];
     var from = 0;
     for (final (i, (start, end, food)) in found.indexed) {
@@ -1604,8 +1685,10 @@ class _Parser {
   }
 
   /// "idlis" → "idli", "potatoes" → "potato"; names the food list only
-  /// knows in the plural ("oats", "sprouts") stay as they are.
+  /// knows in the plural ("oats", "sprouts"), and a food said by its own
+  /// name ("pumpkin seeds"), stay as they are.
   static String _singular(Food food, String spoken) {
+    if (spoken == food.name.toLowerCase()) return spoken;
     final re = RegExp('^(?:${food.pattern})\$');
     for (final cut in ['es', 's']) {
       if (spoken.length > cut.length + 2 && spoken.endsWith(cut)) {

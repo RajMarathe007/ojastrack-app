@@ -4,6 +4,7 @@
 library;
 
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../../data/db/database.dart';
 import '../../domain/food_book.dart';
@@ -41,8 +42,27 @@ const foodWordMaxLength = 20;
 /// The most a serving or a piece can weigh, in grams or ml.
 const foodSizeMax = 5000.0;
 
-/// The fields of the food editor that can be wrong.
-enum FoodField { name, protein, carbs, fat, kcal, serving, piece }
+/// How far protein, carbs and fat together may go past what the food
+/// weighs, in grams per 100, as labels round each of them.
+const _labelRounding = 2.0;
+
+/// "Protein shake (copy)" for Protein shake, cut at a whole letter to fit
+/// a food's name.
+String copyFoodName(String name) {
+  const tail = ' (copy)';
+  final n = name.trim();
+  if (n.length + tail.length <= foodNameMaxLength) return '$n$tail';
+  final kept = StringBuffer();
+  for (final c in n.characters) {
+    if (kept.length + c.length > foodNameMaxLength - tail.length) break;
+    kept.write(c);
+  }
+  return '${kept.toString().trimRight()}$tail';
+}
+
+/// The fields of the food editor that can be wrong. Protein to calories
+/// stay right after the name: the editor finds them by their place.
+enum FoodField { name, protein, carbs, fat, kcal, serving, piece, aliases }
 
 /// A food's values as the editor holds them: always per 100 g (or 100 ml),
 /// however they are shown. Null carbs, fat or calories are unknown.
@@ -133,6 +153,12 @@ class FoodDraft {
     for (final (field, v) in [(FoodField.carbs, carbs), (FoodField.fat, fat)]) {
       if (v != null && (!v.isFinite || v < 0 || v > 100)) out[field] = 'More than the food weighs';
     }
+    // Together they can't weigh more than the food either, as values typed
+    // for the wrong size often do. Said under protein, the widest field.
+    const weighed = [FoodField.protein, FoodField.carbs, FoodField.fat];
+    if (p != null && !weighed.any(out.containsKey) && p + (carbs ?? 0) + (fat ?? 0) > 100 + _labelRounding) {
+      out[FoodField.protein] = 'Protein, carbs and fat weigh more than the food';
+    }
     final k = kcal;
     if (k != null && (!k.isFinite || k < 0 || k > 900)) out[FoodField.kcal] = 'More than any food has';
     final s = servingG;
@@ -146,6 +172,11 @@ class FoodDraft {
       out[FoodField.piece] = 'Add how much one piece weighs';
     } else if (piece != null && piece > foodSizeMax) {
       out[FoodField.piece] = 'At most ${foodSizeMax.round()}';
+    }
+    // As they are kept, with a space after each comma, counted as the
+    // database counts them.
+    if ((commaText(commaList(aliases)) ?? '').length > foodAliasesMaxLength) {
+      out[FoodField.aliases] = 'At most $foodAliasesMaxLength letters in all';
     }
     return out;
   }
@@ -170,24 +201,27 @@ class FoodDraft {
         hidden: Value(hidden),
       );
 
-  /// Nothing differs from the built-in food [b] as the app has it.
+  /// Nothing differs from the built-in food [b] as the app has it, and it
+  /// isn't hidden. What a save would keep ([toCompanion]) is judged by
+  /// sameAsBuiltIn, as the Foods list judges whether a food is changed.
   bool sameAs(Food b) {
-    bool near(double? a, double? c) => a == null || c == null ? a == c : (a - c).abs() < 1e-6;
-    final m = b.per100;
-    final word = pieceWord.trim();
-    return !hidden &&
-        near(protein, m.protein) &&
-        near(carbs, m.carbs) &&
-        near(fat, m.fat) &&
-        near(kcal, m.kcal) &&
-        near(servingG, b.servingG) &&
-        near(pieceG, b.pieceG) &&
-        liquid == builtInLiquids.contains(b.name.toLowerCase()) &&
-        FoodCategory.of(category) == b.category &&
-        commaList(aliases).isEmpty &&
-        servingWord.trim().isEmpty &&
-        (word.isEmpty || pieceG == null || word == builtInPieceWord(b)) &&
-        picture == null;
+    if (hidden) return false;
+    final c = toCompanion(builtin: b);
+    return sameAsBuiltIn(
+      b,
+      protein: c.protein.value,
+      carbs: c.carbs.value,
+      fat: c.fat.value,
+      kcal: c.kcal.value,
+      servingG: c.servingG.value,
+      pieceG: c.pieceG.value,
+      liquid: c.liquid.value,
+      category: c.category.value,
+      aliases: c.aliases.value,
+      servingLabel: c.servingLabel.value,
+      pieceWord: c.pieceWord.value,
+      picture: c.picture.value,
+    );
   }
 }
 
@@ -276,11 +310,39 @@ extension FoodWrites on MastersController {
 
   /// Saves one of your own foods: a new one when [id] is null. Returns its id.
   Future<String> saveOwnFood(String? id, FoodItemsCompanion values) => repo.transaction(() async {
+        if (id != null) await _foldSameName(id);
         final foodId = id ?? await repo.addFood(values);
         if (id != null) await repo.updateFood(id, values);
         await _reworkFrom(foodId);
         return foodId;
       });
+
+  /// Deletes your food [id]; [MastersController.restoreFood] brings it
+  /// back. Your other foods by its name go into it first, so none of them
+  /// shows up in its place.
+  Future<void> deleteOwnFood(String id) => repo.transaction(() async {
+        // The meals made of them take its values before it goes.
+        if (await _foldSameName(id)) await _reworkFrom(id);
+        await repo.deleteFood(id);
+      });
+
+  /// Your other foods with the name of your food [id] (two phones can each
+  /// add one) go into it: the parts of your meals made of them are made of
+  /// it, and they are deleted. It is one food again, so renaming or deleting
+  /// it leaves no older copy to come back. Returns whether there were any.
+  Future<bool> _foldSameName(String id) async {
+    final others = foodBook.sameNameIds(id);
+    for (final other in others) {
+      for (final MapEntry(key: mealId, value: parts) in (await repo.mealsWithFood(other)).entries) {
+        await repo.rewriteMeal(mealId, const SavedMealsCompanion(), {
+          for (final p in parts)
+            if (p.foodId == other) p.id: SavedMealPartsCompanion(foodId: Value(id)),
+        });
+      }
+      await repo.deleteFood(other);
+    }
+    return others.isNotEmpty;
+  }
 
   /// Saves your change to the built-in food [builtin]: [values] are the
   /// whole food as it should be. Returns the row's id.
@@ -294,7 +356,7 @@ extension FoodWrites on MastersController {
   /// your change back.
   Future<void> resetFood(Food builtin) => repo.transaction(() async {
         await repo.resetBuiltinFood(builtin.name);
-        await _rework(builtinId(builtin.name), builtin);
+        await _rework(builtinId(builtin.name), builtin, liquid: builtInLiquids.contains(builtin.name.toLowerCase()));
       });
 
   Future<void> undoResetFood(Food builtin) => repo.transaction(() async {
@@ -305,14 +367,19 @@ extension FoodWrites on MastersController {
   /// Works out again the meals made of the food row [id], as it is now.
   Future<void> _reworkFrom(String id, {Food? builtin}) async {
     final row = await repo.foodRow(id);
-    final food = row == null || row.deletedAt != null ? builtin : foodOfRow(row, builtin: builtin);
-    if (food != null) await _rework(id, food);
+    if (row != null && row.deletedAt == null) {
+      await _rework(id, foodOfRow(row, builtin: builtin), liquid: row.liquid);
+    } else if (builtin != null) {
+      await _rework(id, builtin, liquid: builtInLiquids.contains(builtin.name.toLowerCase()));
+    }
   }
 
   /// Every part made of the food [foodId] takes the values [food] gives its
-  /// amount now, and each meal with such a part takes the new sum. A meal
-  /// whose parts come out the same is left as it is.
-  Future<void> _rework(String foodId, Food food) async {
+  /// amount now, and each meal with such a part takes the new sum. A part
+  /// counted in pieces of a food that no longer has them keeps its weight,
+  /// as one serving or in grams (ml for a [liquid] food). A meal whose
+  /// parts come out the same is left as it is.
+  Future<void> _rework(String foodId, Food food, {required bool liquid}) async {
     bool near(double? a, double? b) => a == null || b == null ? a == b : (a - b).abs() < 1e-9;
     final meals = await repo.mealsWithFood(foodId);
     for (final MapEntry(key: mealId, value: parts) in meals.entries) {
@@ -323,11 +390,16 @@ extension FoodWrites on MastersController {
           total += partNutrients(p);
           continue;
         }
-        final grams = gramsIn(food, p.amount, p.unit);
+        final (amount, unit) = p.unit == PartUnit.piece && food.pieceG == null
+            ? partAmountOf(food, p.grams, liquid: liquid)
+            : (p.amount, p.unit);
+        final grams = gramsIn(food, amount, unit);
         final n = nutrientsIn(food, grams);
         total += n;
         final name = partFoodName(food.name);
         if (name == p.foodName &&
+            amount == p.amount &&
+            unit == p.unit &&
             near(grams, p.grams) &&
             near(n.protein, p.protein) &&
             near(n.carbs, p.carbs) &&
@@ -337,6 +409,8 @@ extension FoodWrites on MastersController {
         }
         changed[p.id] = SavedMealPartsCompanion(
           foodName: Value(name),
+          amount: Value(amount),
+          unit: Value(unit),
           grams: Value(grams),
           protein: Value(n.protein),
           carbs: Value(n.carbs),
