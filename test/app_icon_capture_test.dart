@@ -87,7 +87,7 @@ Widget _themed(double size, Color back, Color ink) => ColoredBox(
       ),
     );
 
-/// The status-bar icon: the lotus filled in and its star, as in
+/// The status-bar icon: the runner leaving an open dial, as in
 /// ic_stat_ojas.xml.
 Widget _statusIcon(double size, Color ink) =>
     CustomPaint(size: Size.square(size), painter: OjasGlyphPainter(ink));

@@ -3,16 +3,21 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-/// OjasTrack's own mark, the picture on its launcher icon: a golden lotus
-/// holding a drop of light, inside a gold ring that grows towards a star,
-/// on the night blue of the app's sky. The lotus and its light are ojas,
-/// the glow of a body that is looked after; the ring is the days you keep
-/// track of, thickening as they add up, and the star is where they lead.
+part 'ojas_mark_shapes.dart';
+
+/// OjasTrack's own mark, the picture on its launcher icon: the whole day as
+/// a 24-hour dial, noon at the top and midnight at the bottom, in the app's
+/// own colours (meals, workout, plan, sleep, water and study, with a sun at
+/// midday and a moon at midnight), and an athlete sprinting at its centre,
+/// pushing off the night towards the warm part of the day, all on the night
+/// blue of the app's sky. The violet glow behind him and the warm light on
+/// his front edges are ojas, the glow of vigour.
 ///
 /// [size] is the width and height in logical pixels. With [tile], the mark
 /// sits on its night-blue tile with rounded corners, as on the home screen;
 /// without it, the mark alone fills the square. With [monochrome], it is
-/// drawn in the one [color], the lotus in lines, like the themed icon.
+/// drawn in the one [color], like the themed icon: the day as one band and
+/// the runner as one silhouette.
 class OjasMark extends StatelessWidget {
   const OjasMark({
     super.key,
@@ -32,7 +37,7 @@ class OjasMark extends StatelessWidget {
   /// Whether the mark is drawn in the one [color] instead of its own.
   final bool monochrome;
 
-  /// The colour of a [monochrome] mark. Null takes the star's cream on the
+  /// The colour of a [monochrome] mark. Null takes the runner's pearl on the
   /// tile, and the surrounding icon colour without it. A mark in its own
   /// colours ignores it.
   final Color? color;
@@ -52,7 +57,7 @@ class OjasMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final one = !monochrome
         ? null
-        : color ?? (tile ? OjasMarkPainter.starCream : IconTheme.of(context).color ?? OjasMarkPainter.starCream);
+        : color ?? (tile ? OjasMarkPainter.pearl : IconTheme.of(context).color ?? OjasMarkPainter.pearl);
     final mark = CustomPaint(
       size: Size.square(size),
       painter: OjasMarkPainter(frame: tile ? OjasMarkFrame.tile : OjasMarkFrame.bare, color: one),
@@ -63,10 +68,10 @@ class OjasMark extends StatelessWidget {
 }
 
 /// [OjasMark] coming to life, for the screens that greet you (the lock
-/// screen and the welcome page): as the mark first shows, the ring comes
-/// round to its star, the lotus opens and its light grows; then the glow
-/// breathes slowly. With animations turned off on the phone it is the still
-/// mark.
+/// screen and the welcome page): as the mark first shows, the day lights up
+/// round the dial from midnight, the moon and the sun come out, and the
+/// runner strides in and catches the light; then his glow breathes slowly.
+/// With animations turned off on the phone it is the still mark.
 class LivingOjasMark extends StatefulWidget {
   const LivingOjasMark({super.key, this.size = 120, this.tile = true, this.semanticLabel});
 
@@ -141,7 +146,8 @@ class _LivingOjasMarkState extends State<LivingOjasMark> with TickerProviderStat
           size: Size.square(widget.size),
           painter: OjasMarkPainter(
             frame: widget.tile ? OjasMarkFrame.tile : OjasMarkFrame.bare,
-            rise: Curves.easeOutCubic.transform(_rise.value),
+            // Steady time: the painter eases each part on its own.
+            rise: _rise.value,
             glow: 1 - LivingOjasMark.breathDepth * Curves.easeInOut.transform(_breath.value),
           ),
         ),
@@ -170,11 +176,11 @@ enum OjasMarkFrame {
   maskable,
 }
 
-/// Paints [OjasMark]. The launcher icon's layers in
-/// android/app/src/main/res/drawable (ic_launcher_background,
-/// ic_launcher_foreground and ic_launcher_monochrome) draw the same shapes
-/// with the same numbers, in the 108 by 108 grid of an Android adaptive
-/// icon, so a change here belongs there too. The PNG icons are drawn from
+/// Paints [OjasMark]. Its shapes (ojas_mark_shapes.dart) are the ones the
+/// launcher icon's layers in android/app/src/main/res/drawable draw
+/// (ic_launcher_background, ic_launcher_foreground, ic_launcher_monochrome
+/// and ic_stat_ojas), in the 108 by 108 grid of an Android adaptive icon, so
+/// a change to one belongs in the other too. The PNG icons are drawn from
 /// this painter by test/app_icon_capture_test.dart.
 class OjasMarkPainter extends CustomPainter {
   const OjasMarkPainter({this.frame = OjasMarkFrame.tile, this.color, this.rise = 1, this.glow = 1});
@@ -185,35 +191,22 @@ class OjasMarkPainter extends CustomPainter {
   /// The one colour every shape is drawn in, or null for the mark's own.
   final Color? color;
 
-  /// How far the mark has come together, from 0 to 1: the ring comes round
-  /// to its star, the lotus opens and its light grows. [LivingOjasMark]
-  /// animates it.
+  /// How far the mark has come together, from 0 to 1 over
+  /// [LivingOjasMark.riseFor]: the dial shows, the day lights up clockwise
+  /// from midnight with the moon and then the sun, the runner strides in,
+  /// and last his warm rim light and his glow come on.
   final double rise;
 
   /// How bright the glow is, from 0 to 1 (full); [LivingOjasMark] lets it
-  /// breathe.
+  /// breathe, and the runner's warm rim light and the sun's rays move with it.
   final double glow;
 
   /// The night blue of Android's start-up screen (ojas_night in
   /// res/values/colors.xml), about the middle of the tile's gradient.
   static const splashNight = Color(0xFF161843);
 
-  /// The tile's night blue, from the top (the night sky of the Living Sky
-  /// theme) to the bottom, a little warmer.
-  static const nightTop = Color(0xFF0C1131);
-  static const nightBottom = Color(0xFF211F55);
-
-  /// The ring's gold, from its deep end to its light end.
-  static const goldDeep = Color(0xFFB57A26);
-  static const gold = Color(0xFFF2C15E);
-  static const goldLight = Color(0xFFFFF0C8);
-
-  /// The star, and a one-colour mark on the tile.
-  static const starCream = Color(0xFFFFF6DE);
-
-  /// The drop of light: near white at its heart, amber towards its tip.
-  static const lightHeart = Color(0xFFFFFFF4);
-  static const lightTip = Color(0xFFF08A2E);
+  /// The runner's pearl, and a one-colour mark on the tile.
+  static const pearl = Color(0xFFF1EEFF);
 
   // The grid is 108 units square. The middle 72 show on a home screen, and
   // launchers never cut into the middle circle of 66.
@@ -222,26 +215,9 @@ class OjasMarkPainter extends CustomPainter {
   static const _tileRadius = 16.0;
   static const _safe = 33.0;
 
-  // The ring: thin where it starts, just after the star, and thick where it
-  // comes round to it. The gap runs from -70° to -22° (0° points right,
-  // 90° down), and the star sits in its middle.
-  static const _ringRadius = 28.4;
-  static const _gapFrom = -70.0;
-  static const _gapTo = -22.0;
-  static const _thin = 0.7;
-  static const _thick = 3.4;
-  static const _hairRadius = 25.0;
-  static const _starRadius = 5.0;
-  static const _starGlow = 8.5;
-
-  // The lotus: three pairs of petals and the drop of light, all from one
-  // point. Each petal is (length, width, lean in degrees).
-  static const _base = Offset(54, 67.6);
-  static const _far = (20.14, 10.07, 68.0);
-  static const _mid = (24.38, 11.13, 44.0);
-  static const _front = (28.09, 11.448, 20.0);
-  static const _lightLength = 30.74;
-  static const _lightRadius = 6.572;
+  /// The parts of the day, in the order they light up: clockwise from
+  /// midnight.
+  static const _dayOrder = ['sleep', 'water', 'study', 'meals', 'workout', 'plan'];
 
   /// The part of the grid the box shows.
   Rect get _view => switch (frame) {
@@ -251,105 +227,29 @@ class OjasMarkPainter extends CustomPainter {
         OjasMarkFrame.maskable => Rect.fromCircle(center: _centre, radius: 66 / 0.8 / 2),
       };
 
-  static Offset _turn(Offset p, double degrees, Offset around) {
-    final a = degrees * math.pi / 180;
-    final x = p.dx - around.dx, y = p.dy - around.dy;
-    return Offset(around.dx + x * math.cos(a) - y * math.sin(a), around.dy + x * math.sin(a) + y * math.cos(a));
+  /// How far into the span from [from] to [to] milliseconds of the rise the
+  /// mark is: 0 before it, 1 after it.
+  double _through(double from, double to) {
+    final ms = rise.clamp(0.0, 1.0) * LivingOjasMark.riseFor.inMilliseconds;
+    return ((ms - from) / (to - from)).clamp(0.0, 1.0);
   }
 
-  static Offset _onRing(double radius, double degrees) {
-    final a = degrees * math.pi / 180;
-    return Offset(_centre.dx + radius * math.cos(a), _centre.dy + radius * math.sin(a));
-  }
+  /// Where the breath is: 1 at full glow, 0 at its dimmest.
+  double get _breath => ((glow - (1 - LivingOjasMark.breathDepth)) / LivingOjasMark.breathDepth).clamp(0.0, 1.0);
 
-  /// Where the star sits: in the middle of the ring's gap.
-  static Offset get starCentre => _onRing(_ringRadius, (_gapFrom + _gapTo) / 2);
+  static final _middles = <String, Offset>{};
 
-  /// A petal of [length] and [width] from the lotus's base, leaning
-  /// [degrees] clockwise from upright.
-  static Path _petal(double length, double width, double degrees) {
-    const b = _base;
-    final w = width / 2;
-    final p = [
-      b,
-      Offset(b.dx + w * 1.15, b.dy - length * 0.105),
-      Offset(b.dx + w * 1.05, b.dy - length * 0.576),
-      Offset(b.dx, b.dy - length),
-      Offset(b.dx - w * 1.05, b.dy - length * 0.576),
-      Offset(b.dx - w * 1.15, b.dy - length * 0.105),
-    ].map((o) => _turn(o, degrees, b)).toList();
-    return Path()
-      ..moveTo(p[0].dx, p[0].dy)
-      ..cubicTo(p[1].dx, p[1].dy, p[2].dx, p[2].dy, p[3].dx, p[3].dy)
-      ..cubicTo(p[4].dx, p[4].dy, p[5].dx, p[5].dy, p[0].dx, p[0].dy)
-      ..close();
-  }
-
-  /// The fine line down the middle of a petal, from [from] to [to] of its length.
-  static (Offset, Offset) _vein(double length, double degrees, double from, double to) => (
-        _turn(Offset(_base.dx, _base.dy - length * from), degrees, _base),
-        _turn(Offset(_base.dx, _base.dy - length * to), degrees, _base),
-      );
-
-  /// The drop of light: a round foot on the lotus's base and a pointed tip,
-  /// [scale] times its full size.
-  static Path _light(double scale) {
-    final length = _lightLength * scale, r = _lightRadius * scale;
-    final bx = _base.dx, by = _base.dy;
-    final cy = by - r, ty = by - length;
-    return Path()
-      ..moveTo(bx, ty)
-      ..cubicTo(bx + r * 0.35, ty + length * 0.28, bx + r * 1.02, cy - r * 1.05, bx + r, cy)
-      ..arcToPoint(Offset(bx - r, cy), radius: Radius.circular(r))
-      ..cubicTo(bx - r * 1.02, cy - r * 1.05, bx - r * 0.35, ty + length * 0.28, bx, ty)
-      ..close();
-  }
-
-  /// The ring, as far round as [reach] (0 to 1) of the way to the star.
-  static Path _ring(double reach) {
-    const from = _gapTo, to = _gapFrom + 360;
-    final steps = math.max(2, (96 * reach).ceil());
-    final outer = <Offset>[], inner = <Offset>[];
-    var width = _thin;
-    for (var i = 0; i <= steps; i++) {
-      final t = reach * i / steps;
-      final a = from + (to - from) * t;
-      width = _thin + (_thick - _thin) * math.pow(t, 1.6).toDouble();
-      outer.add(_onRing(_ringRadius + width / 2, a));
-      inner.add(_onRing(_ringRadius - width / 2, a));
-    }
-    final path = Path()..moveTo(outer.first.dx, outer.first.dy);
-    for (final o in outer.skip(1)) {
-      path.lineTo(o.dx, o.dy);
-    }
-    path.arcToPoint(inner.last, radius: Radius.circular(width / 2));
-    for (final o in inner.reversed.skip(1)) {
-      path.lineTo(o.dx, o.dy);
-    }
-    return path..close();
-  }
-
-  /// A four-pointed star with curved sides around [c].
-  static Path _star(Offset c, double radius) {
-    const k = 0.16;
-    final p = [
-      Offset(c.dx, c.dy - radius),
-      Offset(c.dx + radius, c.dy),
-      Offset(c.dx, c.dy + radius),
-      Offset(c.dx - radius, c.dy),
-    ];
-    final path = Path()..moveTo(p[0].dx, p[0].dy);
-    for (var i = 0; i < 4; i++) {
-      final a = p[i], b = p[(i + 1) % 4];
-      path.quadraticBezierTo(c.dx + (a.dx + b.dx - 2 * c.dx) * k, c.dy + (a.dy + b.dy - 2 * c.dy) * k, b.dx, b.dy);
-    }
-    return path..close();
-  }
-
-  static ui.Gradient _upwards(double bottom, double top, List<Color> colors, [List<double>? stops]) =>
-      ui.Gradient.linear(Offset(0, bottom), Offset(0, top), colors, stops);
-
-  static Color _alpha(Color c, double a) => c.withValues(alpha: a.clamp(0.0, 1.0));
+  /// The middle of the shapes of the foreground in [part], which it grows
+  /// and turns around.
+  static Offset _middleOf(String part) => _middles[part] ??= () {
+        Rect? box;
+        for (final shape in _foreground) {
+          if (!shape.groups.contains(part)) continue;
+          final b = shape.path.getBounds();
+          box = box == null ? b : box.expandToInclude(b);
+        }
+        return box?.center ?? _centre;
+      }();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -359,191 +259,124 @@ class OjasMarkPainter extends CustomPainter {
       ..save()
       ..translate((size.width - side) / 2, (size.height - side) / 2)
       ..scale(side / view.width)
-      ..translate(-view.left, -view.top);
-
+      ..translate(-view.left, -view.top)
+      ..clipRect(view);
     if (frame != OjasMarkFrame.bare) _paintNight(canvas, view);
-
-    final up = rise.clamp(0.0, 1.0);
-    // The lotus opens from nearly closed, and its light grows from small.
-    final open = 0.35 + 0.65 * up;
-    final light = 0.55 + 0.45 * up;
-    // The star comes out as the ring reaches it.
-    final star = ((up - 0.78) / 0.22).clamp(0.0, 1.0);
     final one = color;
     if (one != null) {
-      _paintOneColour(canvas, one, up, open, light, star);
+      _paintOneColour(canvas, one);
     } else {
-      _paintColour(canvas, up, open, light, star, glow.clamp(0.0, 1.0));
+      _paintColour(canvas);
     }
     canvas.restore();
   }
 
   void _paintNight(Canvas canvas, Rect view) {
-    final shape = frame == OjasMarkFrame.tile
-        ? (Path()..addRRect(RRect.fromRectAndRadius(_tile, const Radius.circular(_tileRadius))))
-        : (Path()..addRect(view));
-    canvas
-      ..drawPath(shape, Paint()..shader = _upwards(_tile.bottom, _tile.top, const [nightBottom, nightTop]))
-      // A warm light where the lotus sits, and a faint sheen from the top left.
-      ..drawPath(
-        shape,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            const Offset(54, 60),
-            30,
-            [const Color(0xFFFFB547).withValues(alpha: 0.30), const Color(0x00FFB547)],
-          ),
-      )
-      ..drawPath(
-        shape,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            const Offset(30, 22),
-            58,
-            [const Color(0xFFFFFFFF).withValues(alpha: 0.09), const Color(0x00FFFFFF)],
-          ),
-      );
+    canvas.save();
+    if (frame == OjasMarkFrame.tile) {
+      canvas.clipRRect(RRect.fromRectAndRadius(_tile, const Radius.circular(_tileRadius)));
+    }
+    for (final shape in _background) {
+      shape.paint(canvas);
+    }
+    canvas.restore();
   }
 
-  void _paintColour(Canvas canvas, double up, double open, double light, double star, double bright) {
-    // A fine inner ring.
-    canvas.drawCircle(
-      _centre,
-      _hairRadius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.42
-        ..color = _alpha(const Color(0xFFF5C25B), 0.16 * up),
-    );
-    if (up > 0) {
-      canvas.drawPath(
-        _ring(up),
-        Paint()
-          ..shader = ui.Gradient.linear(
-            const Offset(28, 80),
-            const Offset(62, 24),
-            const [goldDeep, gold, goldLight],
-            const [0, 0.55, 1],
-          ),
-      );
-    }
-    if (star > 0) {
-      final c = starCentre;
-      canvas
-        ..drawCircle(
-          c,
-          _starGlow,
-          Paint()
-            ..shader = ui.Gradient.radial(
-              c,
-              _starGlow,
-              [
-                _alpha(const Color(0xFFFFE7A6), 0.55 * star * bright),
-                _alpha(const Color(0xFFFFD27A), 0.18 * star * bright),
-                const Color(0x00FFD27A),
-              ],
-              const [0, 0.45, 1],
-            ),
-        )
-        ..drawPath(_star(c, _starRadius * (0.6 + 0.4 * star)), Paint()..color = _alpha(starCream, star));
-    }
-
-    // The glow of the light, behind the lotus.
-    const glowAt = Offset(54, 57.5);
-    canvas.drawCircle(
-      glowAt,
-      17,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          glowAt,
-          17,
-          [_alpha(const Color(0xFFFFC15A), 0.55 * bright * up), const Color(0x00FFC15A)],
-        ),
-    );
-
-    for (final side in const [-1.0, 1.0]) {
-      final (l, w, lean) = _far;
-      canvas.drawPath(
-        _petal(l, w, side * lean * open),
-        Paint()..shader = _upwards(70, 48, const [Color(0xFF7A4A17), Color(0xFFD59A3E)]),
-      );
-    }
-    for (final side in const [-1.0, 1.0]) {
-      final (l, w, lean) = _mid;
-      canvas.drawPath(
-        _petal(l, w, side * lean * open),
-        Paint()..shader = _upwards(70, 42, const [Color(0xFF9E6119), Color(0xFFEDB451)]),
-      );
-    }
-    for (final side in const [-1.0, 1.0]) {
-      final (l, w, lean) = _front;
-      canvas.drawPath(
-        _petal(l, w, side * lean * open),
-        Paint()
-          ..shader = _upwards(70, 37, const [Color(0xFFC98526), Color(0xFFF6C964), Color(0xFFFFF0C4)], const [0, 0.6, 1]),
-      );
-    }
-    final vein = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    for (final side in const [-1.0, 1.0]) {
-      final (fl, _, flean) = _front;
-      final (a, b) = _vein(fl, side * flean * open, 0.2, 0.78);
-      canvas.drawLine(a, b, vein
-        ..strokeWidth = 0.5
-        ..color = _alpha(const Color(0xFFFFF6DA), 0.6));
-      final (ml, _, mlean) = _mid;
-      final (c, d) = _vein(ml, side * mlean * open, 0.22, 0.75);
-      canvas.drawLine(c, d, vein
-        ..strokeWidth = 0.45
-        ..color = _alpha(const Color(0xFFFFE4A8), 0.45));
-    }
-
-    // The drop of light, and a soft gleam high on its left, as on a jewel.
-    canvas.drawPath(
-      _light(light),
-      Paint()
-        ..shader = ui.Gradient.radial(
-          const Offset(54, 62.6),
-          19.5,
-          const [lightHeart, Color(0xFFFFE9A6), Color(0xFFFFB547), lightTip],
-          const [0, 0.3, 0.7, 1],
-        ),
-    );
-    if (up > 0) {
-      final gleam = Offset(_base.dx - 2.1 * light, _base.dy - (_lightRadius + 3.0) * light);
-      canvas
-        ..save()
-        ..translate(gleam.dx, gleam.dy)
-        ..rotate(20 * math.pi / 180)
-        ..drawOval(
-          Rect.fromCenter(center: Offset.zero, width: 3.4 * light, height: 8.0 * light),
-          Paint()
-            ..shader = ui.Gradient.radial(
-              Offset.zero,
-              4.2 * light,
-              [_alpha(const Color(0xFFFFFFFF), 0.7 * up), const Color(0x00FFFFFF)],
-            ),
-        )
-        ..restore();
-    }
-  }
-
-  void _paintOneColour(Canvas canvas, Color one, double up, double open, double light, double star) {
-    final fill = Paint()..color = one;
-    if (up > 0) canvas.drawPath(_ring(up), fill);
-    if (star > 0) canvas.drawPath(_star(starCentre, _starRadius * (0.6 + 0.4 * star)), Paint()..color = _alpha(one, one.a * star));
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.25
-      ..strokeJoin = StrokeJoin.round
-      ..color = one;
-    for (final (l, w, lean) in const [_far, _mid, _front]) {
-      for (final side in const [-1.0, 1.0]) {
-        canvas.drawPath(_petal(l, w, side * lean * open), line);
+  void _paintColour(Canvas canvas) {
+    final breath = _breath;
+    final stride = _through(450, 1000);
+    final runnerAlpha = Curves.easeOut.transform(stride);
+    final runnerShift = -5 * (1 - Curves.easeOutCubic.transform(stride));
+    var inRunner = false;
+    for (final shape in _foreground) {
+      final runner = shape.groups.contains('runner');
+      if (inRunner && !runner) {
+        canvas.restore();
+        inRunner = false;
       }
+      if (runner) {
+        if (runnerAlpha <= 0) continue;
+        if (!inRunner) {
+          // The runner fades in as one, so his far limbs and his shadow
+          // never show through his body.
+          if (runnerAlpha < 1) {
+            canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, runnerAlpha));
+          } else {
+            canvas.save();
+          }
+          canvas.translate(runnerShift, 0);
+          inRunner = true;
+        }
+      }
+      _paintPart(canvas, shape, breath);
     }
-    canvas.drawPath(_light(light), fill);
+    if (inRunner) canvas.restore();
+  }
+
+  /// Draws one shape of the foreground as its part stands at this point of
+  /// the rise and the breath.
+  void _paintPart(Canvas canvas, _Shape shape, double breath) {
+    final parts = shape.groups;
+    var alpha = 1.0, grow = 1.0, turn = 0.0;
+    String? around;
+    if (parts.contains('rim')) {
+      // The warm light on the runner's front edges comes on after he lands,
+      // and brightens and dims with his glow.
+      alpha = _through(1000, 1300) * (0.75 + 0.25 * breath);
+    } else if (parts.contains('runner')) {
+      // Drawn whole; his layer fades and slides him in.
+    } else if (parts.contains('glow')) {
+      // The ojas glow swells to full as the runner lands, then breathes.
+      final swell = _through(1000, 1300);
+      alpha = swell * glow.clamp(0.0, 1.0);
+      grow = (0.6 + 0.4 * Curves.easeOutCubic.transform(swell)) * (0.94 + 0.06 * breath);
+      around = 'glow';
+    } else if (parts.contains('day')) {
+      final at = math.max(0, _dayOrder.indexWhere(parts.contains));
+      final from = 120.0 + 80 * at;
+      alpha = Curves.easeOutCubic.transform(_through(from, from + 220));
+    } else if (parts.contains('bezel')) {
+      // The ring's shading, its rim light and the cuts between the parts
+      // come once the whole day is lit.
+      alpha = Curves.easeOut.transform(_through(560, 860));
+    } else if (parts.contains('moon') || parts.contains('sun')) {
+      // Each pops in as its part of the day lights up; the sun's rays turn
+      // a little with the breath.
+      final sun = parts.contains('sun');
+      final from = sun ? 390.0 : 150.0;
+      final pop = _through(from, from + 200);
+      alpha = Curves.easeOut.transform(pop);
+      grow = 0.6 + 0.4 * Curves.easeOutBack.transform(pop);
+      if (sun) turn = (1 - breath) * 6 * math.pi / 180;
+      around = sun ? 'sun' : 'moon';
+    } else {
+      // The ring's shadow, the dial face and its hour marks come first.
+      alpha = Curves.easeOut.transform(_through(0, 150));
+    }
+    if (alpha <= 0) return;
+    if (around == null || (grow == 1 && turn == 0)) {
+      shape.paint(canvas, alpha: alpha);
+      return;
+    }
+    final c = _middleOf(around);
+    canvas
+      ..save()
+      ..translate(c.dx, c.dy)
+      ..rotate(turn)
+      ..scale(grow)
+      ..translate(-c.dx, -c.dy);
+    shape.paint(canvas, alpha: alpha);
+    canvas.restore();
+  }
+
+  void _paintOneColour(Canvas canvas, Color one) {
+    final alpha = Curves.easeOut.transform(_through(0, 600));
+    if (alpha <= 0) return;
+    if (alpha < 1) canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, alpha));
+    for (final shape in _oneColour) {
+      shape.paint(canvas, one: one);
+    }
+    if (alpha < 1) canvas.restore();
   }
 
   @override
@@ -554,17 +387,13 @@ class OjasMarkPainter extends CustomPainter {
       oldDelegate.glow != glow;
 }
 
-/// The alert's status-bar icon (ic_stat_ojas.xml): the mark's lotus filled
-/// in and its star, without the ring, so it reads at 24 dp. Drawn in the one
-/// [color] across the box.
+/// The alert's status-bar icon (ic_stat_ojas.xml): the mark's runner in
+/// bold limbs, leaving an open dial through its gap, so it reads at 24 dp.
+/// Drawn in the one [color] across the box.
 class OjasGlyphPainter extends CustomPainter {
   const OjasGlyphPainter(this.color);
 
   final Color color;
-
-  // In the 72-unit square of ic_stat_ojas.xml (the icon grid from 18 to 90).
-  static const _base = Offset(54, 73);
-  static const _petals = [(20.5, 10.5, 68.0), (25.0, 11.5, 44.0), (29.0, 12.0, 20.0)];
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -572,47 +401,109 @@ class OjasGlyphPainter extends CustomPainter {
     canvas
       ..save()
       ..translate((size.width - side) / 2, (size.height - side) / 2)
-      ..scale(side / 72)
-      ..translate(-18, -18);
-    final fill = Paint()..color = color;
-    for (final (l, w, lean) in _petals) {
-      for (final s in const [-1.0, 1.0]) {
-        canvas.drawPath(_petalAt(_base, l, w, s * lean), fill);
-      }
+      // The glyph is drawn in a 24-unit square.
+      ..scale(side / 24);
+    for (final shape in _glyph) {
+      shape.paint(canvas, one: color);
     }
-    canvas
-      ..drawPath(_lightAt(_base, 37, 8), fill)
-      ..drawPath(OjasMarkPainter._star(const Offset(77, 33.5), 7), fill)
-      ..restore();
-  }
-
-  static Path _petalAt(Offset b, double length, double width, double degrees) {
-    final w = width / 2;
-    final p = [
-      b,
-      Offset(b.dx + w * 1.15, b.dy - length * 0.105),
-      Offset(b.dx + w * 1.05, b.dy - length * 0.576),
-      Offset(b.dx, b.dy - length),
-      Offset(b.dx - w * 1.05, b.dy - length * 0.576),
-      Offset(b.dx - w * 1.15, b.dy - length * 0.105),
-    ].map((o) => OjasMarkPainter._turn(o, degrees, b)).toList();
-    return Path()
-      ..moveTo(p[0].dx, p[0].dy)
-      ..cubicTo(p[1].dx, p[1].dy, p[2].dx, p[2].dy, p[3].dx, p[3].dy)
-      ..cubicTo(p[4].dx, p[4].dy, p[5].dx, p[5].dy, p[0].dx, p[0].dy)
-      ..close();
-  }
-
-  static Path _lightAt(Offset b, double length, double r) {
-    final cy = b.dy - r, ty = b.dy - length;
-    return Path()
-      ..moveTo(b.dx, ty)
-      ..cubicTo(b.dx + r * 0.35, ty + length * 0.28, b.dx + r * 1.02, cy - r * 1.05, b.dx + r, cy)
-      ..arcToPoint(Offset(b.dx - r, cy), radius: Radius.circular(r))
-      ..cubicTo(b.dx - r * 1.02, cy - r * 1.05, b.dx - r * 0.35, ty + length * 0.28, b.dx, ty)
-      ..close();
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(OjasGlyphPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// One shape of the mark, in the 108-unit grid of an Android adaptive icon
+/// (the glyph's in its 24-unit square).
+class _Shape {
+  const _Shape({this.groups = const [], required this.d, required this.fill});
+
+  /// The named parts it belongs to, which say how it moves.
+  final List<String> groups;
+
+  /// Path data: 0 x y moves to a point, 1 x y draws a line, 2 x1 y1 x2 y2 x y
+  /// draws a cubic curve, and 3 closes the shape.
+  final List<double> d;
+
+  final _Ink fill;
+
+  static final _paths = Expando<Path>('OjasMark paths');
+
+  /// The shape as a path, built once.
+  Path get path => _paths[this] ??= _build();
+
+  Path _build() {
+    final p = Path();
+    for (var i = 0; i < d.length;) {
+      switch (d[i].toInt()) {
+        case 0:
+          p.moveTo(d[i + 1], d[i + 2]);
+          i += 3;
+        case 1:
+          p.lineTo(d[i + 1], d[i + 2]);
+          i += 3;
+        case 2:
+          p.cubicTo(d[i + 1], d[i + 2], d[i + 3], d[i + 4], d[i + 5], d[i + 6]);
+          i += 7;
+        default:
+          p.close();
+          i += 1;
+      }
+    }
+    return p;
+  }
+
+  /// Draws the shape at [alpha] of its own transparency; with [one], in
+  /// that one colour.
+  void paint(Canvas canvas, {double alpha = 1, Color? one}) {
+    if (alpha > 0) canvas.drawPath(path, fill.paint(alpha, one));
+  }
+}
+
+/// How a shape is filled: one colour or a gradient, each colour carrying its
+/// own transparency.
+sealed class _Ink {
+  const _Ink();
+
+  /// The paint at [alpha] of its own transparency; with [one], every colour
+  /// becomes [one] and keeps only its transparency, like a themed icon.
+  Paint paint(double alpha, Color? one);
+
+  static Color _tone(Color c, double alpha, Color? one) =>
+      (one ?? c).withValues(alpha: (c.a * alpha * (one?.a ?? 1)).clamp(0.0, 1.0));
+}
+
+class _Solid extends _Ink {
+  const _Solid(this.color);
+
+  final Color color;
+
+  @override
+  Paint paint(double alpha, Color? one) => Paint()..color = _Ink._tone(color, alpha, one);
+}
+
+class _Linear extends _Ink {
+  const _Linear(this.from, this.to, this.colors, this.stops);
+
+  final Offset from;
+  final Offset to;
+  final List<Color> colors;
+  final List<double> stops;
+
+  @override
+  Paint paint(double alpha, Color? one) =>
+      Paint()..shader = ui.Gradient.linear(from, to, [for (final c in colors) _Ink._tone(c, alpha, one)], stops);
+}
+
+class _Radial extends _Ink {
+  const _Radial(this.centre, this.radius, this.colors, this.stops);
+
+  final Offset centre;
+  final double radius;
+  final List<Color> colors;
+  final List<double> stops;
+
+  @override
+  Paint paint(double alpha, Color? one) =>
+      Paint()..shader = ui.Gradient.radial(centre, radius, [for (final c in colors) _Ink._tone(c, alpha, one)], stops);
 }

@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The app icon from Android 8 on, which launchers cut to their own shape:
-     the night blue behind, the golden lotus with its drop of light and the
-     ring that grows towards a star in front, and the one-colour version that
-     themed icons use. The PNGs in the other mipmap
+     the night blue behind, the day wheel with its runner in front, and the
+     one-colour version that themed icons use. The PNGs in the other mipmap
      folders are only a fallback, drawn from the same mark by
      test/app_icon_capture_test.dart. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
