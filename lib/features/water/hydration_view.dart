@@ -12,7 +12,9 @@ import '../../core/widgets/motion.dart';
 import '../../data/db/database.dart';
 import '../../domain/hydration.dart';
 import '../../domain/schedule_types.dart';
+import '../../domain/water_sizes.dart';
 import '../../state/app_state.dart';
+import '../masters/masters_controller.dart';
 import '../today/data/today_controller.dart';
 import '../today/widgets/fuel_cards.dart' show WaterBottle;
 import 'water_charts.dart';
@@ -102,7 +104,10 @@ class _HydrationViewState extends State<HydrationView> {
               window: window,
               sip: water.usual,
             ),
-            _QuickAdd(amounts: water.quickAmounts, usual: water.usual),
+            _QuickAdd(
+              amounts: (MastersScope.maybeWatch(context)?.waterSizes ?? WaterSizeBook.builtIn).quickAmounts(water.quickAmounts),
+              usual: water.usual,
+            ),
             _WeekCard(
               days: week,
               totals: water.totals,
@@ -286,6 +291,7 @@ class _QuickAdd extends StatelessWidget {
     final k = context.k;
     final today = TodayScope.of(context);
     final water = WaterScope.of(context);
+    final sizes = MastersScope.maybeWatch(context)?.waterSizes ?? WaterSizeBook.builtIn;
 
     Future<void> add(int ml) async {
       HapticFeedback.lightImpact();
@@ -318,7 +324,7 @@ class _QuickAdd extends StatelessWidget {
                 child: _AmountTile(
                   icon: drinkIcon(ml),
                   value: '$ml',
-                  label: ml == usual ? 'usual' : containerName(ml),
+                  label: ml == usual ? 'usual' : sizes.labelFor(ml),
                   highlight: ml == usual,
                   onTap: () => add(ml),
                 ),
@@ -484,6 +490,7 @@ class _DayCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.k;
     final water = WaterScope.of(context);
+    final sizes = MastersScope.maybeWatch(context)?.waterSizes ?? WaterSizeBook.builtIn;
     final isToday = day == today;
     final total = logs.fold(0, (s, l) => s + l.ml);
     return GlassCard(
@@ -545,7 +552,7 @@ class _DayCard extends StatelessWidget {
                       ),
                       IconBubble(icon: drinkIcon(l.ml), color: KColors.water, size: 32),
                       const SizedBox(width: 10),
-                      Expanded(child: Text(containerName(l.ml), style: context.text.bodyMedium)),
+                      Expanded(child: Text(sizes.labelFor(l.ml), style: context.text.bodyMedium)),
                       Text(fmtMl(l.ml), style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
                       Icon(Icons.chevron_right_rounded, color: k.inkMuted, size: 20),
                     ],

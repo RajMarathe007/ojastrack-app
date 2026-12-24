@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../domain/schedule_types.dart';
+import '../../domain/water_sizes.dart';
 import '../today/data/today_models.dart';
 
 /// Where the app saves the widget's state; OjasWidgetProvider.kt reads it.
@@ -31,8 +32,8 @@ class WidgetItem {
 
 /// What the home-screen widget shows: today's Day Score, plan, water and
 /// protein, plus the next day's plan, so after midnight the widget shows the
-/// new day before the app has run. Saved as one JSON string because the
-/// Android side reads it as is.
+/// new day before the app has run, and what its water button adds. Saved as
+/// one JSON string because the Android side reads it as is.
 class WidgetSnapshot {
   const WidgetSnapshot({
     required this.day,
@@ -46,10 +47,17 @@ class WidgetSnapshot {
     required this.items,
     required this.nextDay,
     required this.nextItems,
+    this.waterTapMl = oneTapDefaultMl,
   });
 
-  /// Today's state from the same snapshot the Today screen shows.
-  factory WidgetSnapshot.from(TodaySnapshot snap, {required DateTime now, required List<TimelineItem> tomorrow}) =>
+  /// Today's state from the same snapshot the Today screen shows, with
+  /// [waterTapMl], your one-tap water size, on the water button.
+  factory WidgetSnapshot.from(
+    TodaySnapshot snap, {
+    required DateTime now,
+    required List<TimelineItem> tomorrow,
+    int waterTapMl = oneTapDefaultMl,
+  }) =>
       WidgetSnapshot(
         day: dateKey(now),
         score: snap.score,
@@ -73,6 +81,7 @@ class WidgetSnapshot {
         nextItems: [
           for (final t in tomorrow) WidgetItem(id: t.id, title: t.title, startMin: t.startMin, endMin: t.endMin),
         ],
+        waterTapMl: waterTapMl,
       );
 
   final String day;
@@ -89,6 +98,9 @@ class WidgetSnapshot {
   final String nextDay;
   final List<WidgetItem> nextItems;
 
+  /// What the water button shows and adds, in ml: your one-tap water size.
+  final int waterTapMl;
+
   String toJson() => jsonEncode({
         'v': 1,
         'day': day,
@@ -102,6 +114,7 @@ class WidgetSnapshot {
         'items': [for (final i in items) i.toJson()],
         'nextDay': nextDay,
         'nextItems': [for (final i in nextItems) i.toJson()],
+        'waterTapMl': waterTapMl,
       });
 
   /// When the widget must redraw by itself, because an item starts or ends or
@@ -140,7 +153,7 @@ class WidgetOpen {
 sealed class WidgetAction {
   const WidgetAction();
 
-  /// Reads ojastrack://widget/water?ml=250 and
+  /// Reads ojastrack://widget/water?ml=250 (your one-tap size) and
   /// ojastrack://widget/done?id=...&day=YYYY-MM-DD; null for anything else.
   static WidgetAction? parse(Uri? uri) {
     if (uri == null || uri.scheme != 'ojastrack' || uri.host != 'widget') return null;
@@ -158,7 +171,7 @@ sealed class WidgetAction {
   }
 }
 
-/// Logs a glass of water.
+/// Logs a drink of water: your one-tap size.
 class WaterAction extends WidgetAction {
   const WaterAction(this.ml);
   final int ml;

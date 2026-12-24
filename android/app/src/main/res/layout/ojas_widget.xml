@@ -145,6 +145,7 @@
                     android:progressDrawable="@drawable/widget_bar_water" />
             </LinearLayout>
 
+            <!-- The provider shows and adds your one-tap water size here. -->
             <TextView
                 android:id="@+id/add_water"
                 android:layout_width="wrap_content"

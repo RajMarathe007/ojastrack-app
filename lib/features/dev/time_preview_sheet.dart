@@ -36,6 +36,7 @@ import '../body/weigh_in_sheet.dart';
 import '../interviews/interviews_controller.dart';
 import '../interviews/interviews_screen.dart';
 import '../interviews/mock_interview_screen.dart';
+import '../masters/masters_screen.dart';
 import '../meals/meal_sheets.dart';
 import '../meals/targets_sheet.dart';
 import '../plan/activity_editor.dart';
@@ -94,7 +95,8 @@ double devInitialScroll() =>
 /// `?open=quote` the opening quote (it stays until tapped),
 /// `?open=health` Samsung Health, `?open=emoji` the picture gallery,
 /// `?open=figures` every exercise's figure, `?open=review` the week's
-/// review, `?open=reviews` the past reviews, `?open=voice` voice logging.
+/// review, `?open=reviews` the past reviews, `?open=voice` voice logging,
+/// `?open=masters` Masters (foods, your meals and more).
 /// Onboarding also reads `?step=3`; the home screen reads `?tab=plan`,
 /// Fuel reads `?view=meals`, and Progress reads `?range=year` and
 /// `?open=day` (yesterday's day sheet).
@@ -141,6 +143,7 @@ void applyDevUrlParams(
       if (open == 'emoji') navigator.currentState?.push(EmojiGalleryScreen.route());
       if (open == 'figures') navigator.currentState?.push(FiguresGalleryScreen.route());
       if (open == 'reviews') navigator.currentState?.push(ReviewHistoryScreen.route());
+      if (open == 'masters') navigator.currentState?.push(MastersScreen.route());
       final ctx = navigator.currentState?.overlay?.context;
       if (open == 'new' && ctx != null && ctx.mounted) showActivityEditor(ctx);
       if (open == 'review' && ctx != null && ctx.mounted) openWeekReview(ctx);

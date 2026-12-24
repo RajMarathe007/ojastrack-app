@@ -18,8 +18,8 @@ import java.util.Locale
 
 /**
  * The home-screen widget: the Day Score, what's on now or next, and water and
- * protein, with buttons to add a glass of water and to tick off the current
- * activity.
+ * protein, with buttons to add your one-tap water size and to tick off the
+ * current activity.
  *
  * The app saves what to show as one JSON string (lib/features/widget/); this
  * class only draws it. It picks "now" and "next" from the clock itself, so the
@@ -64,6 +64,8 @@ class OjasWidgetProvider : HomeWidgetProvider() {
         val waterGoalMl = state.optInt("waterGoalMl", 0)
         val proteinG = if (isToday) state.optInt("proteinG", 0) else 0
         val proteinGoalG = state.optInt("proteinGoalG", 0)
+        // Your one-tap water size: what the water button shows and adds.
+        val waterTapMl = state.optInt("waterTapMl", 250).coerceIn(50, 2000)
 
         views.setProgressBar(R.id.score_ring, 100, score, false)
         views.setTextViewText(R.id.score, score.toString())
@@ -109,9 +111,10 @@ class OjasWidgetProvider : HomeWidgetProvider() {
             views.setViewVisibility(R.id.water_row, View.VISIBLE)
             views.setTextViewText(R.id.water_text, "${litres(waterMl)} of ${litres(waterGoalMl)} L water")
             views.setProgressBar(R.id.water_bar, waterGoalMl, waterMl.coerceIn(0, waterGoalMl), false)
+            views.setTextViewText(R.id.add_water, "+${String.format(Locale.US, "%,d", waterTapMl)} ml")
             views.setOnClickPendingIntent(
                 R.id.add_water,
-                HomeWidgetBackgroundIntent.getBroadcast(context, Uri.parse("ojastrack://widget/water?ml=250")),
+                HomeWidgetBackgroundIntent.getBroadcast(context, Uri.parse("ojastrack://widget/water?ml=$waterTapMl")),
             )
         } else {
             views.setViewVisibility(R.id.water_row, View.GONE)

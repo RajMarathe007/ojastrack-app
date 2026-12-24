@@ -203,6 +203,7 @@ class AlertInputs {
     this.waterTargetOn,
     this.waterTodayMl = 0,
     this.sipMl = 250,
+    this.oneTapMl,
     this.proteinTargetG = 0,
     this.proteinTodayG = 0,
     this.revisionsOn,
@@ -227,6 +228,13 @@ class AlertInputs {
 
   /// The glass you usually log.
   final int sipMl;
+
+  /// What the "Drank water" button adds: your one-tap water size. Null
+  /// uses [sipMl].
+  final int? oneTapMl;
+
+  /// What the "Drank water" button adds.
+  int get drinkMl => oneTapMl ?? sipMl;
   final int proteinTargetG;
   final int proteinTodayG;
   final RevisionLoad Function(DateTime day)? revisionsOn;
@@ -319,7 +327,7 @@ void _activityAlerts(AlertInputs i, DateTime day, List<PlannedItem> plan, List<P
       buttons: [water ? AlertButton.water : AlertButton.done, AlertButton.snooze],
       activityId: a.id,
       day: key,
-      ml: water ? i.sipMl : null,
+      ml: water ? i.drinkMl : null,
       snoozeMin: s.alerts.snoozeMin,
     ));
   }
@@ -362,7 +370,7 @@ void _waterAlerts(AlertInputs i, DateTime day, List<PlannedItem> plan, bool isTo
       channel: AlertChannel.nudges,
       buttons: const [AlertButton.water, AlertButton.snooze],
       day: key,
-      ml: i.sipMl,
+      ml: i.drinkMl,
       snoozeMin: s.alerts.snoozeMin,
     ));
   }

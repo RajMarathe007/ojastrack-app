@@ -11,12 +11,18 @@ import '../../core/widgets/glass_sheet.dart';
 import '../../data/db/database.dart';
 import '../../data/photo_store.dart';
 import '../../domain/body_types.dart';
+import '../../domain/food_book.dart';
 import '../../domain/food_estimate.dart';
 import '../../domain/nutrition.dart';
 import '../../domain/schedule_types.dart';
+import '../masters/food_editor.dart';
+import '../masters/food_writes.dart';
+import '../masters/masters_controller.dart';
+import '../masters/meal_editor.dart';
 import '../photos/photo_widgets.dart';
 import '../today/data/today_controller.dart';
 import 'meal_controller.dart';
+import 'my_meal_picker.dart';
 
 /// Icon for a meal slot.
 IconData slotIcon(String slot) => switch (slot.toLowerCase()) {
@@ -62,7 +68,7 @@ Future<void> quickLogMeal(BuildContext context, MealValues v) async {
       icon: slotIcon(slot), onAction: () => today.removeMeal(id));
 }
 
-enum _Source { none, known, estimate }
+enum _Source { none, known, estimate, picked }
 
 class _MealEntrySheet extends StatefulWidget {
   const _MealEntrySheet({this.day, this.entry, this.prefill});
@@ -103,9 +109,21 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
   MealValues? _known;
   MealEstimate? _estimate;
 
+  /// Masters, when it is around: your foods for the estimate, and the
+  /// editors behind "Add food" and "Save as combination".
+  late final MastersController? _masters = MastersScope.maybeOf(context);
+
+  /// The foods the estimate was worked out with.
+  int? _bookVersion;
+
+  /// One of your meals picked with "From my meals", while the text is still
+  /// its name.
+  ({String label, MealValues values})? _picked;
+
   @override
   void initState() {
     super.initState();
+    _masters?.addListener(_onFoods);
     final meals = MealScope.of(context);
     final e = widget.entry;
     _day = e != null ? parseDateKey(e.day) : dayOf(widget.day ?? meals.today);
@@ -132,10 +150,19 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
 
   @override
   void dispose() {
+    _masters?.removeListener(_onFoods);
     for (final c in [_desc, _protein, _carbs, _fat, _kcal]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// Your foods changed (one added with "Add food", say): the estimate is
+  /// worked out again.
+  void _onFoods() {
+    if (!mounted || _masters!.foodBook.version == _bookVersion) return;
+    setState(_lookUp);
+    _applyAuto();
   }
 
   void _fill(MealValues v) {
@@ -147,8 +174,17 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
 
   void _lookUp() {
     final text = _desc.text;
+    if (_picked case final p? when p.label == text) {
+      _known = p.values;
+      _estimate = null;
+      _source = _Source.picked;
+      return;
+    }
+    _picked = null;
     _known = MealScope.of(context).known(text);
-    _estimate = _known == null ? estimateMeal(text) : null;
+    final book = _masters?.foodBook;
+    _bookVersion = book?.version;
+    _estimate = _known == null ? estimateMeal(text, matchers: book?.typed) : null;
     _source = _known != null
         ? _Source.known
         : _estimate != null
@@ -170,12 +206,84 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
         _protein.text = k != null ? '${k.proteinG}' : e != null ? '${e.proteinG}' : '';
       }
       if (_macrosAuto) {
-        final t = e?.total;
-        _carbs.text = k != null ? (k.carbsG?.toString() ?? '') : t != null ? '${t.carbs.round()}' : '';
-        _fat.text = k != null ? (k.fatG?.toString() ?? '') : t != null ? '${t.fat.round()}' : '';
-        _kcal.text = k != null ? (k.kcal?.toString() ?? '') : t != null ? '${t.kcal.round()}' : '';
+        // A value a food leaves unknown stays empty rather than too low.
+        _carbs.text = (k != null ? k.carbsG : e?.carbsG)?.toString() ?? '';
+        _fat.text = (k != null ? k.fatG : e?.fatG)?.toString() ?? '';
+        _kcal.text = (k != null ? k.kcal : e?.kcal)?.toString() ?? '';
       }
     });
+  }
+
+  /// Adds the first food the estimate didn't know (or the whole text) to
+  /// Foods; once it is saved, the estimate runs again with it.
+  Future<void> _addFood() async {
+    final masters = _masters;
+    if (masters == null) return;
+    final text = _desc.text.trim();
+    final unknown = unknownFoods(text, matchers: masters.foodBook.typed);
+    var name = unknown.isEmpty ? text : unknown.first;
+    if (name.length > foodNameMaxLength) name = name.substring(0, foodNameMaxLength).trim();
+    if (name.isNotEmpty) name = '${name[0].toUpperCase()}${name.substring(1)}';
+    final id = await showFoodEditor(context, name: name);
+    if (id == null || !mounted) return;
+    await foodOnceSaved(masters, id);
+    if (!mounted) return;
+    _proteinAuto = true;
+    _macrosAuto = true;
+    setState(_lookUp);
+    _applyAuto();
+  }
+
+  /// Saves the estimated foods as one of your meals, made of them; the meal
+  /// being logged then goes by its name.
+  Future<void> _saveCombination() async {
+    final masters = _masters;
+    if (masters == null) return;
+    final meals = MealScope.of(context);
+    final book = masters.foodBook;
+    final text = _desc.text.trim();
+    final parts = [
+      for (final p in estimateMeal(text, matchers: book.typed)?.parts ?? const <EstimatePart>[])
+        if (book.entryOf(p.food) case final e?)
+          switch (partAmountOf(p.food, p.grams, liquid: e.liquid)) {
+            (final amount, final unit) => MealPartDraft.of(e, amount: amount, unit: unit),
+          },
+    ];
+    final name = text.isEmpty ? text : '${text[0].toUpperCase()}${text.substring(1)}';
+    final id = await showMealEditor(
+      context,
+      name: name.length > mealNameMaxLength ? name.substring(0, mealNameMaxLength) : name,
+      slot: _slot,
+      parts: parts,
+    );
+    if (id == null || !mounted) return;
+    final saved = await mealOnceSaved(meals, id);
+    if (saved == null || !mounted) return;
+    _wasSavedId = saved.id;
+    _saveMeal = true;
+    _proteinAuto = true;
+    _macrosAuto = true;
+    _desc.text = saved.description;
+    _desc.selection = TextSelection.collapsed(offset: _desc.text.length);
+    setState(_lookUp);
+    _applyAuto();
+  }
+
+  /// Logs one of your meals, or a part or a multiple of it.
+  Future<void> _fromMyMeals() async {
+    final pick = await showMyMealPicker(context);
+    if (pick == null || !mounted) return;
+    final values = mealTimes(pick.meal, pick.times, slot: _slot);
+    _picked = (label: values.description, values: values);
+    _proteinAuto = true;
+    _macrosAuto = true;
+    // Only the meal itself is the saved one; half of it is just logged.
+    _wasSavedId = pick.times == 1 ? pick.meal.id : null;
+    _saveMeal = pick.times == 1;
+    _desc.text = values.description;
+    _desc.selection = TextSelection.collapsed(offset: _desc.text.length);
+    setState(_lookUp);
+    _applyAuto();
   }
 
   void _useSuggestion(MealSuggestion s) {
@@ -251,7 +359,8 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
     if (_saveMeal) {
       await meals.save(v);
     } else if (_wasSavedId != null) {
-      await meals.unsave(_wasSavedId!);
+      // Through Masters, a meal made of foods goes with its parts.
+      await (_masters?.deleteSavedMeal(_wasSavedId!) ?? meals.unsave(_wasSavedId!));
     }
     final photo = _photo;
     if (photo != null && id != null) {
@@ -368,7 +477,21 @@ class _MealEntrySheetState extends State<_MealEntrySheet> {
               _macrosAuto = true;
               _applyAuto();
             },
+            onAddFood: _masters != null &&
+                    (_source == _Source.none || (_source == _Source.estimate && !_estimate!.complete))
+                ? _addFood
+                : null,
+            onSaveCombination: _masters != null && _source == _Source.estimate ? _saveCombination : null,
           ),
+          if (meals.saved.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _fromMyMeals,
+                icon: const Icon(Icons.star_rounded, size: 18),
+                label: const Text('From my meals'),
+              ),
+            ),
           if (suggestions.isNotEmpty) ...[
             const SizedBox(height: 10),
             Text(text.isEmpty ? 'Your usual ${_slot.toLowerCase()}' : 'Matching meals',
@@ -641,7 +764,9 @@ class _SlotChip extends StatelessWidget {
       );
 }
 
-/// Where the protein number came from, with the estimate's breakdown.
+/// Where the protein number came from, with the estimate's breakdown, and
+/// with Masters around, a way to add a food the list doesn't know or to
+/// save the estimated foods as one of your meals.
 class _AutoHint extends StatelessWidget {
   const _AutoHint({
     required this.source,
@@ -650,6 +775,8 @@ class _AutoHint extends StatelessWidget {
     required this.proteinAuto,
     required this.hasText,
     required this.onUse,
+    this.onAddFood,
+    this.onSaveCombination,
   });
 
   final _Source source;
@@ -658,6 +785,8 @@ class _AutoHint extends StatelessWidget {
   final bool proteinAuto;
   final bool hasText;
   final VoidCallback onUse;
+  final VoidCallback? onAddFood;
+  final VoidCallback? onSaveCombination;
 
   @override
   Widget build(BuildContext context) {
@@ -665,6 +794,7 @@ class _AutoHint extends StatelessWidget {
     if (!hasText) return const SizedBox.shrink();
     final (String text, bool canUse) = switch (source) {
       _Source.known => ('You logged this before: ${macroLine(known!)}', true),
+      _Source.picked => ('From my meals: ${macroLine(known!)}', true),
       _Source.estimate => (
           'Estimate: ${estimate!.parts.map((p) => '${p.label} ${p.macros.protein.round()} g').join(' + ')}'
               ' ≈ ${estimate!.proteinG} g protein'
@@ -673,6 +803,16 @@ class _AutoHint extends StatelessWidget {
         ),
       _Source.none => ('Not in the food list. Enter the protein from the label or your best guess.', false),
     };
+    final actions = [
+      if (onAddFood case final add?)
+        TextButton.icon(onPressed: add, icon: const Icon(Icons.add_rounded, size: 18), label: const Text('Add food')),
+      if (onSaveCombination case final save?)
+        TextButton.icon(
+          onPressed: save,
+          icon: const Icon(Icons.star_outline_rounded, size: 18),
+          label: const Text('Save as combination'),
+        ),
+    ];
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
       child: Container(
@@ -683,14 +823,20 @@ class _AutoHint extends StatelessWidget {
           color: KColors.protein.withValues(alpha: 0.10),
           borderRadius: BorderRadius.circular(14),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(source == _Source.none ? Icons.info_outline_rounded : Icons.auto_awesome_rounded,
-                size: 16, color: KColors.protein),
-            const SizedBox(width: 8),
-            Expanded(child: Text(text, style: context.text.bodySmall?.copyWith(color: k.ink))),
-            if (canUse && !proteinAuto)
-              TextButton(onPressed: onUse, child: const Text('Use')),
+            Row(
+              children: [
+                Icon(source == _Source.none ? Icons.info_outline_rounded : Icons.auto_awesome_rounded,
+                    size: 16, color: KColors.protein),
+                const SizedBox(width: 8),
+                Expanded(child: Text(text, style: context.text.bodySmall?.copyWith(color: k.ink))),
+                if (canUse && !proteinAuto)
+                  TextButton(onPressed: onUse, child: const Text('Use')),
+              ],
+            ),
+            if (actions.isNotEmpty) Wrap(alignment: WrapAlignment.end, spacing: 4, children: actions),
           ],
         ),
       ),

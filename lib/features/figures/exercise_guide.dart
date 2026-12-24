@@ -1,3 +1,4 @@
+import '../../domain/exercise_book.dart';
 import '../../domain/exercise_library.dart';
 
 /// How to do an exercise well: a few short cues and the usual mistakes.
@@ -12,8 +13,13 @@ class ExerciseGuide {
 }
 
 /// The guide for [exercise]: the library match's, or general advice for
-/// names the library doesn't know.
-ExerciseGuide guideFor(String exercise) {
+/// names the library doesn't know. With [book], your exercises come first:
+/// one of yours has the guide of the built-in one it moves like.
+ExerciseGuide guideFor(String exercise, {ExerciseBook? book}) {
+  if (book != null) {
+    final figure = book.find(exercise)?.figure;
+    return (figure == null ? null : exerciseGuides[figure]) ?? genericGuide;
+  }
   final info = guessExercise(exercise);
   return (info == null ? null : exerciseGuides[info.name]) ?? genericGuide;
 }

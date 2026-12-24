@@ -9,12 +9,13 @@ import 'package:uuid/uuid.dart';
 import '../../core/time/ojas_clock.dart';
 import '../../data/db/database.dart';
 import '../../domain/body_types.dart';
-import '../../domain/exercise_library.dart';
+import '../../domain/exercise_book.dart';
 import '../../domain/nutrition.dart';
 import '../../domain/schedule.dart' show PlannedItem;
 import '../../domain/training_types.dart';
 import '../../domain/voice_intents.dart';
 import '../../state/app_state.dart';
+import '../masters/masters_controller.dart';
 import '../today/data/today_controller.dart';
 
 /// Something logged by voice, and how to take it back.
@@ -37,7 +38,7 @@ typedef VoiceReading = ({String text, List<VoiceIntent> intents});
 /// through Prep, workouts as a finished session in Train, weigh-ins in the
 /// body log and "done with …" on today's plan.
 class VoiceActions {
-  VoiceActions({required this.today, required this.db, required this.clock, this.body});
+  VoiceActions({required this.today, required this.db, required this.clock, this.body, this.masters});
 
   /// The app's controllers, from the scopes around [context].
   factory VoiceActions.of(BuildContext context) => VoiceActions(
@@ -45,6 +46,7 @@ class VoiceActions {
         db: AppScope.read(context).db,
         clock: ClockScope.of(context),
         body: BodyScope.maybeOf(context),
+        masters: MastersScope.maybeOf(context),
       );
 
   final TodayController today;
@@ -54,6 +56,13 @@ class VoiceActions {
   /// Weigh-ins go through this when it is there, as from the weigh-in
   /// sheet: rounded the same way, and the profile weight follows.
   final BodyController? body;
+
+  /// Your foods, exercises and water sizes, when Masters is around: spoken
+  /// meals, workouts and drinks then know them too.
+  final MastersController? masters;
+
+  /// Your exercises first, then the library.
+  ExerciseBook get _exercises => masters?.exerciseBook ?? ExerciseBook.builtIn;
 
   static const _uuid = Uuid();
 
@@ -74,7 +83,11 @@ class VoiceActions {
         for (final s in today.meals.saved)
           KnownMeal(s.description, proteinG: s.proteinG, carbsG: s.carbsG, fatG: s.fatG, kcal: s.kcal),
       ],
-      usualWaterMl: today.water.usual,
+      // A spoken "drank water" adds your one-tap size, as the widget does.
+      usualWaterMl: masters?.waterSizes.oneTapMl ?? today.water.usual,
+      foods: masters?.foodBook,
+      exerciseBook: masters?.exerciseBook,
+      waterSizes: masters?.waterSizes.spoken ?? const [],
     );
   }
 
@@ -382,12 +395,13 @@ class VoiceActions {
   static int _setSeconds(WorkoutIntent w) =>
       w.kind == ExerciseKind.timed ? (w.seconds ?? 60) : math.max(20, (w.reps ?? 10) * 3);
 
-  /// Rest between sets, from the exercise library; none for one go of cardio.
-  static int _restOf(WorkoutIntent w) =>
-      w.kind == ExerciseKind.timed && (w.sets ?? 1) <= 1 ? 0 : guessExercise(w.exercise)?.restSec ?? 60;
+  /// Rest between sets, from your exercises or the library; none for one go
+  /// of cardio.
+  int _restOf(WorkoutIntent w) =>
+      w.kind == ExerciseKind.timed && (w.sets ?? 1) <= 1 ? 0 : _exercises.find(w.exercise)?.restSec ?? 60;
 
   /// A whole exercise with the rests between its sets.
-  static Duration _timeOf(WorkoutIntent w) {
+  Duration _timeOf(WorkoutIntent w) {
     final sets = w.sets ?? 1;
     return Duration(seconds: sets * _setSeconds(w) + (sets - 1) * _restOf(w));
   }

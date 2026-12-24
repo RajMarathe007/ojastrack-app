@@ -8,6 +8,7 @@ import '../../domain/alerts.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/settings.dart';
 import '../../state/app_state.dart';
+import '../masters/masters_controller.dart';
 import '../today/data/today_controller.dart';
 import 'alert_bridge.dart';
 import 'alert_engine.dart';
@@ -39,6 +40,7 @@ class AlertService extends ChangeNotifier {
     this.sources = const [],
     this.debounce = const Duration(milliseconds: 600),
     this.background = false,
+    this.masters,
   });
 
   final AppState app;
@@ -47,6 +49,10 @@ class AlertService extends ChangeNotifier {
   final AlertEngine engine;
   final List<AlertSource> sources;
   final Duration debounce;
+
+  /// Your water sizes, for what the "Drank water" button adds (your
+  /// one-tap size). Without them it adds the amount you log most.
+  final MastersController? masters;
 
   /// A single pass for a widget or alert button, run while the app may be
   /// closed (see refreshWidgetFrom): it asks for nothing, as there is no
@@ -90,13 +96,15 @@ class AlertService extends ChangeNotifier {
       today.water.loaded &&
       today.meals.loaded &&
       today.training.loaded &&
-      today.prep.loaded;
+      today.prep.loaded &&
+      (masters?.loaded ?? true);
 
   Future<void> start() async {
     if (_started) return;
     _started = true;
     app.addListener(_changed);
     today.addListener(_changed);
+    masters?.addListener(_changed);
     for (final s in sources) {
       s.changes.addListener(_sourceChanged);
     }
@@ -330,6 +338,7 @@ class AlertService extends ChangeNotifier {
       waterTargetOn: _waterTarget,
       waterTodayMl: today.water.todayMl,
       sipMl: today.water.usual,
+      oneTapMl: masters?.waterSizes.oneTapMl,
       proteinTargetG: app.targets()?.proteinG ?? 0,
       proteinTodayG: today.meals.todayProteinG,
       revisionsOn: (day) {
@@ -380,6 +389,7 @@ class AlertService extends ChangeNotifier {
     _timer?.cancel();
     app.removeListener(_changed);
     today.removeListener(_changed);
+    masters?.removeListener(_changed);
     for (final s in sources) {
       s.changes.removeListener(_sourceChanged);
     }

@@ -12,8 +12,10 @@ import '../../data/db/database.dart';
 import '../../domain/training.dart';
 import '../../domain/training_types.dart';
 import '../figures/exercise_figure.dart';
+import '../masters/exercise_scope.dart';
 import '../plan/activity_editor.dart' show DayToggles;
 import '../today/data/today_controller.dart';
+import '../today/data/today_models.dart' show activityIcons;
 import 'train_sheets.dart';
 import 'train_widgets.dart';
 import 'training_controller.dart';
@@ -110,9 +112,14 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
       ),
     );
     if (ok != true) return;
-    await training.deletePlan(plan);
+    final at = await training.deletePlan(plan);
     if (!mounted) return;
-    showKSnack(context, 'Deleted "${plan.name}"', icon: Icons.delete_outline_rounded);
+    showKSnack(
+      context,
+      'Deleted "${plan.name}"',
+      icon: Icons.delete_outline_rounded,
+      onAction: () => training.restorePlan(plan, at),
+    );
     nav.pop();
   }
 
@@ -146,9 +153,10 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
       activities: today.activities,
       linkedActivityIds: linked,
     );
+    final book = exercisesOf(context);
     final perMuscle = <Muscle, int>{};
     for (final e in _d.exercises) {
-      final m = e.muscle;
+      final m = e.muscleIn(book);
       if (m != null) perMuscle[m] = (perMuscle[m] ?? 0) + e.sets;
     }
     final label = context.text.labelMedium?.copyWith(color: k.inkMuted, fontWeight: FontWeight.w800, letterSpacing: 1.2);
@@ -184,6 +192,39 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
             counterText: '',
             border: InputBorder.none,
           ),
+        ),
+      ),
+      GlassCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('ICON', style: label),
+            const SizedBox(height: 4),
+            Text('Shows with it in your plan.', style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final e in activityIcons.entries)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _IconChoice(
+                        name: e.key,
+                        icon: e.value,
+                        selected: e.key == _d.iconKey,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _set(_d.copyWith(iconKey: e.key));
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
       GlassCard(
@@ -392,4 +433,35 @@ class _WorkoutEditorScreenState extends State<WorkoutEditorScreen> {
       ),
     );
   }
+}
+
+/// One icon to pick for the workout, as in the activity editor.
+class _IconChoice extends StatelessWidget {
+  const _IconChoice({required this.name, required this.icon, required this.selected, required this.onTap});
+
+  /// The icon's key, read out by screen readers.
+  final String name;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        selected: selected,
+        label: '${name[0].toUpperCase()}${name.substring(1)} icon',
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            width: 48,
+            decoration: BoxDecoration(
+              color: selected ? KColors.workout.withValues(alpha: 0.25) : context.k.track,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: selected ? KColors.workout : Colors.transparent, width: 2),
+            ),
+            child: Icon(icon, size: 22, color: selected ? KColors.workout : context.k.inkMuted),
+          ),
+        ),
+      );
 }

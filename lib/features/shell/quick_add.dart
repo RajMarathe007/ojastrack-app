@@ -7,8 +7,10 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../domain/schedule_types.dart';
+import '../../domain/water_sizes.dart';
 import '../alerts/reminder_sheet.dart';
 import '../body/weigh_in_sheet.dart';
+import '../masters/masters_controller.dart';
 import '../meals/meal_controller.dart';
 import '../meals/meal_sheets.dart';
 import '../plan/activity_editor.dart';
@@ -141,7 +143,9 @@ class _QuickAddSheet extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                for (final ml in WaterScope.of(context).quickAmounts)
+                // Your water sizes first, then the amounts you log most.
+                for (final ml in (MastersScope.maybeOf(context)?.waterSizes ?? WaterSizeBook.builtIn)
+                    .quickAmounts(WaterScope.of(context).quickAmounts))
 
                   Expanded(
                     child: Padding(

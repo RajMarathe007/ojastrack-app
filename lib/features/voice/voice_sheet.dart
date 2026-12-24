@@ -1181,7 +1181,12 @@ class _AdjustSheetState extends State<_AdjustSheet> {
                         overflow: TextOverflow.ellipsis,
                         style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
                     Text(
-                      item.estimated ? '${item.proteinG.round()} g protein · ${(item.kcal ?? 0).round()} kcal' : 'Not in the food list, so no estimate',
+                      item.estimated
+                          ? [
+                              '${item.proteinG.round()} g protein',
+                              if (item.kcal case final kcal?) '${kcal.round()} kcal',
+                            ].join(' · ')
+                          : 'Not in the food list, so no estimate',
                       style: context.text.bodySmall?.copyWith(color: k.inkMuted),
                     ),
                   ],

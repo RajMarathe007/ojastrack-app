@@ -10,6 +10,7 @@ import '../../core/widgets/bits.dart';
 import '../../data/db/database.dart';
 import '../../domain/hydration.dart';
 import '../../domain/schedule_types.dart';
+import '../../domain/water_sizes.dart';
 import '../../state/app_state.dart';
 import '../alerts/alert_actions.dart';
 import '../alerts/alert_bridge.dart';
@@ -18,6 +19,7 @@ import '../alerts/alert_service.dart';
 import '../alerts/alert_sources.dart';
 import '../interviews/interviews_controller.dart';
 import '../lock/lock_service.dart';
+import '../masters/masters_controller.dart';
 import '../meals/meal_controller.dart';
 import '../prep/prep_controller.dart';
 import '../review/review_controller.dart';
@@ -27,8 +29,9 @@ import '../water/water_controller.dart';
 import 'widget_snapshot.dart';
 
 /// The widget's state from the app's live state, built the way the Today
-/// screen builds its snapshot, so both always agree. Null before onboarding.
-WidgetSnapshot? widgetStateOf(AppState app, TodayController today, DateTime now) {
+/// screen builds its snapshot, so both always agree, with [waterTapMl] (your
+/// one-tap water size) on the water button. Null before onboarding.
+WidgetSnapshot? widgetStateOf(AppState app, TodayController today, DateTime now, {int waterTapMl = oneTapDefaultMl}) {
   final profile = app.profile;
   final targets = app.targets(workoutMinutes: today.plannedWorkoutMinutes);
   if (profile == null || targets == null) return null;
@@ -45,6 +48,7 @@ WidgetSnapshot? widgetStateOf(AppState app, TodayController today, DateTime now)
     snap,
     now: now,
     tomorrow: [for (final p in today.planOn(tomorrow)) TodayController.itemOf(p)],
+    waterTapMl: waterTapMl,
   );
 }
 
@@ -68,11 +72,14 @@ const _empty = '{}';
 /// Keeps the home-screen widget up to date while the app runs and hands its
 /// taps to the app. Android only; elsewhere it does nothing.
 class HomeWidgetService {
-  HomeWidgetService({required this.app, required this.today, required this.clock});
+  HomeWidgetService({required this.app, required this.today, required this.clock, this.masters});
 
   final AppState app;
   final TodayController today;
   final OjasClock clock;
+
+  /// Your water sizes: the water button adds your one-tap size.
+  final MastersController? masters;
 
   /// The latest tap on the widget that opened the app, for the shell to act on.
   final opens = ValueNotifier<WidgetOpen?>(null);
@@ -96,6 +103,7 @@ class HomeWidgetService {
     if (_disposed) return;
     today.addListener(_changed);
     app.addListener(_changed);
+    masters?.addListener(_changed);
     clock.minutes.addListener(_onMinute);
     _launches = HomeWidget.launches(WidgetOpen.parse).listen(
       (open) => opens.value = open,
@@ -123,9 +131,9 @@ class HomeWidgetService {
 
   /// Saves the current state for the widget if it changed.
   Future<void> push() async {
-    if (_disposed || !app.loaded || !today.loaded || clock.isPreviewing) return;
+    if (_disposed || !app.loaded || !today.loaded || !(masters?.loaded ?? true) || clock.isPreviewing) return;
     final now = clock.now;
-    final state = widgetStateOf(app, today, now);
+    final state = widgetStateOf(app, today, now, waterTapMl: masters?.waterSizes.oneTapMl ?? oneTapDefaultMl);
     if (state == null) {
       // No profile: not set up yet, or everything was just erased.
       if (app.profile != null || _saved == _empty) return;
@@ -154,6 +162,7 @@ class HomeWidgetService {
     if (_started) {
       today.removeListener(_changed);
       app.removeListener(_changed);
+      masters?.removeListener(_changed);
       clock.minutes.removeListener(_onMinute);
     }
     opens.dispose();
@@ -259,6 +268,8 @@ Future<void> refreshWidgetFrom(
   final today = TodayController(db, clock, water, meals, training, prep);
   final interviews = InterviewsController(db, clock);
   final reviews = ReviewController(db, clock);
+  // Your water sizes, for the one-tap amount on the widget and the alerts.
+  final masters = MastersController(db);
   bool ready() =>
       app.loaded &&
       today.loaded &&
@@ -267,9 +278,10 @@ Future<void> refreshWidgetFrom(
       training.loaded &&
       prep.loaded &&
       interviews.loaded &&
-      reviews.loaded;
+      reviews.loaded &&
+      masters.loaded;
   try {
-    await _whenReady([app, today, water, meals, training, prep, interviews, reviews], ready, timeout);
+    await _whenReady([app, today, water, meals, training, prep, interviews, reviews, masters], ready, timeout);
     final profile = app.profile;
     if (profile != null) {
       // As app.dart does: free time ends at bedtime.
@@ -277,16 +289,19 @@ Future<void> refreshWidgetFrom(
       today.wakeMin = profile.wakeMin;
     }
     try {
-      final state = widgetStateOf(app, today, now);
+      final state = widgetStateOf(app, today, now, waterTapMl: masters.waterSizes.oneTapMl);
       if (state != null) {
         await save(state, now);
       } else if (profile == null) {
         await clear();
       }
     } finally {
-      if (alerts != null) await _planAlerts(app, today, clock, alerts, featureAlertSources(interviews, reviews));
+      if (alerts != null) {
+        await _planAlerts(app, today, clock, alerts, featureAlertSources(interviews, reviews), masters);
+      }
     }
   } finally {
+    masters.dispose();
     reviews.dispose();
     interviews.dispose();
     today.dispose();
@@ -313,8 +328,17 @@ Future<void> _planAlerts(
   OjasClock clock,
   AlertEngine engine,
   List<AlertSource> sources,
+  MastersController masters,
 ) async {
-  final alerts = AlertService(app: app, today: today, clock: clock, engine: engine, sources: sources, background: true);
+  final alerts = AlertService(
+    app: app,
+    today: today,
+    clock: clock,
+    engine: engine,
+    sources: sources,
+    background: true,
+    masters: masters,
+  );
   try {
     alerts.access = await engine.access();
     await alerts.sync(force: true);

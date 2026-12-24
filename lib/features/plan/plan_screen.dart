@@ -12,9 +12,12 @@ import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/motion.dart';
 import '../../data/db/database.dart';
+import '../../domain/routines.dart' show itemsOfDay;
 import '../../domain/schedule.dart';
 import '../../domain/schedule_types.dart';
 import '../../state/app_state.dart';
+import '../masters/masters_controller.dart';
+import '../masters/routines_screen.dart';
 import '../today/data/today_controller.dart';
 import '../today/data/today_models.dart';
 import 'activity_editor.dart';
@@ -132,6 +135,23 @@ class _Header extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
+        // Routines live in Masters; the Plan tab is where they are used.
+        if (MastersScope.maybeOf(context) != null) ...[
+          Material(
+            color: KColors.routine.withValues(alpha: 0.2),
+            shape: const CircleBorder(),
+            elevation: 0,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => Navigator.of(context).push(RoutinesScreen.route()),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Icon(Icons.view_day_rounded, color: k.ink, semanticLabel: 'Routines'),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
         Material(
           color: KColors.focus,
           shape: const CircleBorder(),
@@ -210,14 +230,24 @@ class _DayAgenda extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: PillButton(
-              label: diff == 0 ? 'Add to today' : 'Add to $title',
-              icon: Icons.add_rounded,
-              color: KColors.focus,
-              onTap: () => showActivityEditor(context, onDay: day),
-            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              PillButton(
+                label: diff == 0 ? 'Add to today' : 'Add to $title',
+                icon: Icons.add_rounded,
+                color: KColors.focus,
+                onTap: () => showActivityEditor(context, onDay: day),
+              ),
+              if (plan.isNotEmpty && MastersScope.maybeOf(context) != null)
+                PillButton(
+                  label: 'Save as routine',
+                  icon: Icons.bookmark_add_rounded,
+                  color: KColors.routine,
+                  onTap: () => saveDayAsRoutine(context, day, itemsOfDay(plan)),
+                ),
+            ],
           ),
         ],
       ),

@@ -13,6 +13,7 @@ import 'package:drift/drift.dart';
 import '../../data/db/database.dart';
 import '../../data/rows.dart';
 import '../../domain/body_types.dart';
+import '../../domain/exercise_book.dart' show Equipment, regionsLabel;
 import '../../domain/interview_types.dart';
 import '../../domain/prep_types.dart';
 import '../../domain/profile_enums.dart';
@@ -48,6 +49,8 @@ const _owners = {
   'prep_lessons': ('module_id', 'prep_modules'),
   'prep_cards': ('lesson_id', 'prep_lessons'),
   'interview_rounds': ('application_id', 'job_applications'),
+  'saved_meal_parts': ('saved_meal_id', 'saved_meals'),
+  'routine_items': ('routine_id', 'routines'),
 };
 
 /// Columns that come last in a spreadsheet: they identify a row rather than
@@ -55,7 +58,16 @@ const _owners = {
 const _bookkeeping = ['id', 'created_at', 'updated_at'];
 
 /// Whole numbers that are a time of day (minutes since midnight).
-const _timeOfDay = {'profiles.wake_min', 'profiles.sleep_min', 'activities.start_min', 'occurrences.start_min'};
+const _timeOfDay = {
+  'profiles.wake_min',
+  'profiles.sleep_min',
+  'activities.start_min',
+  'occurrences.start_min',
+  'routine_items.start_min',
+};
+
+/// Whole numbers that are weekdays as bits (see DayMask).
+const _dayMasks = {'activities.days_mask', 'routines.days'};
 
 /// Headers that read better than the column name.
 const _titles = {
@@ -85,6 +97,26 @@ const _titles = {
   'occurrences.start_min': 'New start time',
   'prep_lessons.ticks': 'Ticked',
   'body_logs.external_id': 'Health Connect ID',
+  'aliases': 'Other names',
+  'foods.liquid': 'Liquid (per 100 ml)',
+  'foods.protein': 'Protein per 100 (g)',
+  'foods.carbs': 'Carbs per 100 (g)',
+  'foods.fat': 'Fat per 100 (g)',
+  'foods.kcal': 'Calories per 100 (kcal)',
+  'foods.serving_g': 'Serving (g or ml)',
+  'foods.serving_label': 'Serving word',
+  'saved_meal_parts.grams': 'Weight (g or ml)',
+  'saved_meal_parts.protein': 'Protein (g)',
+  'saved_meal_parts.carbs': 'Carbs (g)',
+  'saved_meal_parts.fat': 'Fat (g)',
+  'custom_exercises.regions': 'Main muscles',
+  'custom_exercises.regions2': 'Helping muscles',
+  'custom_exercises.weight_step': 'Weight step (kg)',
+  'activity_types.minutes': 'Duration (min)',
+  'activity_types.words': 'Title words',
+  'routine_items.start_min': 'Start time',
+  'routine_items.minutes': 'Duration (min)',
+  'water_presets.words': 'Spoken words',
 };
 
 /// Column name endings that are units, shown as "Protein (g)".
@@ -145,6 +177,7 @@ String _number(num v) => v is double && v == v.roundToDouble() && v.abs() < 1e15
 String _choiceLabel(Enum e) => switch (e) {
       KCategory v => v.label,
       ExerciseKind v => v.label,
+      Muscle v => v.label,
       TrackStatus v => v.label,
       LessonKind v => v.label,
       FocusMode v => v.label,
@@ -175,10 +208,16 @@ String cellText(TableInfo<Table, dynamic> table, GeneratedColumn<Object> column,
   final key = '${table.actualTableName}.${column.name}';
   if (value is int) {
     if (_timeOfDay.contains(key)) return '${_two(value ~/ 60 % 24)}:${_two(value % 60)}';
-    if (key == 'activities.days_mask') return DayMask.describe(value);
+    if (_dayMasks.contains(key)) return DayMask.describe(value);
     if (key == 'prep_lessons.ticks') {
       return [for (final e in Ticks.labels.entries) if (Ticks.has(value, e.key)) e.value].join(', ');
     }
+  }
+  if (value is String) {
+    // Your exercises' muscles and equipment by the names the app shows;
+    // ones this version doesn't know stay as stored.
+    if (key == 'custom_exercises.regions' || key == 'custom_exercises.regions2') return regionsLabel(value);
+    if (key == 'custom_exercises.equipment' && Equipment.all.contains(value)) return Equipment.label(value);
   }
   if (column is GeneratedColumnWithTypeConverter && value is String) {
     try {

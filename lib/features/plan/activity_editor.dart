@@ -11,10 +11,12 @@ import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/glass_sheet.dart';
 import '../../data/db/database.dart';
+import '../../domain/activity_types.dart';
 import '../../domain/schedule.dart';
 import '../../domain/settings.dart';
 import '../../state/app_state.dart';
 import '../../domain/schedule_types.dart';
+import '../masters/masters_controller.dart';
 import '../today/data/today_controller.dart';
 import '../today/data/today_models.dart';
 
@@ -33,21 +35,6 @@ Future<void> showActivityEditor(
     );
 
 const _durations = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 180];
-
-const _suggestions = [
-  'Morning walk',
-  'Gym',
-  'Deep work',
-  'Drink water',
-  'Read 20 pages',
-  'Meditate',
-  'Lunch',
-  'Protein shake',
-  'Journal',
-  'Vitamins',
-  'Yoga',
-  'Study',
-];
 
 /// Day-rule presets shown as pills. Any other mask counts as "Custom".
 const _presets = [
@@ -83,8 +70,11 @@ class _ActivityEditorState extends State<ActivityEditor> {
   int? _alertBefore;
 
   /// Fields the user picked by hand are never overwritten by auto-detect.
-  bool _touchedCategory = false, _touchedIcon = false, _touchedDuration = false;
+  bool _touchedCategory = false, _touchedIcon = false, _touchedDuration = false, _touchedAlert = false;
   ActivityGuess? _guess;
+
+  /// Your activity types: the chips, and smart entry's first guess.
+  ActivityTypeBook get _types => MastersScope.maybeOf(context)?.activityTypeBook ?? ActivityTypeBook.builtIn;
 
   bool get _isNew => widget.activity == null;
 
@@ -107,7 +97,7 @@ class _ActivityEditorState extends State<ActivityEditor> {
     _onceDay = a?.onceDay != null ? parseDateKey(a!.onceDay!) : dayOf(widget.onDay ?? now);
     _active = a?.active ?? true;
     _alertBefore = a?.alertBefore;
-    if (!_isNew) _touchedCategory = _touchedIcon = _touchedDuration = true;
+    if (!_isNew) _touchedCategory = _touchedIcon = _touchedDuration = _touchedAlert = true;
   }
 
   @override
@@ -117,14 +107,35 @@ class _ActivityEditorState extends State<ActivityEditor> {
     super.dispose();
   }
 
+  /// Smart entry: your types first (by their names and words), then the
+  /// built-in rules.
   void _onTitle(String text) {
-    final g = guessActivity(text);
+    final hit = _types.match(text);
+    final g = hit == null ? guessActivity(text) : ActivityGuess(hit.category, hit.icon, hit.minutes);
     setState(() {
       _guess = g;
       if (g == null) return;
       if (!_touchedCategory) _category = g.category;
-      if (!_touchedIcon) _iconKey = g.iconKey;
+      if (!_touchedIcon) _iconKey = g.iconKey.isEmpty ? null : g.iconKey;
       if (!_touchedDuration) _duration = g.durationMin;
+      if (hit?.alertBefore case final alert? when !_touchedAlert) _alertBefore = alert;
+    });
+  }
+
+  /// Picking a type fills in a copy of it: its name, category, icon,
+  /// length, alert and note, all still yours to change. The activity keeps
+  /// no link to the type.
+  void _pickType(ActivityTypeEntry t) {
+    HapticFeedback.selectionClick();
+    final note = t.note;
+    setState(() {
+      _title.text = t.name;
+      _guess = ActivityGuess(t.category, t.icon, t.minutes);
+      _category = t.category;
+      _iconKey = t.iconKey;
+      _duration = t.minutes;
+      _alertBefore = t.alertBefore;
+      if (note != null) _note.text = note.length > 120 ? note.substring(0, 120) : note;
     });
   }
 
@@ -244,6 +255,8 @@ class _ActivityEditorState extends State<ActivityEditor> {
     final color = _category.color;
     final conflicts = findConflicts(_draft, ctrl.activities, fromDay: _todayKey);
     final icon = activityIcons[_iconKey] ?? _category.icon;
+    // Your visible types, in your order; rebuilt when they change.
+    final types = (MastersScope.maybeWatch(context)?.activityTypeBook ?? ActivityTypeBook.builtIn).visible;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -327,22 +340,26 @@ class _ActivityEditorState extends State<ActivityEditor> {
                         ),
                       ),
               ),
-              if (_isNew && _title.text.isEmpty) ...[
+              if (_isNew && _title.text.isEmpty && types.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final s in _suggestions)
-                      PillButton(
-                        label: s,
-                        color: guessActivity(s)?.category.color ?? k.glow,
-                        onTap: () {
-                          _title.text = s;
-                          _onTitle(s);
-                        },
-                      ),
-                  ],
+                // One row that scrolls sideways, so the sheet stays short
+                // however many types you have.
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
+                  child: Row(
+                    children: [
+                      for (final t in types)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: PillButton(
+                            label: t.name,
+                            color: t.category.color,
+                            onTap: () => _pickType(t),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ],
               _Label('Category'),
@@ -509,7 +526,10 @@ class _ActivityEditorState extends State<ActivityEditor> {
                 value: _alertBefore,
                 startMin: _start,
                 color: color,
-                onChanged: (v) => setState(() => _alertBefore = v),
+                onChanged: (v) => setState(() {
+                  _alertBefore = v;
+                  _touchedAlert = true;
+                }),
               ),
               _Label('Note'),
               TextField(

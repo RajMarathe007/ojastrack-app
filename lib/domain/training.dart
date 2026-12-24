@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../data/db/database.dart';
+import 'exercise_book.dart';
 import 'exercise_library.dart';
 import 'profile_enums.dart';
 import 'schedule_types.dart';
@@ -73,21 +74,28 @@ class ExerciseDraft {
     this.id,
   });
 
-  /// Library defaults for [name] ("db bench" → 3 × 10, 90 s rest).
-  factory ExerciseDraft.forName(String name) {
-    final info = guessExercise(name);
-    if (info == null) {
+  /// Starting targets for [name] ("db bench" → 3 × 10, 90 s rest), from
+  /// [book] (the library alone when not given). A name the book knows word
+  /// for word, or by another name, takes the exercise's own name.
+  factory ExerciseDraft.forName(String name, {ExerciseBook? book}) {
+    final b = book ?? ExerciseBook.builtIn;
+    final exact = b.exact(name);
+    final e = exact ?? b.find(name);
+    if (e == null) {
       return ExerciseDraft(name: name, kind: ExerciseKind.weighted, sets: 3, reps: 10, restSec: 90);
     }
-    return ExerciseDraft(
-      name: name.trim().toLowerCase() == info.name.toLowerCase() ? info.name : name.trim(),
-      kind: info.kind,
-      sets: info.sets,
-      reps: info.reps,
-      seconds: info.seconds,
-      restSec: info.restSec,
-    );
+    return ExerciseDraft.ofEntry(e).copyWith(name: exact != null ? e.name : name.trim());
   }
+
+  /// [e]'s starting targets, under its name.
+  factory ExerciseDraft.ofEntry(ExerciseEntry e) => ExerciseDraft(
+        name: e.name,
+        kind: e.kind,
+        sets: e.sets,
+        reps: e.reps,
+        seconds: e.seconds,
+        restSec: e.restSec,
+      );
 
   factory ExerciseDraft.ofRow(PlanExerciseRow r) => ExerciseDraft(
         id: r.id,
@@ -156,6 +164,12 @@ class ExerciseDraft {
   Muscle? get muscle => muscleOf(name);
 
   double get stepKg => guessExercise(name)?.stepKg ?? 2.5;
+
+  /// Its muscle group as [book] knows it (yours first, then the library).
+  Muscle? muscleIn(ExerciseBook book) => book.muscleOf(name);
+
+  /// The weight added when you go up, as [book] knows it.
+  double stepKgIn(ExerciseBook book) => book.stepKgOf(name);
 }
 
 /// Roughly how long a plan takes: work plus rest, rounded to 5 minutes.
@@ -282,13 +296,15 @@ double volumeOf(Iterable<SetLogRow> sets) => sets
     .where((s) => s.done && s.kind == ExerciseKind.weighted)
     .fold(0.0, (sum, s) => sum + (s.weightKg ?? 0) * (s.reps ?? 0));
 
-/// Finished sets per muscle (strength work), and cardio minutes.
-({Map<Muscle, int> sets, int cardioMinutes}) muscleBalance(Iterable<SetLogRow> sets) {
+/// Finished sets per muscle (strength work), and cardio minutes. [book]
+/// places each exercise (the library alone when not given).
+({Map<Muscle, int> sets, int cardioMinutes}) muscleBalance(Iterable<SetLogRow> sets, {ExerciseBook? book}) {
   final out = <Muscle, int>{};
   var cardio = 0;
+  final b = book ?? ExerciseBook.builtIn;
   for (final s in sets) {
     if (!s.done) continue;
-    final m = muscleOf(s.exercise);
+    final m = b.muscleOf(s.exercise);
     if (m == Muscle.cardio) {
       cardio += s.seconds ?? 0;
     } else if (m != null && m != Muscle.fullBody) {

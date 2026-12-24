@@ -121,8 +121,16 @@ class MealController extends ChangeNotifier {
 
   Future<void> restore(String id) => repo.restore(id);
 
-  /// Stars a meal for one-tap logging (once per description).
-  Future<String> save(MealValues v) async => savedFor(v.description)?.id ?? await repo.save(v);
+  /// Stars a meal for one-tap logging (once per description). A meal
+  /// already saved under that description takes the new numbers, unless it
+  /// is made of foods, whose numbers come from them. Returns its id.
+  Future<String> save(MealValues v) async {
+    final had = savedFor(v.description);
+    if (had == null) return repo.save(v);
+    final same = had.proteinG == v.proteinG && had.carbsG == v.carbsG && had.fatG == v.fatG && had.kcal == v.kcal;
+    if (!same && !await repo.isMadeOfFoods(had.id)) await repo.updateSavedNumbers(had.id, v);
+    return had.id;
+  }
 
   Future<void> unsave(String id) => repo.unsave(id);
 
@@ -144,4 +152,8 @@ class MealScope extends InheritedNotifier<MealController> {
   /// Returns the controller without rebuilding on changes; listen explicitly.
   static MealController of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<MealScope>()!.notifier!;
+
+  /// Like [of], for screens that may be shown without meals around them.
+  static MealController? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<MealScope>()?.notifier;
 }

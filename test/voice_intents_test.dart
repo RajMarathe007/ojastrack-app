@@ -47,6 +47,10 @@ const _cases = <String, Map<String, List<String>>>{
     'drank .5 litre of water': ['+500 ml water'],
     'drank about 2.50 litres of water': ['+2,500 ml water'],
     'water about 500': ['+500 ml water'],
+    // Coconut water, and water with seeds soaked in it, are still water.
+    'drank a glass of coconut water': ['+250 ml water'],
+    'drank nariyal pani': ['+250 ml water'],
+    'drank a glass of chia seed water': ['+250 ml water'],
   },
   'times of day are not amounts': {
     'drank water at 5 pm': ['+250 ml water'],
@@ -95,6 +99,9 @@ const _cases = <String, Map<String, List<String>>>{
     'ate rice and coconut chutney': ['Rice, coconut chutney · 4 g protein'],
     'add 2 eggs': ['2 eggs · 13 g protein'],
     'ate 6 pani puris': ['6 pani puris'],
+    'had 2 samosas': ['2 samosas · 8 g protein'],
+    'ate vada pav': ['Vada, pav · 10 g protein'],
+    'drank 2 glasses of cold drink': ['2 glasses of cold drink'],
   },
   'saved meals': {
     'had my protein oats': ['Protein oats · 32 g protein'],

@@ -216,6 +216,24 @@ class MealRepository {
     return row.id;
   }
 
+  /// New numbers for the saved meal [id]; its name and usual slot stay.
+  Future<void> updateSavedNumbers(String id, MealValues v) =>
+      (_db.update(_db.savedMeals)..where((s) => s.id.equals(id))).write(SavedMealsCompanion(
+        proteinG: Value(v.proteinG),
+        carbsG: Value(v.carbsG),
+        fatG: Value(v.fatG),
+        kcal: Value(v.kcal),
+        updatedAt: Value(DateTime.now()),
+      ));
+
+  /// Whether the saved meal [id] is made of foods, so its numbers come
+  /// from them (Masters › My meals).
+  Future<bool> isMadeOfFoods(String id) async => (await (_db.select(_db.savedMealParts)
+            ..where((p) => p.savedMealId.equals(id) & p.deletedAt.isNull())
+            ..limit(1))
+          .get())
+      .isNotEmpty;
+
   Future<void> unsave(String id) => (_db.update(_db.savedMeals)..where((s) => s.id.equals(id)))
       .write(SavedMealsCompanion(deletedAt: Value(DateTime.now()), updatedAt: Value(DateTime.now())));
 
@@ -252,6 +270,13 @@ class TrainingRepository {
       .watch();
 
   DateTime get _now => DateTime.now();
+
+  /// [t] to the second, as the database keeps times, so the time of a
+  /// delete finds exactly the rows deleted with it.
+  static DateTime _toSecond(DateTime t) => DateTime.fromMillisecondsSinceEpoch(t.millisecondsSinceEpoch ~/ 1000 * 1000);
+
+  /// Runs [work] in one transaction: all of its writes happen, or none.
+  Future<T> transaction<T>(Future<T> Function() work) => _db.transaction(work);
 
   /// Creates or updates a plan and replaces its exercises with [exercises]
   /// (kept ones by id, removed ones soft-deleted). Returns the plan id.
@@ -309,12 +334,43 @@ class TrainingRepository {
         return planId;
       });
 
-  /// Soft-deletes a plan and its exercises.
-  Future<void> deletePlan(String id) => _db.transaction(() async {
-        final gone = WorkoutPlansCompanion(deletedAt: Value(_now), updatedAt: Value(_now));
-        await (_db.update(_db.workoutPlans)..where((p) => p.id.equals(id))).write(gone);
-        await (_db.update(_db.planExercises)..where((e) => e.planId.equals(id)))
-            .write(PlanExercisesCompanion(deletedAt: Value(_now), updatedAt: Value(_now)));
+  /// Soft-deletes a plan, its exercises and, when given, its activity in
+  /// your schedule, all at one time; returns that time for [restorePlan].
+  /// Exercises it lost before keep the time they were deleted at.
+  Future<DateTime> deletePlan(String id, {String? activityId}) => _db.transaction(() async {
+        final at = _toSecond(_now);
+        await (_db.update(_db.planExercises)..where((e) => e.planId.equals(id) & e.deletedAt.isNull()))
+            .write(PlanExercisesCompanion(deletedAt: Value(at), updatedAt: Value(at)));
+        await (_db.update(_db.workoutPlans)..where((p) => p.id.equals(id)))
+            .write(WorkoutPlansCompanion(deletedAt: Value(at), updatedAt: Value(at)));
+        if (activityId != null) {
+          await (_db.update(_db.activities)..where((a) => a.id.equals(activityId) & a.deletedAt.isNull()))
+              .write(ActivitiesCompanion(deletedAt: Value(at), updatedAt: Value(at)));
+        }
+        return at;
+      });
+
+  /// Brings back a plan deleted at [at], and the exercises and activity
+  /// deleted with it. What went before then stays deleted.
+  Future<void> restorePlan(String id, DateTime at, {String? activityId}) => _db.transaction(() async {
+        final when = _toSecond(at), now = _now;
+        await (_db.update(_db.planExercises)..where((e) => e.planId.equals(id) & e.deletedAt.equals(when)))
+            .write(PlanExercisesCompanion(deletedAt: const Value(null), updatedAt: Value(now)));
+        await (_db.update(_db.workoutPlans)..where((p) => p.id.equals(id)))
+            .write(WorkoutPlansCompanion(deletedAt: const Value(null), updatedAt: Value(now)));
+        if (activityId != null) {
+          await (_db.update(_db.activities)..where((a) => a.id.equals(activityId) & a.deletedAt.equals(when)))
+              .write(ActivitiesCompanion(deletedAt: const Value(null), updatedAt: Value(now)));
+        }
+      });
+
+  /// Writes new places in your list for plans, by id, stamped together.
+  Future<void> setPlanPositions(Map<String, int> positions) => _db.transaction(() async {
+        final now = _now;
+        for (final e in positions.entries) {
+          await (_db.update(_db.workoutPlans)..where((p) => p.id.equals(e.key)))
+              .write(WorkoutPlansCompanion(position: Value(e.value), updatedAt: Value(now)));
+        }
       });
 
   /// Starts a session with its sets laid out (not done yet).

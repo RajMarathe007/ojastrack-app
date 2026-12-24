@@ -16,10 +16,10 @@ import '../alerts/alert_service.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/motion.dart';
 import '../../data/db/database.dart';
-import '../../domain/exercise_library.dart';
 import '../../domain/nutrition.dart';
 import '../../domain/training.dart';
 import '../../domain/training_types.dart';
+import '../masters/exercise_scope.dart';
 import '../meals/meal_controller.dart';
 import '../meals/meal_sheets.dart';
 import '../today/data/today_controller.dart';
@@ -427,7 +427,7 @@ class _ExerciseCard extends StatelessWidget {
     final e = exercise;
     final last = training.lastSetsFor(e.name, before: session.startedAt);
     final p = training.progressionFor(e.name, e.kind, sets: e.sets.length, before: session.startedAt);
-    final muscle = muscleOf(e.name);
+    final muscle = exercisesOf(context).muscleOf(e.name);
     final valueLabel = switch (e.kind) {
       ExerciseKind.weighted => 'KG × REPS',
       ExerciseKind.bodyweight => 'REPS',

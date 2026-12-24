@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/colors.dart';
 import '../../domain/exercise_motion.dart';
 import '../../domain/training.dart';
+import '../masters/exercise_scope.dart';
 import 'exercise_info_sheet.dart';
 import 'figure_painter.dart';
 
@@ -31,8 +32,8 @@ class ExerciseFigure extends StatefulWidget {
     this.speed = 1,
   });
 
-  /// The exercise's name, matched to the library like everywhere else;
-  /// names it doesn't know get a simple standing figure.
+  /// The exercise's name, matched to your exercises and the library like
+  /// everywhere else; names they don't know get a simple standing figure.
   final String exercise;
 
   /// Width and height of the square it draws in.
@@ -71,6 +72,8 @@ class _ExerciseFigureState extends State<ExerciseFigure> with SingleTickerProvid
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Your exercises come first, and can change while it shows.
+    _setMotion(exercisesOf(context).motionFor(widget.exercise));
     _calm = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final position = Scrollable.maybeOf(context)?.position;
     if (position != _position) {
@@ -85,12 +88,20 @@ class _ExerciseFigureState extends State<ExerciseFigure> with SingleTickerProvid
   @override
   void didUpdateWidget(ExerciseFigure old) {
     super.didUpdateWidget(old);
-    if (old.exercise != widget.exercise) _motion = motionFor(widget.exercise);
+    if (old.exercise != widget.exercise) _motion = exercisesOf(context, listen: false).motionFor(widget.exercise);
     if (old.exercise != widget.exercise || old.speed != widget.speed) {
       _setDuration();
       if (_clock.isAnimating) _clock.repeat();
     }
     _sync();
+  }
+
+  /// Draws [motion] from now on, if it is a different one.
+  void _setMotion(Motion motion) {
+    if (identical(motion, _motion)) return;
+    _motion = motion;
+    _setDuration();
+    if (_clock.isAnimating) _clock.repeat();
   }
 
   @override
@@ -185,8 +196,9 @@ class ExerciseThumb extends StatelessWidget {
     this.opensInfo = true,
   });
 
-  /// The exercise's name; names the library doesn't know get a simple
-  /// standing figure.
+  /// The exercise's name; one of yours shows the figure of the built-in
+  /// exercise it moves like, and names nothing knows get a simple standing
+  /// figure.
   final String exercise;
 
   /// The tile's width and height.
@@ -203,7 +215,7 @@ class ExerciseThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final motion = motionFor(exercise);
+    final motion = exercisesOf(context).motionFor(exercise);
     final tile = Container(
       width: size,
       height: size,

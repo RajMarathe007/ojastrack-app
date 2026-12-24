@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/data/masters_repository.dart';
 import 'package:ojastrack/data/repositories.dart';
 import 'package:ojastrack/data/rows.dart';
 import 'package:ojastrack/domain/body_types.dart';
@@ -367,6 +368,48 @@ void main() {
     await a.sync();
     expect((await a.db.select(a.db.waterLogs).getSingle()).ml, 333);
     expect((await b.db.select(b.db.waterLogs).getSingle()).ml, 333);
+  });
+
+  test('two phones that change the same built-in food keep one row, the newest, and a reset reaches both', () async {
+    final a = await Phone.signIn(server);
+    final b = await Phone.signIn(server);
+    final t = nowSeconds() + 100;
+    DateTime at(int seconds) => DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+
+    // Each phone changes Paneer before it hears of the other's change.
+    final id = await MastersRepository(a.db, now: () => at(t))
+        .saveBuiltinFood('Paneer', FoodItemsCompanion.insert(name: 'Paneer', protein: 18));
+    final sameId = await MastersRepository(b.db, now: () => at(t + 10))
+        .saveBuiltinFood('paneer', FoodItemsCompanion.insert(name: 'Paneer', protein: 20, hidden: const Value(true)));
+    expect(sameId, id);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    for (final p in [a, b]) {
+      final rows = await p.db.select(p.db.foodItems).get();
+      expect(rows, hasLength(1), reason: 'one row for the change, not one per phone');
+      expect((rows.single.id, rows.single.protein, rows.single.hidden), (id, 20.0, true), reason: 'the newer change wins');
+    }
+    expect(await contents(b.db), await contents(a.db));
+    expect([for (final k in server.recordsOf(email).keys) if (k.startsWith('foods/')) k], ['foods/$id']);
+
+    // Reset on phone A: the change is deleted on both phones.
+    await MastersRepository(a.db, now: () => at(t + 20)).resetBuiltinFood('Paneer');
+    await a.sync();
+    await b.sync();
+    expect(await MastersRepository(b.db).watchFoods().first, isEmpty);
+    expect((await b.db.select(b.db.foodItems).getSingle()).deletedAt, at(t + 20));
+    expect(server.recordsOf(email)['foods/$id']!.deleted, isTrue);
+
+    // A new change on phone B brings the same row back on both.
+    await MastersRepository(b.db, now: () => at(t + 30))
+        .saveBuiltinFood('Paneer', FoodItemsCompanion.insert(name: 'Paneer', protein: 21));
+    await b.sync();
+    await a.sync();
+    final back = await MastersRepository(a.db).watchFoods().first;
+    expect([for (final f in back) (f.id, f.protein, f.hidden)], [(id, 21.0, false)]);
+    expect(await a.db.select(a.db.foodItems).get(), hasLength(1));
+    expect(await contents(b.db), await contents(a.db));
   });
 
   test('unknown tables, photos and broken rows are skipped without holding back the rest', () async {

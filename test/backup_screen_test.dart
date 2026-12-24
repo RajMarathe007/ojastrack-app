@@ -150,7 +150,17 @@ void main() {
     await waitFor(tester, () => shows(find.text('Restore this backup?')));
     await settle(tester);
     expect(find.text('Made Sun 20 Dec, 9:00 AM'), findsOneWidget);
-    for (final chip in ['1 activity', '1 water log', '1 meal', '1 workout', '1 lesson', '1 weigh-in', '1 application', '1 photo']) {
+    for (final chip in [
+      '1 activity',
+      '1 water log',
+      '1 meal',
+      '1 workout',
+      '1 lesson',
+      '1 weigh-in',
+      '1 application',
+      '9 items in Masters',
+      '1 photo',
+    ]) {
       expect(find.text(chip), findsOneWidget, reason: chip);
     }
 

@@ -66,6 +66,10 @@ MuscleWork musclesFor(String exercise) {
   return exerciseMuscles[info.name] ?? _byGroup[info.muscle] ?? MuscleWork.none;
 }
 
+/// A broad guess at the muscles an exercise for [muscle] works, for one
+/// without its own map.
+MuscleWork musclesOfGroup(Muscle muscle) => _byGroup[muscle] ?? MuscleWork.none;
+
 const _byGroup = <Muscle, MuscleWork>{
   Muscle.chest: MuscleWork({_R.chest}, {_R.frontDelts, _R.triceps}),
   Muscle.back: MuscleWork({_R.lats}, {_R.traps, _R.biceps}),

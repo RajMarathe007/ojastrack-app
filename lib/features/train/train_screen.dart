@@ -11,13 +11,16 @@ import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/motion.dart';
 import '../../data/db/database.dart';
-import '../../domain/exercise_library.dart';
+import '../../domain/exercise_book.dart';
 import '../../domain/schedule.dart' show PlannedItem;
 import '../../domain/schedule_types.dart';
 import '../../domain/training.dart';
 import '../../domain/training_types.dart';
 import '../../state/app_state.dart';
 import '../dev/time_preview_sheet.dart' show devInitialScroll;
+import '../masters/exercise_scope.dart';
+import '../masters/masters_controller.dart';
+import '../masters/workout_plans_screen.dart';
 import '../today/data/today_controller.dart';
 import 'session_screen.dart';
 import 'train_sheets.dart';
@@ -48,6 +51,7 @@ class _TrainScreenState extends State<TrainScreen> {
     final clock = ClockScope.of(context);
     final training = TrainingScope.of(context);
     final ctrl = TodayScope.of(context);
+    final masters = MastersScope.maybeOf(context);
     final app = AppScope.watch(context);
     if (app.profile == null) return const SizedBox.shrink();
     final top = MediaQuery.paddingOf(context).top;
@@ -55,8 +59,10 @@ class _TrainScreenState extends State<TrainScreen> {
     return ValueListenableBuilder(
       valueListenable: clock.minutes,
       builder: (context, now, _) => ListenableBuilder(
-        listenable: Listenable.merge([training, ctrl]),
+        listenable: Listenable.merge([training, ctrl, ?masters]),
         builder: (context, _) {
+          // Your exercises first, then the library.
+          final book = masters?.exerciseBook ?? ExerciseBook.builtIn;
           final today = dayOf(now);
           final nowMin = now.hour * 60 + now.minute;
           final monday = today.subtract(Duration(days: today.weekday - 1));
@@ -109,7 +115,7 @@ class _TrainScreenState extends State<TrainScreen> {
               final plan = w.isDone ? null : training.planForActivity(w.activity.id);
               if (plan == null) continue;
               for (final e in training.exercisesOf(plan.id)) {
-                if (muscleOf(e.name) case final m?) coming.putIfAbsent(m, () => '${plan.name} $when');
+                if (book.muscleOf(e.name) case final m?) coming.putIfAbsent(m, () => '${plan.name} $when');
               }
             }
           }
@@ -237,7 +243,7 @@ class _ReadyCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
                 children: [
-                  Icon(muscleIcon(muscleOf(e.name)), size: 16, color: KColors.workout),
+                  Icon(muscleIcon(exercisesOf(context).muscleOf(e.name)), size: 16, color: KColors.workout),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(e.name,
@@ -722,7 +728,7 @@ class _BalanceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = context.k;
-    final b = muscleBalance(sets);
+    final b = muscleBalance(sets, book: exercisesOf(context));
     final total = b.sets.values.fold(0, (a, n) => a + n);
     final tip = balanceTip(b.sets, coming: coming);
     final scale = [24, ...b.sets.values].reduce((a, n) => a > n ? a : n).toDouble();
@@ -861,10 +867,20 @@ class _PlansCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('My workouts', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              if (training.plans.isNotEmpty)
+              Expanded(
+                child: Text('My workouts',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              ),
+              if (training.plans.isNotEmpty) ...[
                 Text('${training.plans.length}', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+                // Reorder, copy or delete them in Masters.
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(WorkoutPlansScreen.route()),
+                  child: const Text('Manage'),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 6),

@@ -150,7 +150,9 @@ class MealLogs extends Table with SyncColumns {
   Set<Column> get primaryKey => {id};
 }
 
-/// A meal you starred for one-tap logging.
+/// A meal you starred for one-tap logging (one of My meals). It can be made
+/// of foods ([SavedMealParts]); its protein, carbs, fat and calories are then
+/// their sum, rounded.
 @DataClassName('SavedMealRow')
 class SavedMeals extends Table with SyncColumns {
   TextColumn get description => text().withLength(min: 1, max: 200)();
@@ -161,6 +163,9 @@ class SavedMeals extends Table with SyncColumns {
   IntColumn get carbsG => integer().nullable()();
   IntColumn get fatG => integer().nullable()();
   IntColumn get kcal => integer().nullable()();
+
+  /// A key from the bundled food pictures, if you chose one.
+  TextColumn get picture => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -530,6 +535,209 @@ class WeeklyReviews extends Table with SyncColumns {
       ];
 }
 
+// ---- Masters ----
+//
+// The built-in foods, exercises, activity types, starter routine and water
+// sizes stay in the app's code. These tables hold only what you add, and your
+// changes to a built-in one: a row whose id is "builtin:" and that one's name
+// in lower case (builtinId in lib/domain/masters.dart), the same on every
+// phone, so the newest change wins in sync. Names have no unique key, since
+// sync would quietly drop one of two rows that shared a name.
+
+/// A food you added, or your change to a built-in one. Its values are per
+/// 100 g, or per 100 ml when it is [liquid].
+@DataClassName('FoodItemRow')
+class FoodItems extends Table with SyncColumns {
+  @override
+  String get tableName => 'foods';
+
+  /// For a change to a built-in food, that food's name.
+  TextColumn get name => text().withLength(min: 1, max: 60)();
+
+  /// Other names for it, as plain words with commas between: "chapati, phulka".
+  TextColumn get aliases => text().withLength(max: 200).nullable()();
+
+  /// A key from the food category list.
+  TextColumn get category => text().nullable()();
+  BoolColumn get liquid => boolean().withDefault(const Constant(false))();
+
+  /// Grams of protein, carbs and fat, and calories, in 100 g (or 100 ml).
+  /// Protein is always known (0 or more); the others can be left unknown.
+  RealColumn get protein => real()();
+  RealColumn get carbs => real().nullable()();
+  RealColumn get fat => real().nullable()();
+  RealColumn get kcal => real().nullable()();
+
+  /// Grams (or ml) in one usual serving, and what it is called ("bowl").
+  RealColumn get servingG => real().withDefault(const Constant(100.0))();
+  TextColumn get servingLabel => text().nullable()();
+
+  /// Grams in one piece, and what a piece is called: 40 and "roti".
+  RealColumn get pieceG => real().nullable()();
+  TextColumn get pieceWord => text().nullable()();
+
+  /// A key from the bundled food pictures.
+  TextColumn get picture => text().nullable()();
+
+  /// Left out of pickers and suggestions; what you type still finds it.
+  BoolColumn get hidden => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A food in one of your meals, with how much of it and what that amount
+/// gives, as last worked out.
+@DataClassName('SavedMealPartRow')
+class SavedMealParts extends Table with SyncColumns {
+  TextColumn get savedMealId => text().references(SavedMeals, #id)();
+  IntColumn get position => integer()();
+
+  /// One of your foods, or a built-in one by its builtinId ("builtin:paneer").
+  TextColumn get foodId => text().nullable()();
+
+  /// A copy of the food's name, so the meal keeps it if the food goes.
+  TextColumn get foodName => text().withLength(min: 1, max: 60)();
+
+  /// How much, in [unit]: "piece", "serving", "g" or "ml" (see PartUnit).
+  RealColumn get amount => real()();
+  TextColumn get unit => text()();
+
+  /// That amount in grams (or ml), worked out when it was saved.
+  RealColumn get grams => real()();
+  RealColumn get protein => real()();
+  RealColumn get carbs => real().nullable()();
+  RealColumn get fat => real().nullable()();
+  RealColumn get kcal => real().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// An exercise you added, or your change to a built-in one.
+@DataClassName('CustomExerciseRow')
+class CustomExercises extends Table with SyncColumns {
+  /// For a change to a built-in exercise, that exercise's name.
+  TextColumn get name => text().withLength(min: 1, max: 60)();
+  TextColumn get aliases => text().withLength(max: 200).nullable()();
+
+  /// How it is measured and its muscle group; your own exercises have both.
+  TextColumn get kind => textEnum<ExerciseKind>().nullable()();
+  TextColumn get muscle => textEnum<Muscle>().nullable()();
+
+  /// The muscles it works, as MuscleRegion names with commas between: the
+  /// main ones ([regions]) and the ones that help ([regions2]).
+  TextColumn get regions => text().nullable()();
+  TextColumn get regions2 => text().nullable()();
+
+  /// A key from the equipment list.
+  TextColumn get equipment => text().nullable()();
+
+  /// A built-in exercise whose moving figure and form guide it borrows; null
+  /// shows the plain figure and the general guide.
+  TextColumn get movesLike => text().nullable()();
+
+  /// What it starts with when you add it to a plan.
+  IntColumn get sets => integer().nullable()();
+  IntColumn get reps => integer().nullable()();
+  IntColumn get seconds => integer().nullable()();
+  IntColumn get restSec => integer().nullable()();
+  RealColumn get weightStep => real().nullable()();
+  TextColumn get notes => text().withLength(max: 500).nullable()();
+  BoolColumn get hidden => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A kind of activity you use again and again, or your change to a built-in
+/// one. Picking it fills in a new activity, which keeps no link to it.
+@DataClassName('ActivityTypeRow')
+class ActivityTypes extends Table with SyncColumns {
+  TextColumn get name => text().withLength(min: 1, max: 60)();
+  TextColumn get category => textEnum<KCategory>()();
+
+  /// A key into the activity icon set, and a bundled picture if chosen.
+  TextColumn get icon => text()();
+  TextColumn get picture => text().nullable()();
+
+  /// How long it usually takes (5 to 600 minutes).
+  IntColumn get minutes => integer()();
+
+  /// As an activity's: null uses your usual lead time, 0 alerts at the
+  /// start and -1 turns the alert off.
+  IntColumn get alertBefore => integer().nullable()();
+  TextColumn get note => text().withLength(max: 200).nullable()();
+
+  /// Words in a title that pick it in smart entry, with commas between.
+  TextColumn get words => text().nullable()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  BoolColumn get hidden => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A day template, such as "Weekday" or "Travel day": timed items that can
+/// be added to your plan on the days you choose.
+@DataClassName('RoutineRow')
+class Routines extends Table with SyncColumns {
+  TextColumn get name => text().withLength(min: 1, max: 60)();
+  TextColumn get icon => text().nullable()();
+
+  /// The days it is usually for, as weekday bits (see DayMask).
+  IntColumn get days => integer().nullable()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One timed item in a routine.
+@DataClassName('RoutineItemRow')
+class RoutineItems extends Table with SyncColumns {
+  TextColumn get routineId => text().references(Routines, #id)();
+  IntColumn get position => integer()();
+  TextColumn get title => text().withLength(min: 1, max: 60)();
+  TextColumn get category => textEnum<KCategory>()();
+  TextColumn get icon => text()();
+
+  /// Minutes since midnight, and how long it takes.
+  IntColumn get startMin => integer()();
+  IntColumn get minutes => integer()();
+  TextColumn get note => text().nullable()();
+
+  /// As an activity's: null uses your usual lead time, 0 alerts at the
+  /// start and -1 turns the alert off.
+  IntColumn get alertBefore => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A water size you added, or your change to a built-in one.
+@DataClassName('WaterPresetRow')
+class WaterPresets extends Table with SyncColumns {
+  TextColumn get name => text().withLength(min: 1, max: 40)();
+
+  /// 50 to 2000 ml.
+  IntColumn get ml => integer()();
+  TextColumn get icon => text().nullable()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  BoolColumn get hidden => boolean().withDefault(const Constant(false))();
+
+  /// The amount one-tap water adds: the home-screen widget, the alert's
+  /// "Drank water" and a spoken "drank water". Only one is meant to be on;
+  /// if sync leaves two, the newest wins, and with none it is a glass.
+  BoolColumn get oneTap => boolean().withDefault(const Constant(false))();
+
+  /// Words you might say for it, with commas between: "steel bottle".
+  TextColumn get words => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 @DriftDatabase(tables: [
   Profiles,
   AppSettings,
@@ -556,12 +764,19 @@ class WeeklyReviews extends Table with SyncColumns {
   JobApplications,
   InterviewRounds,
   WeeklyReviews,
+  FoodItems,
+  SavedMealParts,
+  CustomExercises,
+  ActivityTypes,
+  Routines,
+  RoutineItems,
+  WaterPresets,
 ])
 class OjasDatabase extends _$OjasDatabase {
   OjasDatabase([QueryExecutor? executor]) : super(executor ?? openOjasConnection());
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -616,6 +831,24 @@ class OjasDatabase extends _$OjasDatabase {
             await m.createTable(jobApplications);
             await m.createTable(interviewRounds);
             await m.createTable(weeklyReviews);
+          }
+          if (from < 8) {
+            // Masters: your own foods, meals made of foods, exercises,
+            // activity types, routines and water sizes, and your changes
+            // to the built-in ones. Nothing is added to them here.
+            await m.createTable(foodItems);
+            await m.createTable(savedMealParts);
+            await m.createTable(customExercises);
+            await m.createTable(activityTypes);
+            await m.createTable(routines);
+            await m.createTable(routineItems);
+            await m.createTable(waterPresets);
+            // A picture for a saved meal, unless the table was just made
+            // above with it.
+            final columns = await customSelect('PRAGMA table_info(saved_meals)').get();
+            if (columns.isNotEmpty && !columns.any((c) => c.read<String>('name') == 'picture')) {
+              await m.addColumn(savedMeals, savedMeals.picture);
+            }
           }
         },
         // A notification button can write from a background isolate while

@@ -6,9 +6,9 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_sheet.dart';
 import '../../domain/body_types.dart';
-import '../../domain/exercise_library.dart';
-import '../../domain/exercise_muscles.dart';
+import '../../domain/exercise_book.dart';
 import '../../state/app_state.dart';
+import '../masters/exercise_scope.dart';
 import '../photos/photo_widgets.dart';
 import 'exercise_figure.dart';
 import 'exercise_guide.dart';
@@ -31,15 +31,19 @@ Future<void> showExerciseInfo(BuildContext context, String exercise) {
 class ExerciseInfoSheet extends StatelessWidget {
   const ExerciseInfoSheet({super.key, required this.exercise});
 
-  /// The exercise's name, as you typed it or as the library has it.
+  /// The exercise's name, as you typed it, as you named it in Masters, or as
+  /// the library has it.
   final String exercise;
 
   @override
   Widget build(BuildContext context) {
     final k = context.k;
-    final info = guessExercise(exercise);
-    final muscles = musclesFor(exercise);
-    final guide = guideFor(exercise);
+    // Your exercises first, then the library.
+    final book = exercisesOf(context);
+    final entry = book.find(exercise);
+    final muscles = book.musclesFor(exercise);
+    final guide = guideFor(exercise, book: book);
+    final notes = entry?.notes;
     return ListView(
       shrinkWrap: true,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
@@ -47,10 +51,7 @@ class ExerciseInfoSheet extends StatelessWidget {
         const SheetHandle(),
         const SizedBox(height: 14),
         Text(exercise, style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-        Text(
-          info == null ? 'Not in the exercise library yet' : info.muscle.label,
-          style: context.text.bodySmall?.copyWith(color: k.inkMuted),
-        ),
+        Text(_subtitle(entry), style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
         const SizedBox(height: 14),
         _FigurePanel(exercise: exercise),
         _Section(
@@ -99,6 +100,7 @@ class ExerciseInfoSheet extends StatelessWidget {
             ],
           ),
         ),
+        if (notes != null) _Section(title: 'Your notes', child: Text(notes, style: context.text.bodyMedium)),
         // Photos live in the app's database; previews without one leave them out.
         if (AppScope.maybeRead(context) != null)
           _Section(
@@ -117,6 +119,14 @@ class ExerciseInfoSheet extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  /// Its muscle group, and whether it is one of yours.
+  static String _subtitle(ExerciseEntry? e) {
+    if (e == null) return 'Not in the exercise library yet';
+    final group = e.muscle?.label;
+    if (!e.isYours) return group ?? '';
+    return group == null ? 'Your exercise' : '$group · Your exercise';
   }
 }
 

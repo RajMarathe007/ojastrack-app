@@ -3,8 +3,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ojastrack/data/db/database.dart';
 import 'package:ojastrack/data/repositories.dart';
+import 'package:ojastrack/data/rows.dart';
 import 'package:ojastrack/domain/profile_enums.dart';
 import 'package:ojastrack/domain/settings.dart';
+
+import 'support/backup_fixtures.dart';
 
 void main() {
   late OjasDatabase db;
@@ -51,5 +54,18 @@ void main() {
     await eraseAllData(db);
     expect(await ProfileRepository(db).watch().first, isNull);
     expect((await settings.watch().first).pack, ThemePack.livingSky);
+  });
+
+  test('erase clears every table, Masters included', () async {
+    await fillEverything(db);
+    final rows = RowCodec(db);
+    const masters = ['foods', 'saved_meal_parts', 'custom_exercises', 'activity_types', 'routines', 'routine_items', 'water_presets'];
+    for (final t in masters) {
+      expect(await rows.count(rows.tableNamed(t)!), greaterThan(0), reason: t);
+    }
+    await eraseAllData(db);
+    for (final t in rows.allTables) {
+      expect(await rows.count(t), 0, reason: t.actualTableName);
+    }
   });
 }

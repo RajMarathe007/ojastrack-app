@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/data/masters_repository.dart';
 import 'package:ojastrack/data/repositories.dart';
 import 'package:ojastrack/data/rows.dart';
 import 'package:ojastrack/features/backup/backup_codec.dart';
@@ -184,9 +185,9 @@ void main() {
 
     test('a wrong value in the last table rolls back the tables written before it', () async {
       final bad = rezip(good, (name, text) {
-        if (name != 'data/weekly_reviews.json') return text;
+        if (name != 'data/water_presets.json') return text;
         final rows = jsonDecode(text) as List;
-        (rows.single as Map)['score'] = 'lots';
+        (rows.first as Map)['ml'] = 'lots';
         return jsonEncode(rows);
       });
       await refused(bad, BackupException.damaged);
@@ -256,6 +257,49 @@ void main() {
     final walk = await phoneB.select(phoneB.activities).getSingle();
     expect((walk.title, walk.alertBefore), ('Morning walk', null));
     expect((await phoneB.select(phoneB.mealLogs).getSingle()).proteinG, 32);
+  });
+
+  test('a version 7 backup restores: the Masters tables end up empty, and saved meals have no picture', () async {
+    await fillEverything(phoneA);
+    const v8 = {'foods', 'saved_meal_parts', 'custom_exercises', 'activity_types', 'routines', 'routine_items', 'water_presets'};
+    final old = rezip(await backupBytes(phoneA), (name, text) {
+      if (name == 'manifest.json') {
+        final m = jsonDecode(text) as Map<String, Object?>;
+        m['schema'] = 7;
+        (m['tables'] as Map).removeWhere((k, _) => v8.contains(k));
+        (m['live_rows'] as Map).removeWhere((k, _) => v8.contains(k));
+        return jsonEncode(m);
+      }
+      if (v8.any((t) => name == 'data/$t.json')) return null;
+      if (name == 'data/saved_meals.json') {
+        final rows = jsonDecode(text) as List;
+        for (final r in rows) {
+          (r as Map).remove('picture');
+        }
+        return jsonEncode(rows);
+      }
+      return text;
+    });
+    // Phone B has Masters of its own; the restore replaces everything.
+    await fillPhoneB();
+    final masters = MastersRepository(phoneB);
+    await masters.addFood(FoodItemsCompanion.insert(name: 'Sattu', protein: 20));
+    await masters.saveRoutine(routine: RoutinesCompanion.insert(name: 'Travel day'), items: const []);
+    final summary = await restoreInto(phoneB, old);
+    expect(summary.schema, 7);
+
+    final rows = RowCodec(phoneB);
+    for (final t in v8) {
+      expect(await rows.count(rows.tableNamed(t)!), 0, reason: '$t ends up empty');
+    }
+    final meals = await phoneB.select(phoneB.savedMeals).get();
+    expect([for (final m in meals) (m.description, m.picture)], [('Protein shake', null), ('Chilla plate', null)]);
+    final before = await snapshot(phoneA, withDeviceSettings: false);
+    final after = await snapshot(phoneB, withDeviceSettings: false);
+    for (final table in before.keys) {
+      if (v8.contains(table) || table == 'saved_meals') continue;
+      expect(after[table], before[table], reason: table);
+    }
   });
 
   group('export', () {
@@ -335,6 +379,77 @@ void main() {
       }
       expect((counts['prep_modules'], counts['workout_plans'], counts['plan_exercises']), (1, 1, 1));
       expect(ZipDecoder().decodeBytes(out.getBytes()).findFile('Set logs.csv'), isNull);
+    });
+
+    test('Masters lists export with readable headers and values', () async {
+      await fillEverything(phoneA);
+      final out = OutputMemoryStream();
+      final counts = await DataExporter(phoneA).write(ExportFormat.csv, out, now: DateTime(2026, 12, 23, 9));
+      expect((counts['foods'], counts['water_presets']), (2, 1), reason: 'the deleted size is left out');
+      final zip = ZipDecoder().decodeBytes(out.getBytes(), verify: true);
+      List<String> csv(String file) => utf8.decode(zip.findFile(file)!.readBytes()!.sublist(3)).split('\r\n');
+
+      final foods = csv('Foods.csv');
+      expect(foods[0], startsWith('Name,Other names,Category,Liquid (per 100 ml),Protein per 100 (g),Carbs per 100 (g),'
+          'Fat per 100 (g),Calories per 100 (kcal),Serving (g or ml),Serving word,Piece (g),Piece word,Picture,Hidden,ID,'));
+      expect(foods[1], startsWith('Moong dal chilla,"cheela, pesarattu",dish,no,9.5,22,4,170,120,,60,chilla,,no,'));
+      expect(foods[2], startsWith('Paneer,,,no,20,,,,100,,,,,yes,builtin:paneer,'));
+
+      final parts = csv('Saved meal parts.csv');
+      expect(parts[0], startsWith('Saved meal ID,Order,Food ID,Food name,Amount,Unit,Weight (g or ml),Protein (g),Carbs (g),'
+          'Fat (g),Calories (kcal),ID,'));
+      final chilla = await (phoneA.select(phoneA.foodItems)..where((f) => f.name.equals('Moong dal chilla'))).getSingle();
+      expect(parts[1], contains(',0,${chilla.id},Moong dal chilla,2,piece,120,11.4,,,204,'));
+      expect(csv('Saved meals.csv')[0], startsWith('Description,Meal,Protein (g),Carbs (g),Fat (g),Calories (kcal),Picture,ID,'));
+
+      final exercises = csv('Custom exercises.csv');
+      expect(exercises[0], startsWith('Name,Other names,Kind,Muscle,Main muscles,Helping muscles,Equipment,Moves like,Sets,'
+          'Reps,Time (s),Rest (s),Weight step (kg),Notes,Hidden,ID,'));
+      // Muscles and equipment by the names the app shows.
+      expect(exercises[1], startsWith('Landmine press,,Weight × reps,Shoulders,Front shoulders,"Triceps, Chest",Barbell,'
+          'Overhead press,3,10,,90,2.5,,no,'));
+
+      final types = csv('Activity types.csv');
+      expect(types[0], startsWith('Name,Category,Icon,Picture,Duration (min),Alert before (min),Note,Title words,Order,Hidden,ID,'));
+      expect(types[1], startsWith('Yoga class,Workout,yoga,,60,30,,"yoga, asana",0,no,'));
+
+      expect(csv('Routines.csv')[1], startsWith('Weekday,,Weekdays,0,'));
+      final items = csv('Routine items.csv');
+      expect(items[0], startsWith('Routine ID,Order,Title,Category,Icon,Start time,Duration (min),Note,Alert before (min),ID,'));
+      expect(items[1], contains(',0,Morning walk,Routine,walk,07:00,30,,,'));
+
+      final sizes = csv('Water presets.csv');
+      expect(sizes[0], startsWith('Name,Amount (ml),Icon,Order,Hidden,One tap,Spoken words,ID,'));
+      expect(sizes[1], startsWith('Steel bottle,900,,0,no,yes,steel bottle,'));
+      expect(sizes, hasLength(3));
+    });
+
+    test('the parts of a removed meal and the items of a removed routine go with it', () async {
+      await fillEverything(phoneA);
+      final now = DateTime(2026, 12, 23, 9);
+      final all = await DataExporter(phoneA).write(ExportFormat.json, OutputMemoryStream(), now: now);
+      for (final t in ['saved_meal_parts', 'routine_items']) {
+        expect(all[t], isPositive, reason: '$t stay while what they belong to does');
+      }
+
+      // Removed alone, as a phone that only deleted the meal and the routine
+      // would send them: their rows are still there, but no longer shown.
+      final plate = await (phoneA.select(phoneA.savedMeals)..where((s) => s.description.equals('Chilla plate'))).getSingle();
+      await (phoneA.update(phoneA.savedMeals)..where((s) => s.id.equals(plate.id)))
+          .write(SavedMealsCompanion(deletedAt: Value(now)));
+      await phoneA.update(phoneA.routines).write(RoutinesCompanion(deletedAt: Value(now)));
+      expect((await phoneA.select(phoneA.savedMealParts).getSingle()).deletedAt, isNull);
+      expect((await phoneA.select(phoneA.routineItems).getSingle()).deletedAt, isNull);
+
+      final out = OutputMemoryStream();
+      final counts = await DataExporter(phoneA).write(ExportFormat.csv, out, now: now);
+      for (final gone in ['saved_meal_parts', 'routines', 'routine_items']) {
+        expect(counts.keys, isNot(contains(gone)), reason: gone);
+      }
+      expect(counts['saved_meals'], 1, reason: 'the protein shake stays');
+      final zip = ZipDecoder().decodeBytes(out.getBytes());
+      expect(zip.findFile('Saved meal parts.csv'), isNull);
+      expect(zip.findFile('Routine items.csv'), isNull);
     });
 
     test('JSON holds the same tables as backup rows, deleted ones left out', () async {

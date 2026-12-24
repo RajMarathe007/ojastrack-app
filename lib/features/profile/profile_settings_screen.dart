@@ -26,6 +26,7 @@ import '../health/health_screen.dart';
 import '../health/health_service.dart';
 import '../lock/lock_service.dart';
 import '../lock/lock_settings_screen.dart';
+import '../masters/masters_screen.dart';
 import '../meals/targets_sheet.dart';
 import '../photos/profile_avatar.dart';
 import '../sync/sync_screen.dart';
@@ -177,6 +178,10 @@ class ProfileSettingsScreen extends StatelessWidget {
           s.alerts.on ? 'On' : 'Off',
           () => Navigator.push(context, AlertsScreen.route()),
         ),
+      ]),
+      _Section('Your lists', [
+        _Row(Icons.menu_book_rounded, KColors.protein, 'Masters', '', () => Navigator.push(context, MastersScreen.route()),
+            subtitle: 'Foods, meals, exercises, plans, routines'),
       ]),
       _Section('Appearance', [
         Padding(
@@ -344,13 +349,16 @@ class _Section extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row(this.icon, this.color, this.label, this.value, this.onTap);
+  const _Row(this.icon, this.color, this.label, this.value, this.onTap, {this.subtitle});
 
   final IconData icon;
   final Color color;
   final String label;
   final String value;
   final VoidCallback? onTap;
+
+  /// A line under the label saying what is behind the row.
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) => InkWell(
@@ -361,7 +369,17 @@ class _Row extends StatelessWidget {
             children: [
               IconBubble(icon: icon, color: color, size: 36),
               const SizedBox(width: 12),
-              Expanded(child: Text(label, style: context.text.titleSmall)),
+              Expanded(
+                child: subtitle == null
+                    ? Text(label, style: context.text.titleSmall)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(label, style: context.text.titleSmall),
+                          Text(subtitle!, style: context.text.bodySmall?.copyWith(color: context.k.inkMuted)),
+                        ],
+                      ),
+              ),
               Text(value, style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
               if (onTap != null) Icon(Icons.chevron_right_rounded, color: context.k.inkMuted),
             ],
@@ -510,7 +528,7 @@ Future<void> _confirmErase(BuildContext context, AppState app) async {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('This deletes everything OjasTrack keeps on this phone: your profile, plans, logs, '
-                'photos and settings. It can’t be undone.'),
+                'photos and settings, and what you added or changed in Masters. It can’t be undone.'),
             if (sync?.signedIn ?? false) ...[
               const SizedBox(height: 10),
               const Text('Cloud sync turns off first. The copy on your server stays until you delete it '

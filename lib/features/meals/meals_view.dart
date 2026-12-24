@@ -17,6 +17,8 @@ import '../../domain/nutrition.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/targets.dart';
 import '../../state/app_state.dart';
+import '../masters/masters_controller.dart';
+import '../masters/my_meals_screen.dart';
 import '../photos/photo_widgets.dart';
 import '../today/data/today_controller.dart';
 import '../today/widgets/fuel_cards.dart' show ProteinGauge;
@@ -491,7 +493,10 @@ class _DayMeals extends StatelessWidget {
                       children: [
                         SizedBox(
                           width: 30,
-                          child: Center(child: EmojiArt(foodPicture(l.description), size: 24, fallback: slotIcon(slot))),
+                          child: Center(
+                            child: EmojiArt(foodPicture(l.description, foods: MastersScope.maybeOf(context)?.foodBook),
+                                size: 24, fallback: slotIcon(slot)),
+                          ),
                         ),
                         const SizedBox(width: 10),
                         if (photos[l.id]?.firstOrNull case final photo?) ...[
@@ -845,6 +850,7 @@ class _SavedMeals extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.k;
     final meals = MealScope.of(context);
+    final masters = MastersScope.maybeOf(context);
     return GlassCard(
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
       child: Column(
@@ -852,10 +858,26 @@ class _SavedMeals extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('My meals', style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              const Spacer(),
-              Text(saved.isEmpty ? '' : '${saved.length} saved',
-                  style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+              Expanded(
+                flex: 3,
+                child: Text('My meals',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              ),
+              Expanded(
+                flex: 2,
+                child: Text(saved.isEmpty ? '' : '${saved.length} saved',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+              ),
+              if (masters != null)
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(MyMealsScreen.route()),
+                  child: const Text('Manage'),
+                ),
             ],
           ),
           const SizedBox(height: 6),
@@ -879,10 +901,18 @@ class _SavedMeals extends StatelessWidget {
                 ),
                 child: const Icon(Icons.star_outline_rounded, color: Colors.white),
               ),
-              onDismissed: (_) {
-                meals.unsave(s.id);
+              onDismissed: (_) async {
+                if (masters == null) {
+                  meals.unsave(s.id);
+                  showKSnack(context, 'Removed from my meals',
+                      icon: Icons.star_outline_rounded, onAction: () => meals.resave(s.id));
+                  return;
+                }
+                // Through Masters, a meal made of foods goes with its parts.
+                final at = await masters.deleteSavedMeal(s.id);
+                if (!context.mounted) return;
                 showKSnack(context, 'Removed from my meals',
-                    icon: Icons.star_outline_rounded, onAction: () => meals.resave(s.id));
+                    icon: Icons.star_outline_rounded, onAction: () => masters.restoreSavedMeal(s.id, at));
               },
               child: InkWell(
                 borderRadius: BorderRadius.circular(14),
@@ -891,7 +921,8 @@ class _SavedMeals extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
                   child: Row(
                     children: [
-                      EmojiArt(foodPicture(s.description), size: 34, backdrop: KColors.protein, fallback: slotIcon(s.slot ?? '')),
+                      EmojiArt(s.picture ?? foodPicture(s.description, foods: masters?.foodBook),
+                          size: 34, backdrop: KColors.protein, fallback: slotIcon(s.slot ?? '')),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(

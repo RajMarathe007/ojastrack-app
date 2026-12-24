@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/time/ojas_clock.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories.dart';
-import '../../domain/exercise_library.dart';
+import '../../domain/exercise_book.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/training.dart';
 import '../../domain/training_types.dart';
@@ -81,6 +81,13 @@ class TrainingController extends ChangeNotifier {
   final OjasClock _clock;
   final TrainingRepository repo;
   final ScheduleRepository schedule;
+
+  /// Where exercises are looked up: the library with your exercises from
+  /// Masters once the app links them, the library alone until then.
+  ExerciseBook Function() exerciseBook = _library;
+
+  static ExerciseBook _library() => ExerciseBook.builtIn;
+
   late final List<StreamSubscription<Object?>> _subs;
   late DateTime _day;
   int _loaded = 0;
@@ -213,10 +220,70 @@ class TrainingController extends ChangeNotifier {
     return [for (final (a, _) in taken) a.title];
   }
 
-  /// Deletes a plan, and its days in your schedule unless [keepSchedule].
-  Future<void> deletePlan(WorkoutPlanRow p, {bool keepSchedule = false}) async {
-    if (!keepSchedule && p.activityId != null) await schedule.delete(p.activityId!);
-    await repo.deletePlan(p.id);
+  /// Deletes a plan with its exercises, and its days in your schedule unless
+  /// [keepSchedule], all at one time; returns that time for [restorePlan].
+  Future<DateTime> deletePlan(WorkoutPlanRow p, {bool keepSchedule = false}) =>
+      repo.deletePlan(p.id, activityId: keepSchedule ? null : p.activityId);
+
+  /// Brings back a plan deleted at [at], with the exercises and the days in
+  /// your schedule that went with it.
+  Future<void> restorePlan(WorkoutPlanRow p, DateTime at) => repo.restorePlan(p.id, at, activityId: p.activityId);
+
+  /// Moves [p] up (-1) or down (+1) in your list of workouts.
+  Future<void> movePlan(WorkoutPlanRow p, int delta) async {
+    final order = [...plans];
+    final i = order.indexWhere((x) => x.id == p.id);
+    final j = i + delta;
+    if (i < 0 || j < 0 || j >= order.length) return;
+    order.insert(j, order.removeAt(i));
+    await repo.setPlanPositions({
+      for (final (k, x) in order.indexed)
+        if (x.position != k) x.id: k,
+    });
+  }
+
+  /// Copies [p] and its exercises into a new workout right after it, called
+  /// "Push copy" for Push, with no days in your schedule. Returns its id.
+  Future<String> duplicatePlan(WorkoutPlanRow p) => repo.transaction(() async {
+        final order = [...plans];
+        final i = order.indexWhere((x) => x.id == p.id);
+        final at = i < 0 ? order.length : i + 1;
+        final id = await repo.savePlan(
+          name: copyName(p.name, {for (final x in order) x.name}),
+          activityId: null,
+          iconKey: p.iconKey,
+          position: at,
+          exercises: [
+            for (final e in exercisesOf(p.id))
+              ExerciseDraft(
+                name: e.name,
+                kind: e.kind,
+                sets: e.sets,
+                reps: e.reps,
+                weightKg: e.weightKg,
+                seconds: e.seconds,
+                restSec: e.restSec,
+              ),
+          ],
+        );
+        await repo.setPlanPositions({
+          for (final (k, x) in order.indexed)
+            if (x.position != (k < at ? k : k + 1)) x.id: k < at ? k : k + 1,
+        });
+        return id;
+      });
+
+  /// "Push copy", or "Push copy 2" when that is taken by one of [names]; at
+  /// most 40 letters, as a workout's name can be.
+  static String copyName(String name, Set<String> names) {
+    final taken = {for (final n in names) exerciseKey(n)};
+    for (var n = 1;; n++) {
+      final tail = n == 1 ? ' copy' : ' copy $n';
+      final base = name.trim();
+      final cut = base.length + tail.length > 40 ? base.substring(0, 40 - tail.length).trimRight() : base;
+      final out = '$cut$tail';
+      if (!taken.contains(exerciseKey(out))) return out;
+    }
   }
 
   /// Sets up a whole training week. Workouts in your schedule without
@@ -251,7 +318,7 @@ class TrainingController extends ChangeNotifier {
         activityId: activityId,
         iconKey: 'gym',
         position: plans.length + t.plans.indexOf(p),
-        exercises: [for (final name in p.exercises) ExerciseDraft.forName(name)],
+        exercises: [for (final name in p.exercises) ExerciseDraft.forName(name, book: exerciseBook())],
       );
     }
   }
@@ -319,7 +386,7 @@ class TrainingController extends ChangeNotifier {
   /// What to aim for in [exercise] now, building on last time.
   Progression progressionFor(String exercise, ExerciseKind kind,
       {PlanExerciseRow? target, int? sets, DateTime? before}) {
-    final info = guessExercise(exercise);
+    final info = exerciseBook().find(exercise);
     return suggestProgression(
       kind: kind,
       last: lastSetsFor(exercise, before: before ?? _clock.now),
@@ -537,4 +604,8 @@ class TrainingScope extends InheritedNotifier<TrainingController> {
   /// Returns the controller without rebuilding on changes; listen explicitly.
   static TrainingController of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<TrainingScope>()!.notifier!;
+
+  /// Like [of], or null where there is no training (as in some tests).
+  static TrainingController? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<TrainingScope>()?.notifier;
 }

@@ -10,7 +10,9 @@
 library;
 
 import '../core/format.dart';
+import 'exercise_book.dart';
 import 'exercise_library.dart';
+import 'food_book.dart';
 import 'food_estimate.dart';
 import 'prep_types.dart';
 import 'training_types.dart';
@@ -54,8 +56,8 @@ class KnownMeal {
 }
 
 /// Names from the app that spoken words are matched against: today's
-/// activities, your study tracks, the exercises in your workouts and your
-/// saved meals.
+/// activities, your study tracks, the exercises in your workouts, your
+/// saved meals and your foods.
 class VoiceContext {
   const VoiceContext({
     this.activities = const [],
@@ -63,6 +65,9 @@ class VoiceContext {
     this.exercises = const [],
     this.meals = const [],
     this.usualWaterMl = glassMl,
+    this.foods,
+    this.exerciseBook,
+    this.waterSizes = const [],
   });
 
   static const empty = VoiceContext();
@@ -79,8 +84,23 @@ class VoiceContext {
   /// Your saved meals.
   final List<KnownMeal> meals;
 
-  /// What "drank water" means without an amount: the amount you log most.
+  /// What "drank water" means without an amount: your one-tap water size.
   final int usualWaterMl;
+
+  /// The foods to listen for: your own first, then the built-in list with
+  /// your changes. Null means the built-in list as the app has it.
+  final FoodBook? foods;
+
+  /// The exercises to listen for: yours by their names and other names
+  /// (hidden ones too) and the other names you gave built-in ones, before
+  /// the library. Null means the library as the app has it.
+  final ExerciseBook? exerciseBook;
+
+  /// Your water sizes as you might say them, with their amounts: the names
+  /// of the sizes you made or changed, and the words you gave any of them
+  /// ("steel bottle", 750). They are listened for before the built-in
+  /// words, which keep their own amounts ("a glass" is 250 ml).
+  final List<(String, int)> waterSizes;
 }
 
 // ---- What was understood ----
@@ -127,7 +147,8 @@ final class MealItem {
     this.kcal,
   });
 
-  /// An item of [food] from an amount, with its grams and nutrients worked out.
+  /// An item of [food] from an amount, with its grams and nutrients worked
+  /// out; a value the food leaves unknown stays null.
   factory MealItem.ofFood(Food food, String name, {double? amount, String? unit}) {
     final g = gramsOf(food, amount, unit);
     final m = food.per100 * (g / 100);
@@ -138,9 +159,9 @@ final class MealItem {
       unit: unit,
       grams: g,
       proteinG: m.protein,
-      carbsG: m.carbs,
-      fatG: m.fat,
-      kcal: m.kcal,
+      carbsG: food.knowsCarbs ? m.carbs : null,
+      fatG: food.knowsFat ? m.fat : null,
+      kcal: food.knowsKcal ? m.kcal : null,
     );
   }
 
@@ -264,7 +285,11 @@ final class MealIntent extends VoiceIntent {
 
   int get proteinG => items.fold(0.0, (s, i) => s + i.proteinG).round();
 
+  /// The sum of one value over the items. A food or saved meal that leaves
+  /// it unknown leaves the sum unknown too, rather than too low; words the
+  /// food list doesn't know carry no numbers and are left out of it.
   int? _sum(double? Function(MealItem) of) {
+    if (items.any((i) => i.estimated && of(i) == null)) return null;
     final values = [for (final i in items) if (of(i) != null) of(i)!];
     return values.isEmpty ? null : values.fold(0.0, (s, v) => s + v).round();
   }
@@ -634,7 +659,9 @@ const _pluralUnits = {
 
 final _anyFood = RegExp('^(?:${foods.map((f) => f.pattern).join('|')})\$');
 
-String _slips(String s) {
+/// [isFood] tells whether a word is one of your own foods, as the built-in
+/// ones are known here.
+String _slips(String s, bool Function(String word)? isFood) {
   final w = s.split(' ');
   for (var i = 0; i + 1 < w.length; i++) {
     final n = switch (w[i]) {
@@ -645,7 +672,8 @@ String _slips(String s) {
     };
     if (n == null) continue;
     final next = w[i + 1];
-    if (_pluralUnits.contains(next) || (next.endsWith('s') && _anyFood.hasMatch(next))) w[i] = '$n';
+    final food = next.endsWith('s') && (_anyFood.hasMatch(next) || (isFood?.call(next) ?? false));
+    if (_pluralUnits.contains(next) || food) w[i] = '$n';
   }
   return w.join(' ');
 }
@@ -670,7 +698,9 @@ final _clockTime = RegExp('(?:\\b$_timeWords\\s+)?\\b\\d{1,2}(?:[:.\\s]\\d{2})?\
 
 /// Tidies spoken or typed text: lower case, numbers as digits, units in one
 /// spelling, common slips fixed ("Drank to glasses" → "drank 2 glasses").
-String normalizeSpeech(String text) {
+/// [isFood] adds your own foods to the words a slip can come before ("ate
+/// to protein bars").
+String normalizeSpeech(String text, {bool Function(String word)? isFood}) {
   var s = text.toLowerCase();
   s = s.replaceAll(RegExp('[’‘`´]'), "'");
   s = s.replaceAll(_clockTime, ' ');
@@ -713,7 +743,7 @@ String normalizeSpeech(String text) {
   s = s.replaceAll(RegExp(r'\bway protein\b'), 'whey protein');
   s = _fractions(s);
   s = _units(s);
-  s = _slips(s);
+  s = _slips(s, isFood);
   s = s.replaceAll(_filler, ' ');
   return s.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
@@ -751,7 +781,6 @@ const _quiet = {
 
 // ---- Recognising things ----
 
-final _foodRes = [for (final f in foods) RegExp('\\b(?:${f.pattern})\\b')];
 final _exerciseRes = [for (final e in exerciseLibrary) RegExp(e.pattern)];
 
 /// Library words that mean something else too ("clean the room", "mood
@@ -907,26 +936,65 @@ List<VoiceIntent> parseUtterance(String text, {VoiceContext context = VoiceConte
 
 class _Parser {
   _Parser(this.ctx)
-      : _acts = [for (final a in ctx.activities) (a, normalizeSpeech(a))],
+      : _foods = (ctx.foods ?? FoodBook.builtIn).matchers(normalizeSpeech),
+        _yourFoods = (ctx.foods ?? FoodBook.builtIn).yourMatchers(normalizeSpeech),
+        _acts = [for (final a in ctx.activities) (a, normalizeSpeech(a))],
         _tracks = [for (final t in ctx.tracks) (t, normalizeSpeech(t))],
-        _exs = [for (final e in ctx.exercises) (e, normalizeSpeech(e))]
-          ..sort((a, b) => b.$2.length.compareTo(a.$2.length)),
+        _book = ctx.exerciseBook ?? ExerciseBook.builtIn,
+        _exs = [
+          for (final e in ctx.exercises) (e, normalizeSpeech(e)),
+          // Your exercises and the other names you gave any exercise.
+          for (final (name, words) in ctx.exerciseBook?.spokenNames ?? const <(String, String)>[])
+            if (normalizeSpeech(words) case final key when key.isNotEmpty) (name, key),
+        ]..sort((a, b) => b.$2.length.compareTo(a.$2.length)),
         _meals = [for (final m in ctx.meals) (m, normalizeSpeech(m.name))]
-          ..sort((a, b) => b.$2.length.compareTo(a.$2.length)) {
+          ..sort((a, b) => b.$2.length.compareTo(a.$2.length)),
+        _sizes = [
+          for (final (words, ml) in ctx.waterSizes)
+            if (normalizeSpeech(words) case final key when key.isNotEmpty && ml > 0)
+              (
+                key,
+                ml,
+                // A count may come first ("2 steel bottles"); a size word
+                // just before it ("a big flask") makes it another drink.
+                RegExp('(?:\\b(\\d+(?:\\.\\d+)?) )?(?<!\\b(?:small|big|large|tall|medium) )'
+                    '\\b${RegExp.escape(key)}(?:e?s)?\\b'),
+              ),
+        ]..sort((a, b) => b.$1.length.compareTo(a.$1.length)) {
+    final book = ctx.foods ?? FoodBook.builtIn;
     _names = [
       for (final (_, n) in _acts) n,
       for (final (_, n) in _tracks) n,
       for (final (_, n) in _exs) n,
       for (final (_, n) in _meals) n,
+      // Your foods' names, so "rajma and rice" stays one food.
+      for (final e in book.entries)
+        if (e.isYours)
+          for (final w in [e.name, ...e.aliases]) normalizeSpeech(w)
+        else if (e.isChanged)
+          for (final w in e.aliases) normalizeSpeech(w),
     ].where((n) => n.isNotEmpty).toList()
       ..sort((a, b) => b.length.compareTo(a.length));
   }
 
   final VoiceContext ctx;
+
+  /// Every food to listen for, in the order they claim words: yours first.
+  final List<(RegExp, Food)> _foods;
+
+  /// Your own foods alone.
+  final List<(RegExp, Food)> _yourFoods;
   final List<(String, String)> _acts;
   final List<(String, String)> _tracks;
+
+  /// Your exercises first, then the library with your changes.
+  final ExerciseBook _book;
   final List<(String, String)> _exs;
   final List<(KnownMeal, String)> _meals;
+
+  /// Your water sizes by what you might say, longest first, with their
+  /// amounts and how to find them in a clause.
+  final List<(String, int, RegExp)> _sizes;
 
   /// Every name from your day, longest first.
   late final List<String> _names;
@@ -939,8 +1007,11 @@ class _Parser {
   static final _liftedKg =
       RegExp(r'^(?:at |with |using |of )?(\d+(?:\.\d+)?) kg(?: each(?: side| hand)?| per side| dumbbells?| barbell)?$');
 
+  /// Whether [word] is one of your own foods, as a whole.
+  bool _isYourFood(String word) => _yourFoods.any((f) => f.$1.firstMatch(word)?.group(0) == word);
+
   List<VoiceIntent> parse(String text) {
-    var s = normalizeSpeech(text);
+    var s = normalizeSpeech(text, isFood: _yourFoods.isEmpty ? null : _isYourFood);
     if (s.isEmpty) return const [];
     if (_question.hasMatch(s)) return [UnknownIntent(s)];
 
@@ -1173,11 +1244,33 @@ class _Parser {
         if (ml != null && ml <= 5000) return ml;
       }
     }
+    // "Drank my steel bottle": one of your water sizes, with nothing else named.
+    if (_drinkVerb.hasMatch(c)) {
+      if (_yourSize(c) case final size?) {
+        final rest = _collapse('${c.substring(0, size.start)} ${c.substring(size.end)}'.replaceAll(_waterNoise, ' '));
+        if (rest.isEmpty && size.ml <= 5000) return size.ml;
+      }
+    }
     return null;
   }
 
-  /// The amount of water in [c]: "2 glasses", "1.5 litre", "300", "a small bottle".
+  /// One of your water sizes in [c], with the amount it comes to: "2 steel
+  /// bottles" is twice the bottle. Null when none is said.
+  ({int ml, int start, int end})? _yourSize(String c) {
+    for (final (_, ml, re) in _sizes) {
+      final m = re.firstMatch(c);
+      if (m == null) continue;
+      final n = m[1] == null ? 1.0 : double.parse(m[1]!);
+      final total = (n * ml).round();
+      return total > 0 ? (ml: total, start: m.start, end: m.end) : null;
+    }
+    return null;
+  }
+
+  /// The amount of water in [c]: one of your sizes ("my flask"), else "2
+  /// glasses", "1.5 litre", "300", "a small bottle".
   int? _waterMl(String c) {
+    if (_yourSize(c) case final size?) return size.ml;
     final m = _waterAmount.firstMatch(c);
     if (m != null) {
       final n = double.parse(m[1]!);
@@ -1279,10 +1372,10 @@ class _Parser {
   // ---- Workouts ----
 
   /// The exercise [c] names: one of yours, or one from the library.
-  (String, ExerciseInfo?, int, int)? _exercise(String c) {
+  (String, ExerciseEntry?, int, int)? _exercise(String c) {
     for (final (name, key) in _exs) {
       final m = RegExp('\\b${RegExp.escape(key)}(?:s|es)?\\b').firstMatch(c);
-      if (m != null) return (name, guessExercise(name), m.start, m.end);
+      if (m != null) return (name, _book.find(name), m.start, m.end);
     }
     if (RegExp(r'\b(?:ran|run|running) out\b').hasMatch(c)) return null;
     // Past tenses that the library spells another way.
@@ -1303,8 +1396,8 @@ class _Parser {
         final word = probe.substring(m.start, e).split(' ').first;
         final stem = word.replaceFirst(RegExp(r'(?:s|ed|ing|ning)$'), '');
         if ((_ambiguous.contains(word) || _ambiguous.contains(stem)) && !_strongMetric.hasMatch(c)) continue;
-        final info = exerciseLibrary[i];
-        return (word == 'yoga' ? 'Yoga' : info.name, info, m.start, e);
+        final name = exerciseLibrary[i].name;
+        return (word == 'yoga' ? 'Yoga' : name, _book.builtInNamed(name), m.start, e);
       }
     }
     return null;
@@ -1319,8 +1412,7 @@ class _Parser {
     var ex = _exercise(c);
     // "Walked 8000 steps", "5000 steps".
     if (ex == null && _stepsRe.hasMatch(c)) {
-      final walk = exerciseLibrary.firstWhere((e) => e.name == 'Brisk walk');
-      ex = (walk.name, walk, 0, 0);
+      ex = ('Brisk walk', _book.builtInNamed('Brisk walk'), 0, 0);
     }
     if (ex == null) {
       // "A 45 minute workout", "gym for an hour".
@@ -1343,10 +1435,10 @@ class _Parser {
   /// Numbers for the exercise said before: "and 2 sets of 6 at 70 kg".
   WorkoutIntent? _workoutNumbers(String c, WorkoutIntent previous) {
     if (!_metric.hasMatch(c)) return null;
-    return _build(previous.exercise, guessExercise(previous.exercise), c, kind: previous.kind);
+    return _build(previous.exercise, _book.find(previous.exercise), c, kind: previous.kind);
   }
 
-  WorkoutIntent _build(String name, ExerciseInfo? info, String c, {String? numberFirst, ExerciseKind? kind}) {
+  WorkoutIntent _build(String name, ExerciseEntry? info, String c, {String? numberFirst, ExerciseKind? kind}) {
     int? sets, reps;
     final so = _setsOfReps.firstMatch(c);
     final tx = _times.firstMatch(c);
@@ -1394,8 +1486,9 @@ class _Parser {
     return WorkoutIntent(exercise: name, kind: k, sets: sets, reps: reps, kg: k == ExerciseKind.weighted ? kg : null);
   }
 
-  /// Usual minutes per km, to time a distance said without a time.
-  static double _paceMin(ExerciseInfo? info) => switch (info?.name) {
+  /// Usual minutes per km, to time a distance said without a time (yours
+  /// goes at the pace of the built-in exercise it moves like).
+  static double _paceMin(ExerciseEntry? info) => switch (info?.figure) {
         'Brisk walk' => 11,
         'Cycling' => 3,
         'Swimming' => 25,
@@ -1427,7 +1520,7 @@ class _Parser {
 
   // ---- Meals ----
 
-  bool _foodsIn(String c) => _foodRes.any((re) => re.hasMatch(c));
+  bool _foodsIn(String c) => _foods.any((f) => f.$1.hasMatch(c));
 
   bool _knownIn(String c) => _meals.any((m) => RegExp('\\b${RegExp.escape(m.$2)}').hasMatch(c));
 
@@ -1467,8 +1560,8 @@ class _Parser {
     final s = _collapse(segment);
     if (s.isEmpty) return const [];
     final found = <(int, int, Food)>[];
-    for (final (fi, food) in foods.indexed) {
-      for (final m in _foodRes[fi].allMatches(s)) {
+    for (final (re, food) in _foods) {
+      for (final m in re.allMatches(s)) {
         if (found.any((f) => m.start < f.$2 && m.end > f.$1)) continue;
         found.add((m.start, m.end, food));
       }

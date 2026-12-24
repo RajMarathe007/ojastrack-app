@@ -48,15 +48,29 @@ String _when(DateTime at, DateTime now) {
       BackupKind.beforeRestore => (Icons.history_rounded, KColors.protein),
     };
 
-/// The kinds of entry a backup's contents name, with their look.
+/// The kinds of entry a backup's contents name, with their look. Masters
+/// counts the items in all its lists together.
 const _areas = [
-  ('activities', 'activity', 'activities', Icons.event_available_rounded, KColors.routine),
-  ('water_logs', 'water log', 'water logs', Icons.water_drop_rounded, KColors.water),
-  ('meal_logs', 'meal', 'meals', Icons.restaurant_rounded, KColors.protein),
-  ('workout_sessions', 'workout', 'workouts', Icons.fitness_center_rounded, KColors.workout),
-  ('prep_lessons', 'lesson', 'lessons', Icons.school_rounded, KColors.study),
-  ('body_logs', 'weigh-in', 'weigh-ins', Icons.monitor_weight_rounded, KColors.progress),
-  ('job_applications', 'application', 'applications', Icons.work_rounded, KColors.focus),
+  (['activities'], 'activity', 'activities', Icons.event_available_rounded, KColors.routine),
+  (['water_logs'], 'water log', 'water logs', Icons.water_drop_rounded, KColors.water),
+  (['meal_logs'], 'meal', 'meals', Icons.restaurant_rounded, KColors.protein),
+  (['workout_sessions'], 'workout', 'workouts', Icons.fitness_center_rounded, KColors.workout),
+  (['prep_lessons'], 'lesson', 'lessons', Icons.school_rounded, KColors.study),
+  (['body_logs'], 'weigh-in', 'weigh-ins', Icons.monitor_weight_rounded, KColors.progress),
+  (['job_applications'], 'application', 'applications', Icons.work_rounded, KColors.focus),
+  (_mastersTables, 'item in Masters', 'items in Masters', Icons.list_alt_rounded, KColors.success),
+];
+
+/// The lists in Masters: foods, my meals, exercises, workout plans, activity
+/// types, routines and water sizes, with your changes to built-in ones.
+const _mastersTables = [
+  'foods',
+  'saved_meals',
+  'custom_exercises',
+  'workout_plans',
+  'activity_types',
+  'routines',
+  'water_presets',
 ];
 
 String _plural(int n, String one, String many) => '${fmtInt(n)} ${n == 1 ? one : many}';
@@ -487,9 +501,10 @@ class _InsideChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    int count(List<String> tables) => tables.fold(0, (n, t) => n + summary.count(t));
     final chips = [
-      for (final (table, one, many, icon, color) in _areas)
-        if (summary.count(table) > 0) InfoChip(_plural(summary.count(table), one, many), icon: icon, color: color),
+      for (final (tables, one, many, icon, color) in _areas)
+        if (count(tables) > 0) InfoChip(_plural(count(tables), one, many), icon: icon, color: color),
       if (summary.photos > 0)
         InfoChip(_plural(summary.photos, 'photo', 'photos'), icon: Icons.photo_library_rounded, color: KColors.progress),
     ];

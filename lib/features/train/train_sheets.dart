@@ -9,12 +9,13 @@ import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/glass_sheet.dart';
 import '../../data/db/database.dart';
-import '../../domain/exercise_library.dart';
+import '../../domain/exercise_book.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/training.dart';
 import '../../domain/training_types.dart';
 import '../../state/app_state.dart';
 import '../figures/exercise_figure.dart';
+import '../masters/exercise_scope.dart';
 import '../today/data/today_controller.dart';
 import 'train_widgets.dart';
 import 'training_controller.dart';
@@ -57,8 +58,11 @@ class _ExercisePickerState extends State<_ExercisePicker> {
   Widget build(BuildContext context) {
     final k = context.k;
     final training = TrainingScope.of(context);
+    // Your exercises first, then the library; hidden ones are left out.
+    final book = exercisesOf(context);
     final q = _query.text.trim();
-    final results = searchExercises(q, muscle: _muscle, limit: 30);
+    final mine = book.searchYours(q, muscle: _muscle);
+    final results = book.searchLibrary(q, muscle: _muscle, limit: 30);
     // Exercises you have done before come first when nothing is typed.
     final recent = q.isEmpty && _muscle == null
         ? [
@@ -69,13 +73,14 @@ class _ExercisePickerState extends State<_ExercisePicker> {
             return list;
           }).take(5).toList()
         : const <String>[];
-    final exact = results.any((e) => e.name.toLowerCase() == q.toLowerCase());
+    final known = book.exact(q);
+    final exact = known != null && (mine.contains(known) || results.contains(known));
 
-    Widget row(String name, String subtitle, Muscle? m, {IconData? icon}) => InkWell(
+    Widget row(String name, String subtitle, Muscle? m, ExerciseDraft Function() draft, {IconData? icon}) => InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () {
             HapticFeedback.selectionClick();
-            Navigator.pop(context, ExerciseDraft.forName(name));
+            Navigator.pop(context, draft());
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
@@ -114,8 +119,11 @@ class _ExercisePickerState extends State<_ExercisePicker> {
               TextField(
                 controller: _query,
                 textCapitalization: TextCapitalization.sentences,
+                // What you type can become the exercise's name.
+                maxLength: exerciseNameMaxLength,
                 decoration: InputDecoration(
                   hintText: 'Search, or type your own',
+                  counterText: '',
                   prefixIcon: const Icon(Icons.search_rounded),
                   filled: true,
                   fillColor: k.track,
@@ -150,14 +158,27 @@ class _ExercisePickerState extends State<_ExercisePicker> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
             children: [
               if (q.isNotEmpty && !exact)
-                row('Add "$q"', ExerciseDraft.forName(q).summary, muscleOf(q), icon: Icons.edit_rounded),
+                row('Add "$q"', ExerciseDraft.forName(q, book: book).summary, book.muscleOf(q),
+                    () => ExerciseDraft.forName(q, book: book), icon: Icons.edit_rounded),
               if (recent.isNotEmpty) ...[
                 Text('Recent', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
-                for (final n in recent) row(n, muscleOf(n)?.label ?? 'Your exercise', muscleOf(n), icon: Icons.history_rounded),
+                for (final n in recent)
+                  row(n, book.muscleOf(n)?.label ?? 'Your exercise', book.muscleOf(n),
+                      () => ExerciseDraft.forName(n, book: book), icon: Icons.history_rounded),
                 const SizedBox(height: 8),
-                Text('Library', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
               ],
-              for (final e in results) row(e.name, '${e.muscle.label} · ${ExerciseDraft.forName(e.name).summary}', e.muscle),
+              if (mine.isNotEmpty) ...[
+                Text('Mine', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+                for (final e in mine)
+                  row(e.name, [?e.muscle?.label, ExerciseDraft.ofEntry(e).summary].join(' · '), e.muscle,
+                      () => ExerciseDraft.ofEntry(e)),
+                const SizedBox(height: 8),
+              ],
+              if (recent.isNotEmpty || mine.isNotEmpty)
+                Text('Library', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+              for (final e in results)
+                row(e.name, [?e.muscle?.label, ExerciseDraft.ofEntry(e).summary].join(' · '), e.muscle,
+                    () => ExerciseDraft.ofEntry(e)),
             ],
           ),
         ),
@@ -192,7 +213,8 @@ class _ExerciseEditorState extends State<_ExerciseEditor> {
   Widget build(BuildContext context) {
     final k = context.k;
     final e = _e;
-    final step = e.stepKg;
+    final book = exercisesOf(context);
+    final step = e.stepKgIn(book);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
       child: Column(
@@ -210,7 +232,7 @@ class _ExerciseEditorState extends State<_ExerciseEditor> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(e.name, style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                    Text(e.muscle?.label ?? 'Your own exercise', style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+                    Text(e.muscleIn(book)?.label ?? 'Your own exercise', style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
                   ],
                 ),
               ),
@@ -355,7 +377,7 @@ class _SetEditorState extends State<_SetEditor> {
   Widget build(BuildContext context) {
     final k = context.k;
     final s = widget.set;
-    final step = guessExercise(s.exercise)?.stepKg ?? 2.5;
+    final step = exercisesOf(context).stepKgOf(s.exercise);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
       child: Column(
@@ -821,7 +843,7 @@ class _ExerciseHistory extends StatelessWidget {
     final k = context.k;
     final training = TrainingScope.of(context);
     final history = training.historyOf(exercise);
-    final kind = history.firstOrNull?.$2.first.kind ?? guessExercise(exercise)?.kind ?? ExerciseKind.weighted;
+    final kind = history.firstOrNull?.$2.first.kind ?? exercisesOf(context).find(exercise)?.kind ?? ExerciseKind.weighted;
     SetLogRow bestOf(List<SetLogRow> sets) => sets.reduce((a, b) => setScore(b) > setScore(a) ? b : a);
     final bests = [for (final (_, sets) in history) bestOf(sets)];
     final best = bests.isEmpty ? null : bestOf(bests);

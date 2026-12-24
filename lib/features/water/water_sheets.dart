@@ -10,16 +10,16 @@ import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_sheet.dart';
 import '../../data/db/database.dart';
-import '../../domain/hydration.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/targets.dart';
+import '../../domain/water_sizes.dart';
 import '../../state/app_state.dart';
+import '../masters/masters_controller.dart';
+import '../masters/water_sizes_screen.dart';
 import '../profile/profile_inputs.dart';
 import '../today/data/today_controller.dart';
 import '../today/widgets/fuel_cards.dart' show WaterBottle;
 import 'water_controller.dart';
-
-const _containers = [150, 250, 350, 500, 750, 1000];
 
 /// Logs a custom amount on [day] (today by default), or edits [entry].
 Future<void> showWaterEntrySheet(BuildContext context, {DateTime? day, WaterLogRow? entry}) =>
@@ -105,6 +105,9 @@ class _WaterEntrySheetState extends State<_WaterEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final k = context.k;
+    // Your water sizes, in your order; the built-in ones without Masters.
+    final masters = MastersScope.maybeWatch(context);
+    final sizes = masters?.waterSizes ?? WaterSizeBook.builtIn;
     final isEdit = widget.entry != null;
     final title = isEdit
         ? 'Edit entry'
@@ -129,7 +132,7 @@ class _WaterEntrySheetState extends State<_WaterEntrySheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(containerName(_ml), style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+                    Text(sizes.labelFor(_ml), style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
                     Row(
                       children: [
                         _Round(Icons.remove_rounded, () => _setMl(_ml - 50)),
@@ -169,15 +172,29 @@ class _WaterEntrySheetState extends State<_WaterEntrySheet> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final c in _containers)
+              // A long name of your own shrinks to fit the sheet.
+              for (final s in sizes.visible)
                 PillButton(
-                  label: '${containerName(c)} · $c',
+                  label: '${s.name} · ${s.ml}',
                   color: KColors.water,
-                  filled: c == _ml,
-                  onTap: () => _setMl(c),
+                  filled: s.ml == _ml,
+                  fit: true,
+                  onTap: () => _setMl(s.ml),
                 ),
             ],
           ),
+          if (masters != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => Navigator.of(context).push(WaterSizesScreen.route()),
+                icon: const Icon(Icons.tune_rounded, size: 18, color: KColors.water),
+                label: Text(
+                  'Edit sizes',
+                  style: context.text.labelLarge?.copyWith(color: k.ink, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
           const SizedBox(height: 16),
           InkWell(
             borderRadius: BorderRadius.circular(14),

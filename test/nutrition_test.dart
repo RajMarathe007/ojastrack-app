@@ -58,12 +58,84 @@ void main() {
     });
 
     test('unknown text gives no estimate, or marks it incomplete', () {
-      expect(estimateMeal('cottage cheese'), isNull);
+      expect(estimateMeal('kimchi'), isNull);
       expect(estimateMeal(''), isNull);
-      final partial = estimateMeal('paneer and broccoli')!;
+      final partial = estimateMeal('paneer and kimchi')!;
       expect(partial.complete, isFalse);
       expect(partial.proteinG, 18);
       expect(estimateMeal('black coffee')!.proteinG, 0);
+    });
+
+    test('knows the newer foods by their usual names', () {
+      expect(parts('2 eggs omelette'), '2× egg');
+      expect(parts('1 scoop casein'), '1× casein');
+      expect(estimateMeal('1 scoop casein')!.proteinG, 26); // a 33 g scoop, 78 g per 100 g
+      expect(parts('100 g soya chunks'), '100 g soya chunks');
+      expect(estimateMeal('100 g soya chunks')!.proteinG, 52);
+      expect(parts('1 bowl chole'), '150 g chana');
+      expect(estimateMeal('1 bowl chole')!.proteinG, 13);
+      expect(parts('cottage cheese'), '100 g cottage cheese');
+      expect(estimateMeal('cottage cheese')!.proteinG, 11);
+      expect(parts('2 samosas'), '2× samosa');
+      expect(parts('3 methi theplas with curd'), '3× thepla + 150 g curd');
+      expect(parts('a bowl of daliya'), '200 g dalia');
+      expect(parts('2 tbsp besan'), '30 g besan');
+      expect(parts('1 tbsp chia seeds'), '15 g chia seeds');
+      expect(parts('a handful of pumpkin seeds'), '30 g pumpkin seeds');
+      expect(parts('3 dates and 10 almonds'), '3× dates + 10× almonds');
+      expect(parts('a glass of mosambi juice'), '250 g juice');
+      expect(parts('2 cold drinks'), '500 g soft drink');
+      expect(parts('sweet corn'), '1× sweet corn');
+      expect(parts('green peas, spinach and mushrooms'), '100 g green peas + 100 g spinach + 100 g mushrooms');
+    });
+
+    test('two foods eaten together are both counted', () {
+      expect(parts('vada pav'), '1× vada + 1× pav');
+      expect(parts('dahi vada'), '150 g curd + 1× vada');
+      expect(parts('aloo puri'), '1× potato + 3× puri');
+      expect(parts('cornflakes with milk'), '30 g cornflakes + 250 g milk');
+    });
+
+    test('newer foods leave the words of older ones alone', () {
+      expect(parts('peanut butter toast'), '2× peanut butter + 2× toast');
+      expect(parts('palak paneer'), '100 g paneer');
+      expect(parts('matar paneer'), '100 g paneer');
+      expect(parts('besan chilla'), '1× chilla');
+      expect(parts('mushroom pizza'), '2× pizza');
+      // Drinks named after a food are still water, and these are dishes of their own.
+      for (final text in ['coconut water', 'chia seed water', 'pani puri', 'sev puri', 'gajar halwa', 'baby corn']) {
+        expect(estimateMeal(text), isNull, reason: text);
+      }
+    });
+  });
+
+  group('the food list', () {
+    test('every food has a category and values that add up', () {
+      final names = <String>{};
+      for (final f in foods) {
+        final m = f.per100;
+        expect(FoodCategory.all, contains(f.category), reason: f.name);
+        expect(f.category, isNot(FoodCategory.other), reason: f.name);
+        for (final grams in [m.protein, m.carbs, m.fat]) {
+          expect(grams, inInclusiveRange(0, 100), reason: f.name);
+        }
+        // About 4 kcal for each gram of protein or carbs and 9 for each gram of fat.
+        final fromMacros = 4 * m.protein + 4 * m.carbs + 9 * m.fat;
+        final allowed = m.kcal * 0.15 < 20 ? 20 : m.kcal * 0.15;
+        expect((m.kcal - fromMacros).abs(), lessThanOrEqualTo(allowed), reason: f.name);
+        expect(f.servingG, greaterThan(0), reason: f.name);
+        if (f.pieceG != null) expect(f.pieceG, greaterThan(0), reason: f.name);
+        expect(names.add(f.name.toLowerCase()), isTrue, reason: 'two foods called ${f.name}');
+      }
+    });
+
+    test('each category has its own label, and an unknown key is Other', () {
+      expect(FoodCategory.label(FoodCategory.legumes), 'Dals & legumes');
+      expect({for (final k in FoodCategory.all) FoodCategory.label(k)}, hasLength(FoodCategory.all.length));
+      expect(FoodCategory.of(' Dairy '), FoodCategory.dairy);
+      expect(FoodCategory.of('sweets'), FoodCategory.other);
+      expect(FoodCategory.of(null), FoodCategory.other);
+      expect(FoodCategory.label('sweets'), 'Other');
     });
   });
 

@@ -190,6 +190,90 @@ Future<String> fillEverything(OjasDatabase db) async {
         score: const Value(78),
         wentWell: const Value('Slept on time'),
       ));
+
+  // Masters: a food of your own and a change to a built-in one, a meal made
+  // of a food, an exercise, an activity type, a routine with an item, and
+  // two water sizes, one of them removed.
+  final chilla = await db.into(db.foodItems).insertReturning(FoodItemsCompanion.insert(
+        name: 'Moong dal chilla',
+        aliases: const Value('cheela, pesarattu'),
+        category: const Value('dish'),
+        protein: 9.5,
+        carbs: const Value(22),
+        fat: const Value(4),
+        kcal: const Value(170),
+        servingG: const Value(120),
+        pieceG: const Value(60),
+        pieceWord: const Value('chilla'),
+      ));
+  await db.into(db.foodItems).insert(FoodItemsCompanion.insert(
+        id: const Value('builtin:paneer'),
+        name: 'Paneer',
+        protein: 20,
+        hidden: const Value(true),
+      ));
+  final plate = await db.into(db.savedMeals).insertReturning(SavedMealsCompanion.insert(
+        description: 'Chilla plate',
+        slot: const Value('Breakfast'),
+        proteinG: 11,
+        kcal: const Value(204),
+        picture: const Value('chilla'),
+      ));
+  await db.into(db.savedMealParts).insert(SavedMealPartsCompanion.insert(
+        savedMealId: plate.id,
+        position: 0,
+        foodId: Value(chilla.id),
+        foodName: 'Moong dal chilla',
+        amount: 2,
+        unit: 'piece',
+        grams: 120,
+        protein: 11.4,
+        kcal: const Value(204),
+      ));
+  await db.into(db.customExercises).insert(CustomExercisesCompanion.insert(
+        name: 'Landmine press',
+        kind: const Value(ExerciseKind.weighted),
+        muscle: const Value(Muscle.shoulders),
+        regions: const Value('frontDelts'),
+        regions2: const Value('triceps, chest'),
+        equipment: const Value('barbell'),
+        movesLike: const Value('Overhead press'),
+        sets: const Value(3),
+        reps: const Value(10),
+        restSec: const Value(90),
+        weightStep: const Value(2.5),
+      ));
+  await db.into(db.activityTypes).insert(ActivityTypesCompanion.insert(
+        name: 'Yoga class',
+        category: KCategory.workout,
+        icon: 'yoga',
+        minutes: 60,
+        alertBefore: const Value(30),
+        words: const Value('yoga, asana'),
+      ));
+  final routine = await db.into(db.routines).insertReturning(
+        RoutinesCompanion.insert(name: 'Weekday', days: const Value(DayMask.weekdays)),
+      );
+  await db.into(db.routineItems).insert(RoutineItemsCompanion.insert(
+        routineId: routine.id,
+        position: 0,
+        title: 'Morning walk',
+        category: KCategory.routine,
+        icon: 'walk',
+        startMin: 7 * 60,
+        minutes: 30,
+      ));
+  await db.into(db.waterPresets).insert(WaterPresetsCompanion.insert(
+        name: 'Steel bottle',
+        ml: 900,
+        oneTap: const Value(true),
+        words: const Value('steel bottle'),
+      ));
+  await db.into(db.waterPresets).insert(WaterPresetsCompanion.insert(
+        name: 'Tiny cup',
+        ml: 100,
+        deletedAt: Value(DateTime(2026, 12, 21, 12)),
+      ));
   return photo;
 }
 

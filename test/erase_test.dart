@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ojastrack/data/rows.dart';
 import 'package:ojastrack/features/profile/profile_settings_screen.dart';
 
 import 'support/backup_rig.dart';
@@ -27,7 +28,7 @@ void main() {
 
       await tester.tap(find.text('Erase all data'));
       await settle(tester);
-      expect(find.textContaining('photos and settings'), findsOneWidget);
+      expect(find.textContaining('photos and settings, and what you added or changed in Masters'), findsOneWidget);
       expect(find.text('Also delete the backups on this phone'), findsOneWidget);
       if (withBackups) {
         await tester.tap(find.text('Also delete the backups on this phone'));
@@ -38,6 +39,12 @@ void main() {
       await waitFor(tester, () => rig.backup.list.isEmpty == withBackups);
       final files = await tester.runAsync(() => rig.backup.backups());
       expect(files, withBackups ? isEmpty : hasLength(1));
+      final rows = RowCodec(rig.db);
+      final masters = await tester.runAsync(() async => [
+            for (final t in ['foods', 'saved_meal_parts', 'custom_exercises', 'activity_types', 'routines', 'routine_items', 'water_presets'])
+              await rows.count(rows.tableNamed(t)!),
+          ]);
+      expect(masters, everyElement(0), reason: 'what you added or changed in Masters is erased too');
 
       await rig.close(tester);
     });

@@ -16,6 +16,7 @@ import 'features/dev/time_preview_sheet.dart';
 import 'features/health/health_service.dart';
 import 'features/lock/lock_gate.dart';
 import 'features/lock/lock_service.dart';
+import 'features/masters/masters_controller.dart';
 import 'features/meals/meal_controller.dart';
 import 'features/prep/focus_screen.dart' show openFocus;
 import 'features/prep/prep_controller.dart';
@@ -54,10 +55,12 @@ class _OjasAppState extends State<OjasApp> {
   late final _app = AppState(widget.database ?? OjasDatabase());
   late final _water = WaterController(_app.db, _clock);
   late final _meals = MealController(_app.db, _clock);
-  late final _training = TrainingController(_app.db, _clock);
+  // Targets and new workouts know your exercises from Masters.
+  late final _training = TrainingController(_app.db, _clock)..exerciseBook = (() => _masters.exerciseBook);
   late final _prep = PrepController(_app.db, _clock);
   late final _interviews = InterviewsController(_app.db, _clock);
   late final _reviews = ReviewController(_app.db, _clock);
+  late final _masters = MastersController(_app.db);
   late final _today = TodayController(_app.db, _clock, _water, _meals, _training, _prep)
     ..openWorkout = ((context, activityId) => openWorkout(context, activityId: activityId))
     ..openFocus = ((context) => openFocus(context))
@@ -68,8 +71,9 @@ class _OjasAppState extends State<OjasApp> {
     clock: _clock,
     engine: widget.alertEngine ?? AlertEngine.forPlatform(),
     sources: featureAlertSources(_interviews, _reviews),
+    masters: _masters,
   );
-  late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock);
+  late final _widget = HomeWidgetService(app: _app, today: _today, clock: _clock, masters: _masters);
   late final _body = BodyController(_app, _clock);
   late final _sync = SyncService(db: _app.db);
   late final _health = HealthService(app: _app, clock: _clock)..suspend = _lock.suspendWhile;
@@ -116,6 +120,7 @@ class _OjasAppState extends State<OjasApp> {
     _backup.dispose();
     _widget.dispose();
     _alerts.dispose();
+    _masters.dispose();
     _reviews.dispose();
     _sync.dispose();
     _body.dispose();
@@ -178,7 +183,7 @@ class _OjasAppState extends State<OjasApp> {
                           service: _widget,
                           child: BackupScope(
                             service: _backup,
-                            child: HealthScope(service: _health, child: LockScope(service: _lock, child: ReviewScope(controller: _reviews, child: app))),
+                            child: HealthScope(service: _health, child: LockScope(service: _lock, child: ReviewScope(controller: _reviews, child: MastersScope(controller: _masters, child: app)))),
                           ),
                         ),
                       ),

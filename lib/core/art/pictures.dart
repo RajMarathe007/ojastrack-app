@@ -6,6 +6,7 @@
 library;
 
 import '../../domain/exercise_library.dart';
+import '../../domain/food_book.dart';
 import '../../domain/food_estimate.dart';
 import '../../domain/schedule_types.dart';
 import '../../domain/training_types.dart';
@@ -14,7 +15,8 @@ import '../../domain/training_types.dart';
 
 /// Each food the meal estimator knows (by its name in [foods], lower case)
 /// with the closest honest picture: roti, naan and dosa are flatbreads, dal
-/// is a curry, sambar and khichdi a pot of stew.
+/// is a curry, sambar and khichdi a pot of stew, dhokla a sponge cake and
+/// seeds a seedling.
 const _foodNamePictures = <String, String>{
   'black coffee or tea': 'hot_drink',
   'egg white': 'egg',
@@ -79,6 +81,46 @@ const _foodNamePictures = <String, String>{
   'coffee': 'hot_drink',
   'ghee or oil': 'butter',
   'vegetables': 'broccoli',
+  'cottage cheese': 'cheese',
+  'casein': 'cold_drink',
+  'juice': 'juice',
+  'soft drink': 'cold_drink',
+  'ice cream': 'ice_cream',
+  'samosa': 'dumpling',
+  'vada': 'falafel',
+  'dhokla': 'cake',
+  'ladoo': 'candy',
+  'thepla': 'flatbread',
+  'puri': 'flatbread',
+  'pav': 'bread',
+  'cornflakes': 'bowl',
+  'dalia': 'bowl',
+  'biscuits': 'cookie',
+  'chips': 'fries',
+  'dark chocolate': 'chocolate',
+  'popcorn': 'popcorn',
+  'besan': 'beans',
+  'lobia': 'beans',
+  'spinach': 'leafy_greens',
+  'broccoli': 'broccoli',
+  'mushrooms': 'mushroom',
+  'sweet corn': 'corn',
+  'green peas': 'pea_pod',
+  'carrot': 'carrot',
+  'cucumber': 'cucumber',
+  'beetroot': 'broccoli',
+  'dates': 'grapes',
+  'raisins': 'grapes',
+  'pineapple': 'pineapple',
+  'chikoo': 'grapes',
+  'pear': 'pear',
+  'strawberries': 'strawberry',
+  'avocado': 'avocado',
+  'chia seeds': 'seedling',
+  'flax seeds': 'seedling',
+  'pumpkin seeds': 'seedling',
+  'sunflower seeds': 'seedling',
+  'sesame seeds': 'seedling',
 };
 
 /// Dishes and drinks named by more than one word, read before the foods
@@ -190,17 +232,38 @@ List<(RegExp, String)> _compile(List<(String, String)> rules, {bool wholeWords =
         (RegExp(wholeWords ? '\\b(?:$pattern)\\b' : '\\b(?:$pattern)'), picture),
     ];
 
+final _dishRules = _compile(_dishWords);
+final _moreRules = _compile(_moreFoods);
+final _generalRules = _compile(_generalFoods);
+
 /// Most specific first, like the estimator's own table: a rule claims its
-/// words, and later rules skip words already claimed.
-final _foodRules = [
-  ..._compile(_dishWords),
-  for (final f in foods)
-    if (f.name != 'fruit' && f.name != 'vegetables')
-      if (_foodNamePictures[f.name.toLowerCase()] case final picture?)
-        (RegExp('\\b(?:${f.pattern})\\b'), picture),
-  ..._compile(_moreFoods),
-  ..._compile(_generalFoods),
-];
+/// words, and later rules skip words already claimed. Your foods, and the
+/// other names you gave built-in foods, come first. Built-in foods keep
+/// their place, with a picture you chose for one taking over its own;
+/// "fruit" and "vegetables" get a rule only when you chose a picture for
+/// them, just before the general rules, so particular fruit and vegetables
+/// keep their own pictures.
+List<(RegExp, String)> _foodRulesOf(FoodBook book) {
+  String? pictureOf(FoodEntry e) => e.picture ?? _foodNamePictures[e.name.toLowerCase()];
+  final builtIn = book.entries.where((e) => e.isBuiltin).toList();
+  bool general(FoodEntry e) => e.name == 'fruit' || e.name == 'vegetables';
+  return [
+    for (final (re, food) in book.yourMatchers(typedFoodText))
+      if (book.entryOf(food) case final e?)
+        if (pictureOf(e) case final picture?) (re, picture),
+    ..._dishRules,
+    for (final (i, e) in builtIn.indexed)
+      if (!general(e))
+        if (pictureOf(e) case final picture?) (builtInMatchers[i].$1, picture),
+    ..._moreRules,
+    for (final (i, e) in builtIn.indexed)
+      if (general(e) && e.picture != null) (builtInMatchers[i].$1, e.picture!),
+    ..._generalRules,
+  ];
+}
+
+/// The rules for each book of foods asked about.
+final _foodRulesFor = Expando<List<(RegExp, String)>>();
 final _mealRules = _compile(_mealWords);
 final _separators = RegExp(r',|;|\+|&|/|\band\b|\bwith\b|\bplus\b|\bor\b|\bn\b');
 
@@ -218,17 +281,33 @@ String? _firstNamed(String text, List<(RegExp, String)> rules) {
   return claims.reduce((a, b) => b.$1 < a.$1 ? b : a).$3;
 }
 
+/// The newest book of foods asked about, so answers from older ones go.
+var _newestBook = 0;
+
 /// A picture for a food or a meal: a food's name from the estimator
 /// ("roti"), or what you typed ("2 rotis with dal"), whose first food
-/// sets the picture. Null when no food in it has a picture.
-String? foodPicture(String name) {
+/// sets the picture. Null when no food in it has a picture. With [foods]
+/// (from Masters), a picture you chose for a food comes first, and your own
+/// foods are known by their names.
+String? foodPicture(String name, {FoodBook? foods}) {
   final text = name.toLowerCase().replaceAll('½', ' 1/2').replaceAll(RegExp(r'\s+'), ' ').trim();
   if (text.isEmpty) return null;
-  return _remember('f:$text', () {
-    final exact = _foodNamePictures[text];
-    if (exact != null) return exact;
+  final book = foods ?? FoodBook.builtIn;
+  if (book.version > _newestBook) {
+    // Your foods changed: what was worked out with the older ones goes.
+    _newestBook = book.version;
+    final kept = 'f${FoodBook.builtIn.version}:';
+    _answers.removeWhere((key, _) => key.startsWith('f') && !key.startsWith(kept));
+  }
+  return _remember('f${book.version}:$text', () {
+    final exact = book.named(text);
+    if (exact != null) {
+      final picture = exact.picture ?? _foodNamePictures[exact.name.toLowerCase()];
+      if (picture != null) return picture;
+    }
+    final rules = _foodRulesFor[book] ??= _foodRulesOf(book);
     for (final part in text.split(_separators)) {
-      final picture = _firstNamed(part.trim(), _foodRules);
+      final picture = _firstNamed(part.trim(), rules);
       if (picture != null) return picture;
     }
     return _firstNamed(text, _mealRules);
