@@ -57,7 +57,7 @@ const _sleep = Offset(45.5, 81.5); // violet, #8A6FF4
 const _water = Offset(26.5, 46.5); // sky blue, #5CCAFE
 const _study = Offset(46.5, 26.5); // teal green, #61D1A3
 const _chest = Offset(55.5, 44.5); // the runner's pearl, #F2EFFF
-const _farArm = Offset(65.5, 44.5); // his far arm, lavender, #BAB4F4
+const _farArm = Offset(65.5, 44.5); // the far arm, lavender, #BAB4F4
 const _face = Offset(38.5, 54.5); // the dial's face, #1E1E5A
 
 void main() {
@@ -137,7 +137,7 @@ void main() {
     expect(chest.b, greaterThan(0.95));
 
     final arm = at(_farArm);
-    expect(arm.b, greaterThan(0.9), reason: 'his far arm is a deeper lavender');
+    expect(arm.b, greaterThan(0.9), reason: 'the far arm is a deeper lavender');
     expect(arm.r, inInclusiveRange(0.6, 0.85));
 
     final face = at(_face);
@@ -166,7 +166,7 @@ void main() {
     expect(at(24.5, 54.5), ink, reason: 'the band at six in the morning');
     expect(at(_chest.dx, _chest.dy), ink, reason: 'the runner');
     expect(at(40.5, 40.5).a, 0, reason: 'between the runner and the band');
-    expect(at(70.5, 60.5).a, 0, reason: 'between his front foot and the band');
+    expect(at(70.5, 60.5).a, 0, reason: 'between the front foot and the band');
     expect(p.at(0, 0).a, 0, reason: 'outside the mark');
   });
 
@@ -267,7 +267,7 @@ void main() {
       final full = await at(1);
       final low = await at(1 - LivingOjasMark.breathDepth);
       Color pick(_Pixels p, Offset unit) => p.at(((unit.dx - 18) * 2).floor(), ((unit.dy - 18) * 2).floor());
-      // Behind his chest, to the right, the glow lights the dial's face.
+      // Behind the runner's chest, to the right, the glow lights the dial's face.
       const glowAt = Offset(66.5, 50.5);
       expect(pick(low, glowAt).computeLuminance(), lessThan(pick(full, glowAt).computeLuminance()));
       expect(pick(low, _chest), pick(full, _chest));

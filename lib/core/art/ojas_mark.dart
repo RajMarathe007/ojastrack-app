@@ -10,8 +10,8 @@ part 'ojas_mark_shapes.dart';
 /// own colours (meals, workout, plan, sleep, water and study, with a sun at
 /// midday and a moon at midnight), and an athlete sprinting at its centre,
 /// pushing off the night towards the warm part of the day, all on the night
-/// blue of the app's sky. The violet glow behind him and the warm light on
-/// his front edges are ojas, the glow of vigour.
+/// blue of the app's sky. The violet glow behind the runner and the warm
+/// light on its front edges are ojas, the glow of vigour.
 ///
 /// [size] is the width and height in logical pixels. With [tile], the mark
 /// sits on its night-blue tile with rounded corners, as on the home screen;
@@ -70,7 +70,7 @@ class OjasMark extends StatelessWidget {
 /// [OjasMark] coming to life, for the screens that greet you (the lock
 /// screen and the welcome page): as the mark first shows, the day lights up
 /// round the dial from midnight, the moon and the sun come out, and the
-/// runner strides in and catches the light; then his glow breathes slowly.
+/// runner strides in and catches the light; then its glow breathes slowly.
 /// With animations turned off on the phone it is the still mark.
 class LivingOjasMark extends StatefulWidget {
   const LivingOjasMark({super.key, this.size = 120, this.tile = true, this.semanticLabel});
@@ -194,7 +194,7 @@ class OjasMarkPainter extends CustomPainter {
   /// How far the mark has come together, from 0 to 1 over
   /// [LivingOjasMark.riseFor]: the dial shows, the day lights up clockwise
   /// from midnight with the moon and then the sun, the runner strides in,
-  /// and last his warm rim light and his glow come on.
+  /// and last the runner's warm rim light and glow come on.
   final double rise;
 
   /// How bright the glow is, from 0 to 1 (full); [LivingOjasMark] lets it
@@ -297,8 +297,8 @@ class OjasMarkPainter extends CustomPainter {
       if (runner) {
         if (runnerAlpha <= 0) continue;
         if (!inRunner) {
-          // The runner fades in as one, so his far limbs and his shadow
-          // never show through his body.
+          // The runner fades in as one, so its far limbs and its shadow
+          // never show through its body.
           if (runnerAlpha < 1) {
             canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, runnerAlpha));
           } else {
@@ -320,11 +320,11 @@ class OjasMarkPainter extends CustomPainter {
     var alpha = 1.0, grow = 1.0, turn = 0.0;
     String? around;
     if (parts.contains('rim')) {
-      // The warm light on the runner's front edges comes on after he lands,
-      // and brightens and dims with his glow.
+      // The warm light on the runner's front edges comes on after it lands,
+      // and brightens and dims with its glow.
       alpha = _through(1000, 1300) * (0.75 + 0.25 * breath);
     } else if (parts.contains('runner')) {
-      // Drawn whole; his layer fades and slides him in.
+      // Drawn whole; its layer fades and slides it in.
     } else if (parts.contains('glow')) {
       // The ojas glow swells to full as the runner lands, then breathes.
       final swell = _through(1000, 1300);
@@ -337,7 +337,7 @@ class OjasMarkPainter extends CustomPainter {
       alpha = Curves.easeOutCubic.transform(_through(from, from + 220));
     } else if (parts.contains('bezel')) {
       // The ring's shading, its rim light and the cuts between the parts
-      // come once the whole day is lit.
+      // come in as the last parts of the day light up.
       alpha = Curves.easeOut.transform(_through(560, 860));
     } else if (parts.contains('moon') || parts.contains('sun')) {
       // Each pops in as its part of the day lights up; the sun's rays turn
