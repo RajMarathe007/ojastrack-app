@@ -29,7 +29,7 @@ Phone (Flutter)
 Go API ─ PostgreSQL
 ```
 
-Sync: every table has a UUID id, `updated_at` and `deleted_at` (soft delete). The phone pushes changes since its last sync, pulls changes from the server, newest edit wins. Photos and the settings for this phone only (app lock, sync, backups, Samsung Health) never leave the phone.
+Sync: every table has a UUID id (a change to one of Masters' built-in items uses `builtin:` and the item's name instead, the same on every phone), `updated_at` and `deleted_at` (soft delete). The phone pushes changes since its last sync, pulls changes from the server, newest edit wins. Photos and the settings for this phone only (app lock, sync, backups, Samsung Health) never leave the phone.
 
 ## Data model
 
@@ -49,6 +49,7 @@ Daily=127, Weekdays=31, Weekends=96, Only Monday=1, Mon & Thu=9.
 | Health | `health_days` (day, steps, sleep minutes, sleep start and end, when it was read), from Health Connect |
 | Interviews | `job_applications` (company, role, stage, applied day, link, source, location, notes, linked track, order), `interview_rounds` (application, kind, time, length, result, topics, with whom, link, notes) |
 | Weekly review | `weekly_reviews` (the week's Monday, how it felt 1–5, what went well, what to change, focus area, intention, done at; a draft until done) |
+| Masters | Built-in items live in the code; only your own items and your changes to built-in ones are stored. `foods` (name, other names, group, drink or not, protein, carbs, fat and kcal per 100 g or ml, serving and piece sizes, picture, hidden), `saved_meal_parts` (a saved meal's foods: amount, unit, grams and values; `saved_meals` gains a picture), `custom_exercises` (name, other names, measure, muscle group and muscles, equipment, the exercise it moves like, starting targets, notes, hidden), `activity_types` (name, category, icon, picture, length, alert, note, words, order, hidden), `routines` (name, icon, usual days, order) and `routine_items` (title, category, icon, start, length, note, alert), `water_presets` (the water sizes: name, ml, icon, order, hidden, one tap, words). Logging or creating from a list copies its values, so changing a list never rewrites past days. |
 | Alerts | No table of their own: alerts are planned from the schedule, the logs and the settings. `activities.alert_before` (empty = your usual lead time, 0 = at the start, -1 = off); alert settings live in `app_settings`. A reminder from the (+) sheet is a one-off activity. |
 
 Totals, averages, target-hit counts and streaks are calculated from the logs with SQL, not stored.
@@ -100,7 +101,7 @@ Six tabs: Today · Plan · Fuel (water, meals & protein) · Train · Prep (study
 
 ## Signature features (added in Phase 4)
 
-- **Type it like you say it:** "3 eggs and 2 slices whole wheat toast" fills in about 26 g protein (plus carbs, fat and kcal) from a built-in table of about 70 common foods, including Indian staples (roti, dal, paneer, rajma, idli, poha, sattu…). It reads amounts such as "150g", "2 slices", "a bowl", "half cup". Meals you have logged before fill in your own numbers instead, and anything you type yourself is never overwritten.
+- **Type it like you say it:** "3 eggs and 2 slices whole wheat toast" fills in about 26 g protein (plus carbs, fat and kcal) from a built-in table of common foods (63 at first, 105 since 1.2), including Indian staples (roti, dal, paneer, rajma, idli, poha, sattu…). It reads amounts such as "150g", "2 slices", "a bowl", "half cup". Meals you have logged before fill in your own numbers instead, and anything you type yourself is never overwritten.
 - **Smart slot:** the meal slot is picked for you: Post-workout within two hours of a workout, a meal in your plan around now (by its name), otherwise by time of day; a second "lunch" an hour and a half later becomes a snack.
 - **Learned quick log:** the Fuel tab, the (+) sheet and the meal sheet offer the meals you eat most for this slot, plus your starred meals, for one-tap logging with undo.
 - **Plan link:** logging a meal ticks off the matching meal in your plan, and the timeline shows the protein logged for it.
@@ -118,7 +119,7 @@ Six tabs: Today · Plan · Fuel (water, meals & protein) · Train · Prep (study
 - **Summary:** time, sets, kg moved and records, a feel rating, "next time, go up" for each exercise, and a one-tap post-workout meal from your usual ones while it still counts.
 - **Train tab:** a hero card that changes through the day (today's workout with targets, live, done, rest day with what's next, or a starter), the week's dots, muscle balance against the 10–20 sets a week that build muscle (with a tip that knows what's coming up), your workouts and recent sessions.
 - **Joined up:** finishing a workout ticks it off on Today, the Day Score counts an unplanned workout, the nudges say "Time for Push day" / "Push day in progress", the (+) sheet's workout tile follows what's on, and a meal soon after is filed as Post-workout.
-- **Exercise library:** about 70 exercises with muscle, kind and sensible defaults, found from how you type them ("db bench", "ohp", "rope pushdown"); any name you type works too.
+- **Exercise library:** 65 exercises with muscle, kind and sensible defaults, found from how you type them ("db bench", "ohp", "rope pushdown"); any name you type works too, and since 1.2 Masters holds exercises of your own.
 
 Since Phase 7 the end of a rest also rings as an alert while the app is in the background.
 
@@ -225,7 +226,7 @@ Built in one batch after Phases 7 and 8, together with Phase 9 (the sync server)
 
 ### Voice logging
 - **Say it once:** "drank 500 ml water and had 2 eggs", "3 sets of 12 push-ups", "studied channels for 45 minutes", "weight 72.4" or "done with gym". What was understood shows as chips to check, change or drop, and Add all logs them with one Undo.
-- **Understands how you talk:** numbers as words, glasses (250 ml) and bottles (1 L), Indian foods, times of day ("at 7:30" is a time, not an amount), and several things in one sentence, while "dal and rice" stays one dish. Questions, wishes and plans ("I should drink water") log nothing.
+- **Understands how you talk:** numbers as words, glasses (250 ml) and bottles (1 L) or the water sizes you set, Indian foods and your own, times of day ("at 7:30" is a time, not an amount), and several things in one sentence, while "dal and rice" stays one dish. Questions, wishes and plans ("I should drink water") log nothing.
 - **Logged the usual way:** water and meals through Today (planned items tick off), study through Prep on the matching lesson or track, workouts as a finished session in Train (or into the live one, with last time's weight when none is said), and weigh-ins like the weigh-in sheet's.
 - **From** the microphone in Today's header or "Say it" in Quick add. It uses the phone's speech recogniser, English (India) when the phone has it, and typing always works; the Chrome preview is typing only. With the microphone refused, Open settings goes straight to the app's page.
 
@@ -267,10 +268,31 @@ Built in one batch after Phases 7 and 8, together with Phase 9 (the sync server)
 - **Alerts ring and buzz:** new notification channels with sound and vibration, a sound check on the Alerts screen that says what keeps alerts quiet when the phone does, and a test alert in 10 seconds.
 - **Smaller APK:** split builds per processor; the arm64 one is about 31 MB.
 
+## Signature features (added in 1.2)
+
+Built in one batch after 1.1.
+
+### Masters
+Profile & Settings › Your lists › Masters: the lists the app picks from, in one place. Built-in items can be changed or hidden, and you can add your own.
+- **Foods:** 105 built-in foods with protein, carbs, fat and calories per 100 g or ml, a serving and a piece size, a group and a picture, each with a named source (IFCT 2017, USDA FoodData Central or the Indian Nutrient Databank). Change or hide any of them, or add your own with other names ("chapati, phulka"); the meal sheet, voice and pictures use them, and hidden foods still match what you type and say.
+- **My meals:** meals you eat often, made of foods with amounts (by piece, serving, g or ml) that add up as you change them, or with their totals only. Log one in a tap from the meal sheet, from half to double. An estimate can be saved as a meal, and words the food list doesn't know can become a food on the spot.
+- **Exercises:** the 65 built-in exercises and your own, with muscle group, the muscles on a map, equipment, the exercise it moves like (for its figure), starting targets and notes. Your names come first everywhere: the picker, targets and progression, muscle balance, voice and export. Renaming one of yours asks first, then renames it in your workouts and history too.
+- **Workout plans:** reorder, duplicate and delete your workouts, with Undo; Train links here.
+- **Activity types:** the types smart entry knows, each with a category, icon, length, alert and note. Your own types and words come first, and a new activity can start from a type.
+- **Routines:** a set of activities with their times, added to chosen days or one date. Applying one adds only what's missing, shows clashes and can leave them out, and has Undo. A day of your plan can be saved as a routine.
+- **Water sizes:** your glasses and bottles (to start: Small glass 150 ml, Glass 250, Mug 300, Small bottle 500, Sports bottle 750, Bottle 1 L), with words voice understands. The Log water sheet shows them, and one of them is what one-tap water adds: the widget, the alert's button and a spoken "drank water".
+- **The rules:** built-in items stay in the app and only your changes are stored, so a later version can still improve the defaults; whatever you log or create copies the values, so changing a list never rewrites past days; deletes have Undo; and everything syncs, backs up and exports with the rest of your data.
+
+### A line to begin
+- **An opening card** with a short quote at every start and after 10 minutes or more away, after the app lock: 116 lines, famous ones with their authors, Indian wisdom (the Gita, the Upanishads, the Yoga Sutras, the Thirukkural, Kabir and more) and short lines of OjasTrack's own. It fades after about three seconds (longer for a longer quote), a tap skips it, TalkBack reads it, and no quote comes back until every one has had its turn.
+
+### A new icon
+- **Sunrise ring:** a warm sun rising inside a bold O on night blue: an adaptive icon with a one-colour version for themed icons, plus the status-bar icon, the start-up screen and the web icons. The same mark opens the app, and on the lock screen and the welcome pages the sun rises into the O and its glow breathes slowly (it holds still when the phone asks for less motion).
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
-`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts, the Go roadmap at Module 2 with DSA up next, an evening study block, two weeks of study, sample notes with revisions due, practice and scores), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets|alerts|remind`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train|prep|progress`, `?open=library|setup|import|track|lesson` (Prep), `?open=start|focus|log` (focus sheet, a block started now, study time log), `?open=revise|notes|importnotes|practice|score` (`notes` is the reader: `&find=slice` searches, `&quiz=1|0` turns quiz mode on or off), `?tab=progress&range=week|month|quarter|year`, `?open=day` (Progress: yesterday's day sheet), `?view=meals` (Fuel), `?scroll=900` (Fuel, Train, Progress), `?step=0..4` (onboarding), `?open=body|weighin` (weight), `?open=backup|sync|health|whatsnew`, `?open=interviews|mock`, `?open=review|reviews` (this week's review, past reviews), `?open=voice`, `?open=emoji|figures` (every picture and every exercise figure). `?demo=1` also adds sample applications and interview rounds and last week's review. The demo writes a few hundred rows, so give its first load about half a minute.
+`?time=18:20`, `?demo=1` (sample profile, starter routine, ten days of history, three weeks of water and meals, a Push · Pull · Legs split with three weeks of workouts, the Go roadmap at Module 2 with DSA up next, an evening study block, two weeks of study, sample notes with revisions due, practice and scores), `?demo=empty` (profile only), `?pack=aurora|amoled|paper|livingSky`, `?open=settings|new|item|water|meal|targets|alerts|remind`, `?open=workout` (start or resume today's workout; `&done=3` ticks its first three sets), `?open=summary|editor|split`, `?tab=plan|fuel|train|prep|progress`, `?open=library|setup|import|track|lesson` (Prep), `?open=start|focus|log` (focus sheet, a block started now, study time log), `?open=revise|notes|importnotes|practice|score` (`notes` is the reader: `&find=slice` searches, `&quiz=1|0` turns quiz mode on or off), `?tab=progress&range=week|month|quarter|year`, `?open=day` (Progress: yesterday's day sheet), `?view=meals` (Fuel), `?scroll=900` (Fuel, Train, Progress), `?step=0..4` (onboarding), `?open=body|weighin` (weight), `?open=backup|sync|health|whatsnew`, `?open=interviews|mock`, `?open=review|reviews` (this week's review, past reviews), `?open=voice`, `?open=emoji|figures` (every picture and every exercise figure), `?open=masters`, `?open=quote` (the opening quote; it stays until tapped). `?demo=1` also adds sample applications and interview rounds and last week's review. The demo writes a few hundred rows, so give its first load about half a minute.
 
 ## Repository layout
 
@@ -279,7 +301,7 @@ One repository, [github.com/RajMarathe007/ojastrack-app](https://github.com/RajM
 Branches: `master` holds the code and its history, and all work happens there. `main` holds only a README that points to `master`. To clone the code, run `git clone -b master https://github.com/RajMarathe007/ojastrack-app.git`.
 
 ```
-lib/       app code: core/, data/, domain/, features/{today,plan,fuel,meals,water,train,figures,prep,interviews,progress,review,body,health,photos,voice,alerts,widget,backup,sync,lock,profile,shell,dev}
+lib/       app code: core/, data/, domain/, features/{today,plan,fuel,meals,water,train,figures,prep,interviews,progress,review,body,health,photos,voice,alerts,widget,backup,sync,lock,quotes,profile,masters,shell,dev}
 test/      unit and widget tests (import the app as package:ojastrack/...)
 android/   Android project (application id com.ojastrack.app)
 web/       Chrome preview (includes sqlite3.wasm and drift_worker.js)
@@ -306,8 +328,9 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 9 ✅ | Go backend and sync | Gin + GORM server with accounts, `/sync`, `/export` and account delete, deployable for free; the app's sync client (built in the 1.1 batch) |
 | 10 ✅ | Polish, tests, release APK | Home-screen widget, What's new, alerts that ring and buzz, split APKs (1.1.0) |
 | 1.1 ✅ | Signature features | Weight and photos, Samsung Health, Sunday review, voice logging, app lock, pictures and exercise figures, interviews, backup and export |
+| 1.2 ✅ | Masters, a new icon, opening quotes | Your own foods (105 built in), meals, exercises, workout plans, activity types, routines and water sizes; the Sunrise ring icon; a quote each time the app opens |
 
-Out of scope for now: a full food database or online nutrition lookup (the built-in table covers common foods offline), social features, server push.
+Out of scope for now: a full food database or online nutrition lookup (105 built-in foods and your own in Masters cover it offline), social features, server push.
 
 ## Dev environment
 

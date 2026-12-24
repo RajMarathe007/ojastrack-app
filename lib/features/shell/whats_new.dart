@@ -9,7 +9,7 @@ import '../../core/widgets/motion.dart';
 import '../../state/app_state.dart';
 
 /// The version this news belongs to.
-const kWhatsNewVersion = '1.1.0';
+const kWhatsNewVersion = '1.2.0';
 
 /// Setting: the last version whose news was shown.
 const kWhatsNewKey = 'whats_new_seen';
@@ -23,7 +23,39 @@ class WhatsNewItem {
   final String body;
 }
 
+/// One version's news.
+class WhatsNewVersion {
+  const WhatsNewVersion(this.version, this.items);
+
+  /// Like `1.2.0`.
+  final String version;
+  final List<WhatsNewItem> items;
+
+  /// The version without its last part, like `1.2`.
+  String get short => version.substring(0, version.lastIndexOf('.'));
+}
+
+/// The news of the newest version.
 const whatsNew = <WhatsNewItem>[
+  WhatsNewItem(Icons.menu_book_rounded, KColors.protein, 'Masters',
+      'The lists the app picks from, yours to shape. Find them in Profile & Settings, under Your lists.'),
+  WhatsNewItem(Icons.restaurant_rounded, KColors.success, '105 foods, with carbs, fat and calories',
+      'Change or hide any of them, or add your own; typing and voice know them all.'),
+  WhatsNewItem(Icons.bento_rounded, KColors.waterDeep, 'My meals',
+      'The foods you eat together, logged in one tap.'),
+  WhatsNewItem(Icons.fitness_center_rounded, KColors.workout, 'Your exercises and workout plans',
+      'Add exercises with their muscles and starting targets, and reorder, copy or tidy your workouts.'),
+  WhatsNewItem(Icons.event_repeat_rounded, KColors.routine, 'Activity types and routines',
+      'Start a new activity from a type, or add a whole routine to the days you pick.'),
+  WhatsNewItem(Icons.local_drink_rounded, KColors.water, 'Water sizes',
+      'Your own glasses and bottles, and the size one-tap water adds.'),
+  WhatsNewItem(Icons.wb_twilight_rounded, KColors.progress, 'A new icon',
+      'A sun rising inside the O, with a version for Samsung’s themed icons.'),
+  WhatsNewItem(Icons.format_quote_rounded, KColors.focus, 'A line to begin',
+      'A short quote greets you each time you open the app. Tap it to go straight in.'),
+];
+
+const _news11 = <WhatsNewItem>[
   WhatsNewItem(Icons.monitor_weight_rounded, KColors.progress, 'Weight trend and progress photos',
       'A smooth trend through the daily ups and downs, and before-and-after photos.'),
   WhatsNewItem(Icons.directions_walk_rounded, KColors.success, 'Steps, sleep and weight from Samsung Health',
@@ -50,31 +82,80 @@ const whatsNew = <WhatsNewItem>[
       'And Alerts says what keeps them quiet when the phone does.'),
 ];
 
+/// Every version's news, newest first. After an update the sheet shows each
+/// version newer than the last one whose news was shown, so an update that
+/// skips a version still tells what that version brought.
+const whatsNewVersions = <WhatsNewVersion>[
+  WhatsNewVersion(kWhatsNewVersion, whatsNew),
+  WhatsNewVersion('1.1.0', _news11),
+];
+
+/// The versions whose news is new to someone who last saw [seen]'s: all of
+/// them when [seen] is null (news was never shown, or it was 1.0, which had
+/// none) or can't be read.
+List<WhatsNewVersion> whatsNewSince(String? seen) {
+  final last = _parts(seen);
+  if (last == null) return whatsNewVersions;
+  return [
+    for (final v in whatsNewVersions)
+      if (_compare(_parts(v.version)!, last) > 0) v,
+  ];
+}
+
+List<int>? _parts(String? version) {
+  final parts = version?.split('.').map(int.tryParse).toList();
+  if (parts == null || parts.isEmpty || parts.contains(null)) return null;
+  return parts.cast<int>();
+}
+
+int _compare(List<int> a, List<int> b) {
+  for (var i = 0; i < a.length || i < b.length; i++) {
+    final d = (i < a.length ? a[i] : 0) - (i < b.length ? b[i] : 0);
+    if (d != 0) return d;
+  }
+  return 0;
+}
+
 /// Shows the news once after an update. Someone who has only just set up
 /// the app has nothing to compare with, so they skip it.
 Future<void> maybeShowWhatsNew(BuildContext context, {DateTime? now}) async {
   final app = AppScope.read(context);
   final profile = app.profile;
   if (!app.loaded || profile == null) return;
-  if (app.settings.raw[kWhatsNewKey] == kWhatsNewVersion) return;
+  final seen = app.settings.raw[kWhatsNewKey];
+  if (seen == kWhatsNewVersion) return;
   await app.setSetting(kWhatsNewKey, kWhatsNewVersion);
   final fresh = (now ?? DateTime.now()).difference(profile.createdAt) < const Duration(hours: 1);
   if (fresh || !context.mounted) return;
-  await showWhatsNew(context);
+  await showWhatsNew(context, since: seen);
 }
 
-Future<void> showWhatsNew(BuildContext context) => showGlassSheet<void>(
-      context,
-      tall: true,
-      builder: (context) => const _WhatsNewSheet(),
-    );
+/// The news of every version newer than [since], or of all of them.
+Future<void> showWhatsNew(BuildContext context, {String? since}) {
+  var versions = whatsNewSince(since);
+  if (versions.isEmpty) versions = whatsNewVersions.take(1).toList();
+  return showGlassSheet<void>(
+    context,
+    tall: true,
+    builder: (context) => _WhatsNewSheet(versions: versions),
+  );
+}
 
 class _WhatsNewSheet extends StatelessWidget {
-  const _WhatsNewSheet();
+  const _WhatsNewSheet({required this.versions});
+
+  /// Newest first; the first one's items come without a heading.
+  final List<WhatsNewVersion> versions;
 
   @override
   Widget build(BuildContext context) {
     final k = context.k;
+    final rows = <Widget>[
+      for (final (i, v) in versions.indexed) ...[
+        if (i > 0) _VersionHeading(version: v),
+        for (final item in v.items) _Row(item: item),
+      ],
+    ];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,7 +172,7 @@ class _WhatsNewSheet extends StatelessWidget {
                   gradient: const LinearGradient(colors: [KColors.routine, KColors.water]),
                 ),
                 child: Text(
-                  kWhatsNewVersion.substring(0, kWhatsNewVersion.lastIndexOf('.')),
+                  versions.first.short,
                   style: context.text.labelLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800),
                 ),
               ),
@@ -103,7 +184,8 @@ class _WhatsNewSheet extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
           child: Text(
-            'A bigger OjasTrack. Everything still works offline and stays on this phone unless you turn on sync.',
+            'Make the app’s lists your own. Everything still works offline and stays on this phone unless you '
+            'turn on sync.',
             style: context.text.bodyMedium?.copyWith(color: k.inkMuted),
           ),
         ),
@@ -111,8 +193,8 @@ class _WhatsNewSheet extends StatelessWidget {
           child: ListView.builder(
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            itemCount: whatsNew.length,
-            itemBuilder: (context, i) => StaggeredEntrance(index: i.clamp(0, 8), child: _Row(item: whatsNew[i])),
+            itemCount: rows.length,
+            itemBuilder: (context, i) => StaggeredEntrance(index: i.clamp(0, 8), child: rows[i]),
           ),
         ),
         Padding(
@@ -134,6 +216,25 @@ class _WhatsNewSheet extends StatelessWidget {
       ],
     );
   }
+}
+
+/// "New in 1.1": where an older version's news starts.
+class _VersionHeading extends StatelessWidget {
+  const _VersionHeading({required this.version});
+
+  final WhatsNewVersion version;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
+        child: Semantics(
+          header: true,
+          child: Text(
+            'New in ${version.short}',
+            style: context.text.labelLarge?.copyWith(color: context.k.inkMuted, fontWeight: FontWeight.w800),
+          ),
+        ),
+      );
 }
 
 class _Row extends StatelessWidget {
