@@ -1,26 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status bar icon for alerts: the app icon's sun rising inside the O.
-     The shapes of ic_launcher_monochrome.xml, made bigger so the ring is 22
-     of the 24 dp. Android draws it white, so only the shape matters. -->
+<!-- Status bar icon for alerts: the app icon's lotus and its star, filled in so they read
+     at 24 dp. Android draws it white, so only the shape matters. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:scaleX="1.9038"
-        android:scaleY="1.9038">
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <group android:translateX="-18" android:translateY="-18">
         <path
             android:fillColor="#FFFFFFFF"
-            android:fillType="evenOdd"
-            android:pathData="M54,28A26,26 0,1 1,54 80A26,26 0,1 1,54 28Z M54,35.5A18.5,18.5 0,1 0,54 72.5A18.5,18.5 0,1 0,54 35.5Z" />
+            android:pathData="M54,73C54.27,66.6 45.12,63.47 34.99,65.32C40.99,73.69 49.74,77.79 54,73Z" />
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M41,58.75H67A1.75,1.75 0,0 1,67 62.25H41A1.75,1.75 0,0 1,41 58.75Z" />
+            android:pathData="M54,73C58.26,77.79 67.01,73.69 73.01,65.32C62.88,63.47 53.73,66.6 54,73Z" />
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M43.25,56.75A10.75,10.75 0,0 1,54 46A10.75,10.75 0,0 1,64.75 56.75Z" />
+            android:pathData="M54,73C56.93,66.52 48.34,58.45 36.63,55.02C39.65,66.84 47.42,75.71 54,73Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,73C60.58,75.71 68.35,66.84 71.37,55.02C59.66,58.45 51.07,66.52 54,73Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,73C59.44,67.78 54.21,55.15 44.08,45.75C42.37,59.46 46.47,72.5 54,73Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,73C61.53,72.5 65.63,59.46 63.92,45.75C53.79,55.15 48.56,67.78 54,73Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,36C56.8,46.36 62.16,56.6 62,65A8,8 0,0 1,46,65C45.84,56.6 51.2,46.36 54,36Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M77,26.5Q78.12,32.38 84,33.5Q78.12,34.62 77,40.5Q75.88,34.62 70,33.5Q75.88,32.38 77,26.5Z" />
     </group>
 </vector>

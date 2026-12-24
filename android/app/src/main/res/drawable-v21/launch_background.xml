@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What shows while the app starts on Android 8 to 11: the sun rising
-     inside the O on the night blue of the app icon, as large as the splash
-     screen of Android 12 and later shows it (values-v31/styles.xml). -->
+<!-- What shows while the app starts on Android 8 to 11: the lotus, its
+     light and its ring on the night blue of the app icon, as large as the
+     splash screen of Android 12 and later shows it (values-v31/styles.xml). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/ojas_night" />
     <item

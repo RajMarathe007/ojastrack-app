@@ -77,22 +77,20 @@ Widget _adaptive(double size) =>
     CustomPaint(size: Size.square(size), painter: const OjasMarkPainter(frame: OjasMarkFrame.square));
 
 /// The monochrome layer as a themed icon shows it: the mark in [ink] at its
-/// size on the home screen (the ring is 52 of the 72 units that show), on
-/// the theme's [back].
+/// size on the home screen (the mark is the middle 66 of the 72 units that
+/// show), on the theme's [back].
 Widget _themed(double size, Color back, Color ink) => ColoredBox(
       color: back,
       child: Padding(
-        padding: EdgeInsets.all(size * 10 / 72),
-        child: OjasMark(size: size * 52 / 72, tile: false, monochrome: true, color: ink),
+        padding: EdgeInsets.all(size * 3 / 72),
+        child: OjasMark(size: size * 66 / 72, tile: false, monochrome: true, color: ink),
       ),
     );
 
-/// The status-bar icon: the ring 22 units wide in a 24-unit square, as in
+/// The status-bar icon: the lotus filled in and its star, as in
 /// ic_stat_ojas.xml.
-Widget _statusIcon(double size, Color ink) => SizedBox.square(
-      dimension: size,
-      child: Center(child: OjasMark(size: size * 22 / 24, tile: false, monochrome: true, color: ink)),
-    );
+Widget _statusIcon(double size, Color ink) =>
+    CustomPaint(size: Size.square(size), painter: OjasGlyphPainter(ink));
 
 /// A superellipse, close to the squircle One UI cuts icons to.
 class _Squircle extends CustomClipper<Path> {

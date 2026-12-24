@@ -76,49 +76,61 @@ void main() {
     expect(painter('colour tile').frame, OjasMarkFrame.tile);
     expect(painter('colour tile').color, isNull);
     expect(painter('colour bare').frame, OjasMarkFrame.bare);
-    // One colour takes the ring's cream on the tile, the icon colour
+    // One colour takes the star's cream on the tile, the icon colour
     // without it, and the colour it is given before either.
-    expect(painter('one tile').color, OjasMarkPainter.creamTop);
+    expect(painter('one tile').color, OjasMarkPainter.starCream);
     expect(painter('one bare').color, ink);
     expect(painter('one red').color, const Color(0xFFFF0000));
     semantics.dispose();
   });
 
-  testWidgets('in one colour, only that colour, with the sun and horizon clear of the ring', (tester) async {
+  testWidgets('in one colour, only that colour: the ring, the star and the light, with clear space between', (tester) async {
     const ink = Color(0xFF336699);
-    // Bare, the ring fills the box: 104 px are 2 px to each unit of the
-    // icon's grid, from 28 to 80.
-    final p = await _Pixels.of(tester, const OjasMark(size: 104, tile: false, monochrome: true, color: ink));
-    int px(double unit) => ((unit - 28) * 2).floor();
+    // Bare, the mark fills the box: 132 px are 2 px to each unit of the
+    // icon's grid, from 21 to 87 (the launcher's safe circle of 66).
+    final p = await _Pixels.of(tester, const OjasMark(size: 132, tile: false, monochrome: true, color: ink));
+    int px(double unit) => ((unit - 21) * 2).floor();
     expect(p.solid, isNotEmpty);
     expect(p.solid.every((c) => c == ink), isTrue);
 
-    expect(p.at(px(54), px(32)), ink, reason: 'the ring');
-    expect(p.at(px(54), px(52)), ink, reason: 'the sun');
-    expect(p.at(px(54), px(60.5)), ink, reason: 'the horizon');
-    expect(p.at(px(54), px(40)).a, 0, reason: 'between the sun and the top of the ring');
-    expect(p.at(px(39), px(55)).a, 0, reason: 'between the sun and the side of the ring');
-    expect(p.at(px(54), px(57.75)).a, 0, reason: 'between the sun and the horizon');
-    expect(p.at(px(70), px(60.5)).a, 0, reason: 'between the horizon and the ring');
-    expect(p.at(0, 0).a, 0, reason: 'outside the ring');
+    final star = OjasMarkPainter.starCentre;
+    expect(p.at(px(54), px(25.6)), ink, reason: 'the ring at the top, nearly at its thickest');
+    expect(p.at(px(54), px(82.4)), ink, reason: 'the ring at the bottom');
+    expect(p.at(px(star.dx), px(star.dy)), ink, reason: 'the star');
+    expect(p.at(px(54), px(60)), ink, reason: 'the drop of light');
+    expect(p.at(px(54), px(32)).a, 0, reason: 'between the light and the top of the ring');
+    expect(p.at(px(30), px(45)).a, 0, reason: 'between the lotus and the side of the ring');
+    expect(p.at(px(78.6), px(39.8)).a, 0, reason: 'the gap where the ring starts again after the star');
+    expect(p.at(0, 0).a, 0, reason: 'outside the mark');
   });
 
-  testWidgets('in colour, an orange sun in a cream ring on the night-blue tile', (tester) async {
-    // On the tile, 72 px are 1 px to each unit, from 18 to 90.
-    final p = await _Pixels.of(tester, const OjasMark(size: 72));
-    int px(double unit) => (unit - 18).floor();
-    final sun = p.at(px(54), px(52));
-    expect(sun.a, 1);
-    expect(sun.r, greaterThan(0.95));
-    expect(sun.g, inInclusiveRange(0.4, 0.65));
-    expect(sun.b, lessThan(0.3));
+  testWidgets('in colour, a golden ring, a cream star and a drop of light on the night-blue tile', (tester) async {
+    // On the tile, 144 px are 2 px to each unit, from 18 to 90.
+    final p = await _Pixels.of(tester, const OjasMark(size: 144));
+    int px(double unit) => ((unit - 18) * 2).floor();
+    final star = OjasMarkPainter.starCentre;
+    final cream = p.at(px(star.dx), px(star.dy));
+    expect(cream.a, 1);
+    expect(cream.r, greaterThan(0.95));
+    expect(cream.g, greaterThan(0.9));
+    expect(cream.b, greaterThan(0.8));
 
-    final ring = p.at(px(54), px(32));
-    expect(ring.r, greaterThan(0.95));
-    expect(ring.g, greaterThan(0.85));
-    expect(ring.b, greaterThan(0.7));
+    final gold = p.at(px(54), px(82.4));
+    expect(gold.r, greaterThan(0.7), reason: 'deep gold low on the ring');
+    expect(gold.g, inInclusiveRange(0.45, 0.7));
+    expect(gold.b, lessThan(0.35));
 
-    final night = p.at(px(54), px(22));
+    final heart = p.at(px(54), px(62.6));
+    expect(heart.r, greaterThan(0.97), reason: 'the heart of the light is nearly white');
+    expect(heart.g, greaterThan(0.93));
+    expect(heart.b, greaterThan(0.8));
+
+    final tip = p.at(px(54), px(42));
+    expect(tip.r, greaterThan(0.85), reason: 'amber towards its tip');
+    expect(tip.g, inInclusiveRange(0.4, 0.75));
+    expect(tip.b, lessThan(0.35));
+
+    final night = p.at(px(30), px(84));
     expect(night.a, 1);
     expect(night.b, greaterThan(night.r));
     expect(night.computeLuminance(), lessThan(0.03));
@@ -129,10 +141,10 @@ void main() {
   group('the living mark', () {
     final mark = find.byType(LivingOjasMark);
 
-    testWidgets('the sun rises, then the glow breathes', (tester) async {
+    testWidgets('the mark comes together, then the glow breathes', (tester) async {
       await tester.pumpWidget(const Center(child: LivingOjasMark(size: 100)));
       expect(_painterOf(tester, mark).frame, OjasMarkFrame.tile);
-      expect(_painterOf(tester, mark).rise, 0, reason: 'below the horizon at first');
+      expect(_painterOf(tester, mark).rise, 0, reason: 'not together yet at first');
 
       await tester.pump(LivingOjasMark.riseFor ~/ 2);
       expect(_painterOf(tester, mark).rise, inExclusiveRange(0, 1));
@@ -142,7 +154,7 @@ void main() {
       expect(_painterOf(tester, mark).glow, 1);
 
       // Then it breathes: over a breath and a bit, the glow dims to its
-      // lowest and comes back to full, while the sun stays up.
+      // lowest and comes back to full, while the mark stays together.
       const step = Duration(milliseconds: 50);
       final glows = <double>[];
       for (var t = Duration.zero; t < LivingOjasMark.breathFor * 1.25; t += step) {
@@ -173,7 +185,7 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('animations turned off mid-rise put the sun in its place', (tester) async {
+    testWidgets('animations turned off midway put the mark together at once', (tester) async {
       Widget at({required bool still}) => MediaQuery(
             data: MediaQueryData(disableAnimations: still),
             child: const Center(child: LivingOjasMark(size: 100)),
@@ -190,20 +202,17 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a rising sun stays behind the horizon', (tester) async {
-      // On the tile, 72 px are 1 px to each unit, from 18 to 90. Below the
-      // sun's base line, between it and the horizon, stays night blue.
+    testWidgets('halfway, the ring has not come round to the star yet', (tester) async {
+      // On the tile, 144 px are 2 px to each unit, from 18 to 90.
       final p = await _Pixels.of(tester, const CustomPaint(
-        size: Size.square(72),
+        size: Size.square(144),
         painter: OjasMarkPainter(rise: 0.5),
       ));
-      int px(double unit) => (unit - 18).floor();
-      final gap = p.at(px(54), px(57.75));
-      expect(gap.computeLuminance(), lessThan(0.1), reason: 'no sun below its base line');
-      final low = p.at(px(54), px(55));
-      expect(low.r, greaterThan(0.95), reason: 'the risen half shows above it');
-      final top = p.at(px(54), px(47));
-      expect(top.r, lessThan(0.6), reason: 'the top of a full sun is not there yet');
+      int px(double unit) => ((unit - 18) * 2).floor();
+      expect(p.at(px(54), px(82.4)).r, greaterThan(0.7), reason: 'the first part of the ring is there');
+      expect(p.at(px(54), px(25.6)).computeLuminance(), lessThan(0.1), reason: 'the top of the ring is not yet');
+      final star = OjasMarkPainter.starCentre;
+      expect(p.at(px(star.dx), px(star.dy)).computeLuminance(), lessThan(0.1), reason: 'nor the star');
     });
   });
 }
