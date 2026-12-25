@@ -113,9 +113,12 @@ class Food {
 
 /// The vegetables' words: "salad", "veg", or "sabzi" or "bhaji" with any
 /// word before it ("bhindi sabzi"), but not a bread's (pav bhaji is pav and
-/// bhaji). As that word can be any word, a food named by it keeps it (see
+/// bhaji), an amount's or a small word's ("1 serving of sabzi" is sabzi).
+/// As that word can be any word, a food named by it keeps it (see
 /// [claimFoods]): "aloo sabzi" stays potato.
-const _anyVegetables = r'(?:(?!(?:pa+vs?|pao|puris?|pooris?) )\w+ )?(?:sabzi|sabji|subzi|bhaji)|salad|veg(?:gie|etable)?s?';
+const _anyVegetables = r'(?:(?!(?:pa+vs?|pao|puris?|pooris?|of|a|an|the|some|my|our|and|or|with|ki|ka|ke|wali|wala|'
+    r'wale|bowls?|katoris?|plates?|servings?|cups?|portions?|helpings?|more|less|extra|half|\d+) )\w+ )?'
+    r'(?:sabzi|sabji|subzi|bhaji)|salad|veg(?:gie|etable)?s?';
 
 /// Typical values for cooked food, from common nutrition tables. More specific
 /// names come first: "egg white" before "egg", "chicken biryani" before "chicken".
@@ -147,15 +150,17 @@ const foods = <Food>[
       servingG: 200, pieceG: 100, category: FoodCategory.dishes),
   Food('chicken', r'chicken', Macros(protein: 27, carbs: 0, fat: 7, kcal: 175), servingG: 150,
       category: FoodCategory.meat),
-  Food('fish', r'fish|salmon|tuna|basa|rohu|pomfret|surmai|cod|tilapia|mackerel|bangda',
+  Food('fish', r'(?:fish|salmon|tuna|basa|rohu|pomfret|surmai|cod|tilapia|mackerel|bangda)(?: (?:curry|fry|masala|tikka))?',
       Macros(protein: 22, carbs: 0, fat: 5, kcal: 135), servingG: 150, category: FoodCategory.meat),
   Food('prawns', r'prawns?|shrimps?', Macros(protein: 24, carbs: 0, fat: 1, kcal: 105), servingG: 120,
       category: FoodCategory.meat),
-  Food('mutton', r'mutton|lamb|goat', Macros(protein: 25, carbs: 0, fat: 17, kcal: 255), servingG: 150,
+  Food('mutton', r'(?:mutton|lamb|goat)(?: (?:curry|masala|gravy|fry|rogan josh|keema))?', Macros(protein: 25, carbs: 0, fat: 17, kcal: 255), servingG: 150,
       category: FoodCategory.meat),
   Food('beef', r'beef|steak', Macros(protein: 26, carbs: 0, fat: 15, kcal: 250), servingG: 150,
       category: FoodCategory.meat),
-  Food('paneer', r'paneer', Macros(protein: 18, carbs: 3.6, fat: 20, kcal: 265), servingG: 100,
+  // Paneer masala dosa is paneer and a masala dosa.
+  Food('paneer', r'paneer(?: (?:bhurji|curry|masala(?! dosas?\b)|butter masala(?! dosas?\b)|do pyaza))?',
+      Macros(protein: 18, carbs: 3.6, fat: 20, kcal: 265), servingG: 100,
       category: FoodCategory.dairy),
   Food('tofu', r'tofu', Macros(protein: 15, carbs: 3, fat: 8, kcal: 145), servingG: 100, category: FoodCategory.legumes),
   Food('soya chunks', r'soya? chunks|soya|nutrela', Macros(protein: 52, carbs: 33, fat: 0.5, kcal: 345), servingG: 50,
@@ -196,7 +201,7 @@ const foods = <Food>[
   Food('sattu', r'sattu', Macros(protein: 20, carbs: 60, fat: 7, kcal: 400), servingG: 40, category: FoodCategory.legumes),
   Food('hummus', r'hummus', Macros(protein: 8, carbs: 14, fat: 10, kcal: 177), servingG: 60,
       category: FoodCategory.legumes),
-  Food('chilla', r'(?:besan )?ch(?:ee|i)ll?as?', Macros(protein: 10, carbs: 25, fat: 8, kcal: 210), servingG: 80, pieceG: 80,
+  Food('chilla', r'(?:(?:besan|moong(?: dal)?|dal) )?ch(?:ee|i)ll?as?', Macros(protein: 10, carbs: 25, fat: 8, kcal: 210), servingG: 80, pieceG: 80,
       category: FoodCategory.dishes),
   Food('paratha', r'(?:aloo |gobi |paneer |methi )?parathas?|parottas?', Macros(protein: 6.5, carbs: 40, fat: 13, kcal: 300),
       servingG: 80, pieceG: 80, category: FoodCategory.grains),
@@ -214,7 +219,7 @@ const foods = <Food>[
       category: FoodCategory.dishes),
   Food('poha', r'poha|pohe|aval', Macros(protein: 2.6, carbs: 25, fat: 4.5, kcal: 150), servingG: 200,
       category: FoodCategory.dishes),
-  Food('khichdi', r'khich(?:di|ri)', Macros(protein: 4.5, carbs: 18, fat: 3, kcal: 120), servingG: 250,
+  Food('khichdi', r'(?:(?:dal|daal|moong(?: dal)?|masala|veg|sabudana) )?khich(?:di|ri)', Macros(protein: 4.5, carbs: 18, fat: 3, kcal: 120), servingG: 250,
       category: FoodCategory.dishes),
   Food('oats', r'oats|oatmeal|porridge|muesli', Macros(protein: 13, carbs: 67, fat: 7, kcal: 380), servingG: 40,
       category: FoodCategory.grains),
@@ -389,6 +394,12 @@ const foods = <Food>[
   // White sesame (til), per 100 g; IFCT 2017.
   Food('sesame seeds', r'sesame(?: seeds?)?(?! oil)|til seeds?', Macros(protein: 21.7, carbs: 10.8, fat: 43.1, kcal: 520),
       servingG: 10, category: FoodCategory.nuts),
+  // Coconut chutney, the usual one with idli and dosa, per 100 g: worked out
+  // from USDA FoodData Central fresh coconut and roasted chana dal ground
+  // with water, and a little oil for the tempering. Other chutneys are
+  // read as this one.
+  Food('chutney', r'(?:(?:coconut|nariyal|green|hari|mint|pudina|coriander|dhaniya|tomato|peanut|onion) )?chutneys?',
+      Macros(protein: 4, carbs: 13, fat: 19, kcal: 230), servingG: 40, category: FoodCategory.dishes),
 ];
 
 /// One recognised food in the text.
@@ -481,6 +492,17 @@ List<(int, int, Food)> claimFoods(String text, List<(RegExp, Food)> matchers) {
       if (gaveWay[i] != second || found.any((f) => a.$1 < f.$2 && a.$2 > f.$1)) continue;
       found.add(a);
     }
+  }
+  // "Roti sabzi" is a bread and a vegetable dish: when a bread took the
+  // word before "sabzi", the vegetables still take "sabzi" itself.
+  for (final a in all) {
+    if (a.$3.pattern != _anyVegetables || found.contains(a)) continue;
+    final word = a.$1 + text.substring(a.$1, a.$2).lastIndexOf(' ') + 1;
+    if (word <= a.$1) continue;
+    final before = [for (final f in found) if (f.$1 < word && f.$2 > a.$1) f];
+    if (before.isEmpty || before.any((f) => f.$3.category != FoodCategory.grains || f.$2 > word)) continue;
+    if (found.any((f) => word < f.$2 && a.$2 > f.$1)) continue;
+    found.add((word, a.$2, a.$3));
   }
   return found..sort((a, b) => a.$1.compareTo(b.$1));
 }

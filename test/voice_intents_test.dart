@@ -89,7 +89,8 @@ const _cases = <String, Map<String, List<String>>>{
     'had 2 rotis at 1:30': ['2 rotis · 6 g protein'],
     'at 7 am had 2 eggs': ['2 eggs · 13 g protein'],
     'bench press at 12.50 kg 3 sets of 8': ['Bench press 3 × 8 · 12.5 kg'],
-    'studied dsa from 7 to 8': ['30 min study · DSA'],
+    // Two times after studying are how long it took.
+    'studied dsa from 7 to 8': ['60 min study · DSA'],
   },
   'speech slips': {
     'drank to glasses of water': ['+500 ml water'],
@@ -123,7 +124,8 @@ const _cases = <String, Map<String, List<String>>>{
     'had a bowl of oats with milk and a banana': ['1 bowl of oats, milk, 1 banana · 15 g protein'],
     'had bread and butter': ['Bread, butter · 7 g protein'],
     'had black coffee': ['Black coffee'],
-    'ate rice and coconut chutney': ['Rice, coconut chutney · 4 g protein'],
+    // Chutney is a food of its own now, with a little protein.
+    'ate rice and coconut chutney': ['Rice, coconut chutney · 6 g protein'],
     'add 2 eggs': ['2 eggs · 13 g protein'],
     'ate 6 pani puris': ['6 pani puris'],
     'had 2 samosas': ['2 samosas · 8 g protein'],
@@ -264,7 +266,7 @@ const _nothing = [
   'set the dates',
   'save the dates',
   'update dates',
-  'set the interview dates',
+  'set the trip dates',
   'went out for dates',
   'i have two dates this week',
   'had a date with her',
@@ -293,6 +295,31 @@ void main() {
       expect(parseUtterance('   '), isEmpty);
       expect(parseUtterance('um uh okay'), isEmpty);
     });
+  });
+
+  group('with the time known', () {
+    // As the app reads speech: plans can be read too (Monday 21 December
+    // 2026, 10:00), and every log above must stay the same.
+    final timed = ctx.withNow(DateTime(2026, 12, 21, 10));
+    for (final MapEntry(key: group_, value: cases) in _cases.entries) {
+      for (final MapEntry(key: said, value: want) in cases.entries) {
+        test('$group_: $said', () => expect([for (final i in parseUtterance(said, context: timed)) i.summary], want));
+      }
+    }
+
+    // These ask for something later: now they are plans, and still nothing is logged.
+    const plans = {'call mom tomorrow', 'remind me to call mom', 'set an alarm for 6', 'remember to drink water'};
+    for (final said in _nothing) {
+      test('nothing to log: $said', () {
+        final got = parseUtterance(said, context: timed);
+        if (plans.contains(said)) {
+          expect(got.single, isA<ScheduleIntent>());
+        } else {
+          expect(got, isNotEmpty);
+          expect(got.every((i) => i is UnknownIntent), isTrue, reason: '$got');
+        }
+      });
+    }
   });
 
   group('what the intents carry', () {
@@ -433,7 +460,11 @@ void main() {
 
     test('done carries the title as it is in your plan', () {
       expect((parseUtterance('done with meditation', context: ctx).single as DoneIntent).activity, 'Meditate');
-      expect(parseUtterance('done with gym').single, isA<UnknownIntent>()); // nothing planned
+      // With nothing planned, a kind of activity the app knows is added to
+      // today. Anything else is not understood.
+      final gym = parseUtterance('done with gym').single as DoneIntent;
+      expect((gym.activity, gym.planned), ('Gym', false));
+      expect(parseUtterance('done with journal').single, isA<UnknownIntent>());
     });
   });
 

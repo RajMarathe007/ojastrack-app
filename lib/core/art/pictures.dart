@@ -57,6 +57,7 @@ const _foodNamePictures = <String, String>{
   'dal': 'curry',
   'sattu': 'cold_drink',
   'hummus': 'bowl',
+  'chutney': 'bowl',
   'chilla': 'flatbread',
   'paratha': 'flatbread',
   'naan': 'flatbread',

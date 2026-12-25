@@ -8,15 +8,18 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/time/ojas_clock.dart';
 import '../../data/db/database.dart';
+import '../../domain/activity_types.dart';
 import '../../domain/body_types.dart';
 import '../../domain/exercise_book.dart';
 import '../../domain/nutrition.dart';
-import '../../domain/schedule.dart' show PlannedItem;
+import '../../domain/schedule.dart' show ActivityGuess, PlannedItem;
+import '../../domain/schedule_types.dart';
 import '../../domain/training_types.dart';
 import '../../domain/voice_intents.dart';
 import '../../state/app_state.dart';
 import '../masters/masters_controller.dart';
 import '../today/data/today_controller.dart';
+import '../today/data/today_models.dart' show TimelineItem;
 
 /// Something logged by voice, and how to take it back.
 class VoiceLog {
@@ -64,10 +67,14 @@ class VoiceActions {
   /// Your exercises first, then the library.
   ExerciseBook get _exercises => masters?.exerciseBook ?? ExerciseBook.builtIn;
 
+  /// Your activity types first, then the built-in guesses.
+  ActivityTypeBook get _types => masters?.activityTypeBook ?? ActivityTypeBook.builtIn;
+
   static const _uuid = Uuid();
 
-  /// Names from your day for the parser: today's activities, your tracks,
-  /// the exercises you train and your saved meals.
+  /// Names from your day for the parser: today's activities (with their
+  /// icons and categories, so "gym done" finds "Strength training"), your
+  /// tracks, the exercises you train and your saved meals.
   VoiceContext context() {
     final training = today.training;
     final exercises = <String>{
@@ -75,8 +82,13 @@ class VoiceActions {
         for (final e in training.exercisesOf(p.id)) e.name,
       for (final s in training.setsInLast(60)) s.exercise,
     };
+    final plan = today.planOn(today.day);
     return VoiceContext(
-      activities: [for (final p in today.planOn(today.day)) p.activity.title],
+      activities: [for (final p in plan) p.activity.title],
+      plan: [
+        for (final p in plan)
+          VoicePlanItem(p.activity.title, iconKey: p.activity.iconKey, category: p.activity.category),
+      ],
       tracks: [for (final t in today.prep.orderedTracks) t.name],
       exercises: exercises.toList(),
       meals: [
@@ -88,16 +100,22 @@ class VoiceActions {
       foods: masters?.foodBook,
       exerciseBook: masters?.exerciseBook,
       waterSizes: masters?.waterSizes,
+      // Plans' times are worked out from now.
+      now: clock.now,
     );
   }
 
-  /// Reads [readings] (best first) and keeps the one that understood the
-  /// most, with a lift's weight filled in from last time when not said.
+  /// How many of the phone's readings [understand] tries, best first.
+  static const readingsTried = 5;
+
+  /// Reads [readings] (best first, up to [readingsTried]) and keeps the one
+  /// that understood the most, with a lift's weight filled in from last time
+  /// when not said.
   VoiceReading understand(List<String> readings) {
     final ctx = context();
     VoiceReading? best;
     var bestScore = -1 << 20;
-    for (final text in readings.take(5)) {
+    for (final text in readings.take(readingsTried)) {
       final got = parseUtterance(text, context: ctx);
       final known = got.where((i) => i is! UnknownIntent).length;
       final score = known * 2 - (got.length - known);
@@ -107,8 +125,46 @@ class VoiceActions {
       }
     }
     if (best == null) return (text: '', intents: const []);
-    return (text: best.text, intents: [for (final i in best.intents) _withHistory(i)]);
+    return (text: best.text, intents: [for (final i in best.intents) _withMinutes(_withHistory(i))]);
   }
+
+  /// Something done that today's plan doesn't have, said without minutes,
+  /// gets the time its kind usually takes ("gym" an hour); so does a plan
+  /// said without how long it lasts (see [planMinutes]). A plan is never
+  /// longer than an item in the plan can be, so the chip, the sheet and
+  /// what is saved agree.
+  VoiceIntent _withMinutes(VoiceIntent i) {
+    if (i is ScheduleIntent) {
+      return i.copyWith(minutes: (i.minutes ?? planMinutes(i.title)).clamp(1, activityTypeMaxMinutes));
+    }
+    if (i is! DoneIntent || i.planned || i.minutes != null) return i;
+    return i.copyWith(minutes: _types.guess(i.activity)?.durationMin ?? _usualMinutes);
+  }
+
+  /// Minutes for something done that the app has no usual time for.
+  static const _usualMinutes = 30;
+
+  /// How long a plan called [title] lasts when that wasn't said: the time
+  /// your activity type for it takes; else 15 minutes for a call, 30 for a
+  /// meeting, an appointment or a class, what the built-in guesses say for
+  /// the rest ("gym" an hour; see [guessSpokenPlan]), and 5 for a reminder,
+  /// as Remind me makes it.
+  int planMinutes(String title) {
+    final type = _types.match(title);
+    if (type != null) return type.minutes;
+    if (_callWords.hasMatch(title)) return 15;
+    if (_eventWords.hasMatch(title)) return 30;
+    return guessSpokenPlan(title, _types)?.durationMin ?? 5;
+  }
+
+  static final _callWords = RegExp(r'\b(?:calls?|phone)\b', caseSensitive: false);
+
+  /// Things that take a while and happen at a set time.
+  static final _eventWords = RegExp(
+      r'\b(?:meetings?|meet|meetup|catch ?up|appointments?|appt|dentist|doctor|checkup|check-up|consultation|'
+      r'therapy|physio|vet|haircut|salon|sessions?|class(?:es)?|lessons?|lectures?|tuition|coaching|webinar|'
+      r'workshop|seminar|party|function|ceremony|puja|pooja|visit)\b',
+      caseSensitive: false);
 
   VoiceIntent _withHistory(VoiceIntent i) {
     if (i is! WorkoutIntent || i.kind != ExerciseKind.weighted || i.kg != null) return i;
@@ -145,6 +201,8 @@ class VoiceActions {
           case DoneIntent():
             final log = await _done(i);
             if (log != null) out.add(log);
+          case ScheduleIntent():
+            out.add(await _plan(i));
           case UnknownIntent():
             break;
         }
@@ -292,8 +350,10 @@ class VoiceActions {
   }
 
   /// Ticks off the activity in today's plan; with several of the same name
-  /// ("Drink water"), the one closest to now that isn't done.
+  /// ("Drink water"), the one closest to now that isn't done. One the plan
+  /// doesn't have is added to today first.
   Future<VoiceLog?> _done(DoneIntent d) async {
+    if (!d.planned) return _addDone(d);
     final now = clock.now;
     final nowMin = now.hour * 60 + now.minute;
     final want = d.activity.toLowerCase();
@@ -310,6 +370,77 @@ class VoiceActions {
     final before = today.outcomeToday(p.activity.id);
     await today.markDone(TodayController.itemOf(p));
     return VoiceLog(d, () => today.restoreOutcome(p.activity.id, before));
+  }
+
+  /// Something done that isn't in today's plan: added to today, just for
+  /// today, as having ended now, and ticked off. Its kind's category and
+  /// icon come from your activity types or the built-in guesses. It keeps
+  /// the minutes the chip says; just after midnight it starts at midnight.
+  /// Undo takes it away again.
+  Future<VoiceLog> _addDone(DoneIntent d) async {
+    final now = clock.now;
+    final nowMin = now.hour * 60 + now.minute;
+    final title = d.activity.trim().isEmpty ? 'Activity' : d.activity.trim();
+    final short = title.length > 60 ? title.substring(0, 60) : title;
+    final guess = _types.guess(short);
+    final length = (d.minutes ?? guess?.durationMin ?? _usualMinutes).clamp(1, activityTypeMaxMinutes);
+    final start = math.max(0, nowMin - length);
+    final category = guess?.category ?? KCategory.routine;
+    final icon = guess == null || guess.iconKey.isEmpty ? null : guess.iconKey;
+    final id = await today.addActivity(ActivitiesCompanion.insert(
+      title: short,
+      category: category,
+      iconKey: Value(icon),
+      startMin: start,
+      durationMin: length,
+      repeat: RepeatKind.once,
+      onceDay: Value(today.todayKey),
+      // It is over already: nothing to be reminded of.
+      alertBefore: const Value(-1),
+    ));
+    await today.markDone(TimelineItem(
+      id: id,
+      title: short,
+      startMin: start,
+      durationMin: length,
+      category: category,
+      iconKey: icon,
+    ));
+    return VoiceLog(d, () => today.deleteActivities([id]));
+  }
+
+  /// Something to do later, added to your plan as Remind me adds one: once
+  /// on its day or on the days it repeats, with its alert. Your activity
+  /// types or the built-in guesses give its category and icon (see
+  /// [guessSpokenPlan]); otherwise it is a reminder. Undo takes it away
+  /// again.
+  Future<VoiceLog> _plan(ScheduleIntent p) async {
+    final said = p.title.trim().isEmpty ? 'Reminder' : p.title.trim();
+    final title = said.length > 60 ? said.substring(0, 60) : said;
+    final guess = guessSpokenPlan(title, _types);
+    final repeat = p.repeat;
+    final activity = ActivitiesCompanion.insert(
+      title: title,
+      category: guess?.category ?? KCategory.routine,
+      iconKey: Value(guess == null ? 'alarm' : (guess.iconKey.isEmpty ? null : guess.iconKey)),
+      startMin: p.startMin,
+      durationMin: (p.minutes ?? planMinutes(title)).clamp(1, activityTypeMaxMinutes),
+      repeat: repeat.kind,
+      daysMask: repeat.isOnce ? const Value.absent() : Value(repeat.mask),
+      onceDay: repeat.isOnce ? Value(p.onceDay) : const Value.absent(),
+      alertBefore: Value(p.alertBefore),
+    );
+    // A repeat that comes today too, at a time already past: today shows
+    // it as moved, not missed, as when a routine is added.
+    final now = clock.now;
+    final passedToday = DayMask.has(repeat.mask, today.day.weekday) && p.startMin <= now.hour * 60 + now.minute;
+    if (!repeat.isOnce && passedToday) {
+      final id = _uuid.v4();
+      await today.addActivities([activity.copyWith(id: Value(id))], later: {id});
+      return VoiceLog(p, () => today.deleteActivities([id]));
+    }
+    final id = await today.addActivity(activity);
+    return VoiceLog(p, () => today.deleteActivity(id));
   }
 
   /// Workouts as the Train tab records them: a finished session with every
@@ -420,14 +551,102 @@ class VoiceActions {
   }
 }
 
+/// What a plan said out loud is, for its category, icon and usual length:
+/// your activity type that [title] names (see [ActivityTypeBook.match]),
+/// else a built-in guess made on whole words. Water, a meal or a workout,
+/// which Today ticks off and times by itself, must be what the title starts
+/// with ("drink water at 6", "lunch with Asha", "gym at 6"), so "water the
+/// plants", "pay the water bill", "create the presentation" and "call mom
+/// back" stay reminders. Null leaves it a reminder.
+ActivityGuess? guessSpokenPlan(String title, ActivityTypeBook types) {
+  final type = types.match(title);
+  if (type != null) return ActivityGuess(type.category, type.icon, type.minutes);
+  final t = title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  for (final (re, guess) in _planGuesses) {
+    if (re.hasMatch(t)) return guess;
+  }
+  return null;
+}
+
+/// Words that may come before what a plan is: "my gym", "evening walk",
+/// "go for a run".
+const _planLead = '^(?:(?:my|the|a|an|go|to|for|do|have|eat|morning|evening|afternoon|night|daily|quick|team|'
+    'family) )*';
+
+/// The built-in guesses for a plan said out loud, on whole words, in the
+/// order smart entry tries them.
+final _planGuesses = <(RegExp, ActivityGuess)>[
+  (RegExp(r'\b(?:deep work|focus)\b'), const ActivityGuess(KCategory.focus, 'focus', 90)),
+  (RegExp('$_planLead(?:protein shake|whey|shake)\\b'), const ActivityGuess(KCategory.meal, 'meal', 10)),
+  (
+    RegExp('$_planLead(?:breakfast|brunch|lunch|dinner|supper|snacks?|meals?)\\b'),
+    const ActivityGuess(KCategory.meal, 'meal', 30),
+  ),
+  (RegExp(r'\b(?:coffee|tea|chai)\b'), const ActivityGuess(KCategory.routine, 'coffee', 10)),
+  (RegExp('$_planLead(?:cook|cooking)\\b'), const ActivityGuess(KCategory.meal, 'cook', 30)),
+  (
+    RegExp(r'^(?:(?:drink|drinking|hydrate)\b|(?:water|hydration|water break)$)'),
+    const ActivityGuess(KCategory.water, 'water', 5),
+  ),
+  (RegExp(r'\b(?:wake|wake up|morning routine)\b'), const ActivityGuess(KCategory.routine, 'wake', 15)),
+  (RegExp('${_planLead}yoga\\b'), const ActivityGuess(KCategory.workout, 'yoga', 30)),
+  (RegExp(r'\b(?:stretch|stretching|mobility)\b'), const ActivityGuess(KCategory.routine, 'stretch', 15)),
+  (RegExp('$_planLead(?:walk|walking|steps)\\b'), const ActivityGuess(KCategory.workout, 'walk', 30)),
+  (
+    RegExp('$_planLead(?:run|running|jog|jogging|cardio|cycle|cycling|swim|swimming)\\b'),
+    const ActivityGuess(KCategory.workout, 'run', 30),
+  ),
+  (
+    RegExp('$_planLead(?:gym|workout|work out|strength|weights|lifting|training|abs|core|'
+        '(?:push|pull|leg|legs|chest|back|arm|arms) (?:day|workout))\\b'),
+    const ActivityGuess(KCategory.workout, 'gym', 60),
+  ),
+  (RegExp(r'\b(?:read|reading)\b'), const ActivityGuess(KCategory.focus, 'read', 30)),
+  (
+    RegExp(r'\b(?:study|studying|class|classes|learn|learning|course|exam|exams)\b'),
+    const ActivityGuess(KCategory.focus, 'study', 60),
+  ),
+  (RegExp(r'\b(?:work|office|meeting|meetings|code|coding)\b'), const ActivityGuess(KCategory.focus, 'work', 60)),
+  (
+    RegExp(r'\b(?:meditate|meditation|breathe|breathing|pray|prayer|puja|pooja|mindful|mindfulness)\b'),
+    const ActivityGuess(KCategory.routine, 'meditate', 15),
+  ),
+  (
+    RegExp(r'\b(?:journal|journaling|write|writing|diary|plan|planning)\b'),
+    const ActivityGuess(KCategory.focus, 'journal', 15),
+  ),
+  (RegExp(r'\b(?:wind down|relax|unwind)\b'), const ActivityGuess(KCategory.routine, 'winddown', 30)),
+  (RegExp(r'\b(?:sleep|bed|bedtime|lights out|nap)\b'), const ActivityGuess(KCategory.routine, 'sleep', 15)),
+  (RegExp(r'\b(?:shower|bath)\b'), const ActivityGuess(KCategory.routine, 'shower', 15)),
+  (
+    RegExp(r'\b(?:medicine|medicines|meds|vitamins?|supplements?|tablets?)\b'),
+    const ActivityGuess(KCategory.routine, 'meds', 5),
+  ),
+  (RegExp(r'\b(?:family|kids|parents)\b'), const ActivityGuess(KCategory.routine, 'family', 30)),
+  (RegExp(r'\b(?:call|calls)\b'), const ActivityGuess(KCategory.routine, 'call', 15)),
+  (RegExp(r'\b(?:clean|cleaning|laundry|chores)\b'), const ActivityGuess(KCategory.routine, 'clean', 30)),
+  (RegExp(r'\b(?:commute|drive|travel)\b'), const ActivityGuess(KCategory.routine, 'commute', 30)),
+  (RegExp(r'\b(?:music|guitar|piano|sing|singing)\b'), const ActivityGuess(KCategory.focus, 'music', 30)),
+  (RegExp(r'\b(?:sun|sunlight|outside|fresh air)\b'), const ActivityGuess(KCategory.routine, 'sun', 15)),
+];
+
 /// The snack line after logging: the one thing, or how many.
 String voiceLoggedMessage(List<VoiceLog> logs) =>
     logs.length == 1 ? logs.single.intent.summary : '${logs.length} things logged';
 
-/// The snack line after "Add all": what was logged, and how many [failed]
-/// things couldn't be saved.
-String voiceAddedMessage(List<VoiceLog> logs, {int failed = 0}) {
-  if (failed == 0) return logs.isEmpty ? 'Nothing new to log' : voiceLoggedMessage(logs);
-  final notSaved = failed == 1 ? '1 thing couldn’t be saved' : '$failed things couldn’t be saved';
-  return logs.isEmpty ? '$notSaved. Try again.' : '${voiceLoggedMessage(logs)} · $notSaved';
+/// The snack line after "Add all": what was logged, how many [failed]
+/// things couldn't be saved, and the plans left [untimed] because no time
+/// was picked for them.
+String voiceAddedMessage(List<VoiceLog> logs, {int failed = 0, List<String> untimed = const []}) {
+  final parts = [
+    if (logs.isNotEmpty) voiceLoggedMessage(logs),
+    if (failed > 0) failed == 1 ? '1 thing couldn’t be saved' : '$failed things couldn’t be saved',
+    // Plans said without a time wait in the sheet until they have one.
+    if (untimed.isNotEmpty)
+      untimed.length == 1 ? '${untimed.single} wasn’t added: no time set' : '${untimed.length} plans weren’t added: no time set',
+  ];
+  if (parts.isEmpty) return 'Nothing new to log';
+  // Nothing went in because of a problem: say to try again.
+  if (logs.isEmpty && untimed.isEmpty) return '${parts.single}. Try again.';
+  return parts.join(' · ');
 }

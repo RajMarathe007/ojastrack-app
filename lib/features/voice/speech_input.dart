@@ -50,20 +50,20 @@ class SpeechLocale {
 /// The setting that remembers the language you picked for speaking.
 const voiceLocaleKey = 'voice_locale';
 
-/// The language to listen in: the one you picked, else Indian English, else
-/// the phone's own English, else any English, else the phone's default
-/// (null). [available] lists the phone's own language first, as Android does.
-String? pickLocale(List<SpeechLocale> available, {String? saved}) {
-  String norm(String id) => id.replaceAll('-', '_').toLowerCase();
-  SpeechLocale? find(bool Function(String id) test) => available.where((l) => test(norm(l.id))).firstOrNull;
-  if (saved != null) {
-    final mine = find((id) => id == norm(saved));
-    if (mine != null) return mine.id;
-  }
-  final english = find((id) => id == 'en_in') ??
-      (available.isNotEmpty && norm(available.first.id).startsWith('en') ? available.first : null) ??
-      find((id) => id.startsWith('en'));
-  return english?.id;
+/// Indian English, the language listened in unless you pick another.
+const indianEnglish = SpeechLocale('en_IN', 'English (India)');
+
+/// [id] written one way, so "en-IN" and "en_in" are the same language.
+String _localeKey(String id) => id.replaceAll('-', '_').toLowerCase();
+
+/// The language to listen in: the one you picked, else Indian English. Each
+/// is asked for as the phone spells it in [available], and asked for anyway
+/// when the phone doesn't list it: Android lists only the languages it has
+/// on the phone itself, and understands more than those.
+String pickLocale(List<SpeechLocale> available, {String? saved}) {
+  String spelt(String id) => available.where((l) => _localeKey(l.id) == _localeKey(id)).firstOrNull?.id ?? id;
+  if (saved != null && saved.trim().isNotEmpty) return spelt(saved.trim());
+  return spelt(indianEnglish.id);
 }
 
 /// Listens to you and turns speech into words for the voice sheet. One
@@ -109,7 +109,31 @@ abstract class SpeechInput extends ChangeNotifier {
   /// The language used for listening; null is the phone's default.
   String? get localeId => _localeId;
 
-  SpeechLocale? get locale => _locales.where((l) => l.id == _localeId).firstOrNull;
+  /// The language used for listening, with its name; Indian English is named
+  /// even when the phone doesn't list it. Null is the phone's default.
+  SpeechLocale? get locale {
+    final id = _localeId;
+    if (id == null) return null;
+    return _locales.where((l) => l.id == id).firstOrNull ??
+        (_localeKey(id) == _localeKey(indianEnglish.id) ? SpeechLocale(id, indianEnglish.name) : null);
+  }
+
+  /// The languages offered for speaking: the phone's English ones and Indian
+  /// English (listed or not), or every language when only one is English.
+  /// The one in use is always among them.
+  List<SpeechLocale> get localeChoices {
+    bool same(SpeechLocale a, SpeechLocale b) => _localeKey(a.id) == _localeKey(b.id);
+    final current = locale;
+    final india = current != null && same(current, indianEnglish) ? current : indianEnglish;
+    final all = [..._locales, if (!_locales.any((l) => same(l, india))) india]
+      ..sort((a, b) => a.name.compareTo(b.name));
+    final english = [
+      for (final l in all)
+        if (_localeKey(l.id).startsWith('en')) l,
+    ];
+    final choices = english.length > 1 ? english : all;
+    return [if (current != null && !choices.any((l) => same(l, current))) current, ...choices];
+  }
 
   bool get listening => _phase == SpeechPhase.listening || _phase == SpeechPhase.starting;
 
@@ -117,7 +141,9 @@ abstract class SpeechInput extends ChangeNotifier {
   bool get canSpeak => _phase != SpeechPhase.unavailable;
 
   /// Each finished utterance: what was heard, best reading first, then the
-  /// recogniser's other guesses (so "drank to glasses" can be read either way).
+  /// last words shown while you spoke (when they differ), then the
+  /// recogniser's other guesses, so "drank to glasses" can be read either
+  /// way. Once per utterance, with no reading twice.
   Stream<List<String>> get heard => _heard.stream;
 
   /// Starts listening (asking for the microphone the first time).
@@ -158,14 +184,17 @@ abstract class SpeechInput extends ChangeNotifier {
     _set(phase);
   }
 
-  /// An utterance is over: shows [readings].first and hands them to the
-  /// sheet, once per utterance.
+  /// An utterance is over: shows the best of [readings] and hands them to
+  /// the sheet, once per utterance. The last words shown while you spoke
+  /// come second: the phone sometimes gets them right and then changes
+  /// them ("drank" heard, then "prank" in the final words).
   void _finish(List<String> readings) {
     if (_over) return;
     _over = true;
+    final seen = <String>{};
     final clean = [
-      for (final r in readings)
-        if (r.trim().isNotEmpty) r.trim(),
+      for (final r in [...readings.take(1), _words, ...readings.skip(1)])
+        if (r.trim().isNotEmpty && seen.add(r.trim().toLowerCase())) r.trim(),
     ];
     if (clean.isNotEmpty) _words = clean.first;
     _set(SpeechPhase.idle);
@@ -216,11 +245,28 @@ class DeviceSpeechInput extends SpeechInput {
   /// The phone's languages, read once per run of the app.
   static List<SpeechLocale>? _knownLocales;
 
+  /// The phone's own language for speech, as it spells it; null until known.
+  static String? _phoneLocaleId;
+
+  /// Languages the phone said it doesn't have, this run: they give way to
+  /// its own language until you pick one of them again.
+  static final _missingLocales = <String>{};
+
   /// That one read of the languages. Android 13 and later never answer it
   /// on a phone without on-device recognition, so listening waits for it
   /// only briefly, and only the first time.
   static Future<void>? _readingLocales;
   static const _localesWait = Duration(seconds: 2);
+
+  /// Forgets what was learned about the phone's languages this run, so a
+  /// test can start from a phone it hasn't met.
+  @visibleForTesting
+  static void forgetPhone() {
+    _knownLocales = null;
+    _readingLocales = null;
+    _phoneLocaleId = null;
+    _missingLocales.clear();
+  }
 
   /// The recogniser waking up, shared while it is under way: it takes one
   /// request at a time and fails any other.
@@ -237,12 +283,26 @@ class DeviceSpeechInput extends SpeechInput {
   /// never send them, and then what was heard last is used.
   Timer? _lateFinal;
 
+  /// How long a "done" waits for what may still follow it: the final words
+  /// after some heard, or an error after none.
+  static const _afterDone = Duration(milliseconds: 800);
+
+  /// Listening again in the phone's own language, after a short rest.
+  Timer? _again;
+  static const _againAfter = Duration(milliseconds: 400);
+
   @override
   Future<void> start() async {
     if (listening) return;
     _lateFinal?.cancel();
+    _again?.cancel();
     _begin(SpeechPhase.starting);
     if (!await _ready()) return;
+    await _listen();
+  }
+
+  /// Opens the microphone in [localeId].
+  Future<void> _listen() async {
     // Closed, stopped or cancelled while the recogniser woke up: the
     // microphone must not open for a sheet that no longer wants it.
     if (_disposed || _phase != SpeechPhase.starting) return;
@@ -301,18 +361,50 @@ class DeviceSpeechInput extends SpeechInput {
       if (first) await reading.timeout(_localesWait, onTimeout: () {});
     }
     _locales = _knownLocales ?? const [];
-    // Without the list, the language picked before is still worth asking for.
-    _localeId ??= pickLocale(_locales, saved: savedLocale) ?? (_locales.isEmpty ? savedLocale : null);
+    _localeId ??= pickLocale(_locales, saved: savedLocale);
+    // One the phone said it doesn't have gives way to another.
+    if (_missing(_localeId)) _localeId = _fallbackLocale;
     return true;
+  }
+
+  static bool _missing(String? id) => id != null && _missingLocales.contains(_localeKey(id));
+
+  /// The phone's own language, unless it said it doesn't have that one
+  /// either; null leaves the language to the phone.
+  static String? get _phoneLocale => _missing(_phoneLocaleId) ? null : _phoneLocaleId;
+
+  /// What to listen in when the language asked for is missing. English
+  /// first, as that is what the app understands: Indian English as the
+  /// phone spells it, then the phone's own language if it is English, then
+  /// another English one it lists (American, then British, then any). The
+  /// phone's other language, or its default (null), only when it lists no
+  /// English one.
+  static String? get _fallbackLocale {
+    final listed = [
+      for (final l in _knownLocales ?? const <SpeechLocale>[])
+        if (!_missing(l.id)) l.id,
+    ];
+    String? find(bool Function(String key) ok) => listed.where((id) => ok(_localeKey(id))).firstOrNull;
+    final phone = _phoneLocale;
+    final phoneEnglish = phone != null && _localeKey(phone).startsWith('en') ? phone : null;
+    return find((k) => k == 'en_in') ??
+        phoneEnglish ??
+        find((k) => k == 'en_us') ??
+        find((k) => k == 'en_gb') ??
+        find((k) => k.startsWith('en')) ??
+        phone;
   }
 
   /// Reads the phone's languages into [_knownLocales] (none when it can't).
   static Future<void> _readLocales(SpeechToText stt) async {
     try {
-      _knownLocales = [for (final l in await stt.locales()) SpeechLocale(l.localeId, l.name)];
+      final listed = [for (final l in await stt.locales()) SpeechLocale(l.localeId, l.name)];
+      _knownLocales = listed;
+      // The phone's own one comes with the list.
+      if (listed.isNotEmpty) _phoneLocaleId = (await stt.systemLocale())?.localeId;
     } on Object catch (e) {
       debugPrint('Could not read speech languages: $e');
-      _knownLocales = const [];
+      _knownLocales ??= const [];
     }
   }
 
@@ -344,7 +436,11 @@ class DeviceSpeechInput extends SpeechInput {
         _lateFinal?.cancel();
         _lateFinal = Timer(const Duration(seconds: 3), _finishWithHeard);
       case SpeechToText.doneStatus:
-        _finishWithHeard();
+        // Android can say it's done before the final words (and their other
+        // readings) arrive, and before the error that explains a stop with
+        // nothing heard: both are waited for a moment.
+        _lateFinal?.cancel();
+        _lateFinal = Timer(_afterDone, _finishWithHeard);
     }
   }
 
@@ -363,6 +459,19 @@ class DeviceSpeechInput extends SpeechInput {
       _set(SpeechPhase.denied);
       return;
     }
+    final asked = _localeId;
+    if (asked != null && _words.isEmpty && _languageMissing(e.errorMsg)) {
+      // The phone doesn't have the language asked for: listen again in
+      // another, English first, for the rest of this run, without troubling
+      // you about it.
+      _missingLocales.add(_localeKey(asked));
+      _localeId = _fallbackLocale;
+      _lateFinal?.cancel();
+      _set(SpeechPhase.starting);
+      _again?.cancel();
+      _again = Timer(_againAfter, () => unawaited(_listen()));
+      return;
+    }
     // A pause after some words is not an error: use what was heard.
     if (_words.isNotEmpty && (e.errorMsg == 'error_no_match' || e.errorMsg == 'error_speech_timeout')) {
       _finish([_words]);
@@ -371,11 +480,23 @@ class DeviceSpeechInput extends SpeechInput {
     _set(SpeechPhase.failed, problem: speechProblem(e.errorMsg));
   }
 
+  static bool _languageMissing(String code) =>
+      code == 'error_language_not_supported' || code == 'error_language_unavailable';
+
+  /// Listens in [id] from the next [start] on, even if the phone said
+  /// earlier that it doesn't have it.
+  @override
+  void useLocale(String id) {
+    _missingLocales.remove(_localeKey(id));
+    super.useLocale(id);
+  }
+
   @override
   Future<void> stop() async {
     if (!listening) return;
     if (_phase == SpeechPhase.starting) {
       // Not listening yet: back to idle, so it doesn't start after all.
+      _again?.cancel();
       _set(SpeechPhase.idle);
       return;
     }
@@ -396,6 +517,7 @@ class DeviceSpeechInput extends SpeechInput {
   @override
   Future<void> cancel() async {
     final was = listening;
+    _again?.cancel();
     _words = '';
     _set(SpeechPhase.idle);
     if (!was) return;
@@ -409,6 +531,7 @@ class DeviceSpeechInput extends SpeechInput {
   @override
   void dispose() {
     _lateFinal?.cancel();
+    _again?.cancel();
     if (listening) _stt.cancel().catchError((Object _) {});
     // The plugin outlives this sheet: stop it calling into a closed one.
     if (_stt.errorListener == _onError) _stt.errorListener = null;

@@ -1,17 +1,20 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:ojastrack/data/db/database.dart';
+import 'package:ojastrack/domain/activity_types.dart' show ActivityTypeBook;
 import 'package:ojastrack/domain/body_types.dart';
 import 'package:ojastrack/domain/food_estimate.dart';
 import 'package:ojastrack/domain/nutrition.dart';
 import 'package:ojastrack/domain/prep_library.dart';
 import 'package:ojastrack/domain/prep_types.dart';
+import 'package:ojastrack/domain/schedule.dart' show PlannedItem;
 import 'package:ojastrack/domain/schedule_types.dart';
 import 'package:ojastrack/domain/voice_intents.dart';
 import 'package:ojastrack/features/body/body_controller.dart';
 import 'package:ojastrack/features/voice/voice_actions.dart';
 
-import 'alert_service_test.dart' show Rig;
+import 'alert_service_test.dart' show Rig, eventually;
 import 'revision_screen_test.dart' show until;
 
 void main() {
@@ -249,6 +252,14 @@ void main() {
     expect(voiceAddedMessage(const [], failed: 2), '2 things couldn’t be saved. Try again.');
   });
 
+  test('plans left without a time are named in the line after Add all', () {
+    expect(voiceAddedMessage(const [], untimed: ['Call the plumber']), 'Call the plumber wasn’t added: no time set');
+    expect(voiceAddedMessage(const [], untimed: ['Call the plumber', 'Pay the rent']),
+        '2 plans weren’t added: no time set');
+    expect(voiceAddedMessage(const [], failed: 1, untimed: ['Call the plumber']),
+        '1 thing couldn’t be saved · Call the plumber wasn’t added: no time set');
+  });
+
   test('undoing all keeps going past one that can’t be undone', () async {
     final logs = await say('drank 300 ml water');
     await until(rig.water, () => rig.water.todayMl == 300);
@@ -264,6 +275,246 @@ void main() {
     expect(r.text, 'drank two glasses of water');
     expect((r.intents.single as WaterIntent).ml, 500);
     expect(actions.understand(['hello there']).intents.single, isA<UnknownIntent>());
+  });
+
+  test('“gym done” ticks off the plan’s workout by what it is, whatever it is called', () async {
+    final id = await rig.today.addActivity(ActivitiesCompanion.insert(
+      title: 'Strength training',
+      category: KCategory.workout,
+      iconKey: const Value('gym'),
+      startMin: 18 * 60,
+      durationMin: 60,
+      repeat: RepeatKind.days,
+    ));
+    await until(rig.today, () => rig.today.planOn(rig.today.day).any((p) => p.activity.id == id));
+    final plan = actions.context().plan.single;
+    expect((plan.title, plan.iconKey, plan.category), ('Strength training', 'gym', KCategory.workout));
+
+    final logs = await say('gym done');
+    expect((logs.single.intent as DoneIntent).activity, 'Strength training');
+    await until(rig.today, () => doneToday(id));
+    await logs.single.undo();
+    await until(rig.today, () => !doneToday(id));
+  });
+
+  test('something done that isn’t in today’s plan says how long it will be', () {
+    expect(actions.understand(['gym done']).intents.single.summary, 'Gym done · 60 min · added to today');
+    expect(actions.understand(['finished reading']).intents.single.summary, 'Reading done · 30 min · added to today');
+    expect(
+      actions.understand(['I meditated for 20 minutes']).intents.single.summary,
+      'Meditation done · 20 min · added to today',
+    );
+  });
+
+  test('yoga, a walk or a run with nothing like it planned goes to the training log', () {
+    expect(actions.understand(['did yoga']).intents.single.summary, 'Yoga 10 min');
+    expect(actions.understand(['went for a walk']).intents.single, isA<WorkoutIntent>());
+    expect(actions.understand(['went for a run']).intents.single, isA<WorkoutIntent>());
+  });
+
+  test('one thing done said two ways is added once', () {
+    final gym = actions.understand(['went to the gym and worked out']).intents;
+    expect([for (final i in gym) i.summary], ['Gym done · 60 min · added to today']);
+    final calm = actions.understand(['meditated for 10 minutes and meditation done']).intents;
+    expect([for (final i in calm) i.summary], ['Meditation done · 10 min · added to today']);
+  });
+
+  test('just after midnight, something done keeps the minutes said', () async {
+    rig.clock.previewAt(10);
+    final logs = await say('I meditated for 30 minutes');
+    expect(logs.single.intent.summary, 'Meditation done · 30 min · added to today');
+    PlannedItem? added() => rig.today.planOn(rig.today.day).where((p) => p.activity.title == 'Meditation').firstOrNull;
+    await until(rig.today, () => added()?.isDone ?? false);
+    final a = added()!.activity;
+    expect((a.startMin, a.durationMin), (0, 30));
+    await VoiceActions.undoAll(logs);
+  });
+
+  test('something done that isn’t in today’s plan is added to today, done; undo takes it away', () async {
+    rig.clock.previewAt(12 * 60);
+    final said = actions.understand(['I meditated for 15 minutes']).intents;
+    final logs = await actions.applyAll(said);
+    expect(logs.single.intent.summary, 'Meditation done · 15 min · added to today');
+    PlannedItem? added() => rig.today.planOn(rig.today.day).where((p) => p.activity.title == 'Meditation').firstOrNull;
+    await until(rig.today, () => added()?.isDone ?? false);
+    final a = added()!.activity;
+    expect((a.category, a.iconKey, a.repeat, a.onceDay, a.alertBefore),
+        (KCategory.routine, 'meditate', RepeatKind.once, rig.today.todayKey, -1));
+    expect(a.durationMin, 15);
+    expect(a.startMin, inInclusiveRange(12 * 60 - 15, 12 * 60 - 14), reason: 'it ended now');
+
+    await VoiceActions.undoAll(logs);
+    await until(rig.today, () => added() == null);
+    final rows = await (db.select(db.activities)..where((x) => x.id.equals(a.id))).get();
+    expect(rows.single.deletedAt, isNotNull);
+  });
+
+  test('a name and minutes changed before adding are the ones added', () async {
+    rig.clock.previewAt(12 * 60);
+    final logs = await actions.applyAll([const DoneIntent('Pottery', planned: false, minutes: 45)]);
+    expect(logs, hasLength(1));
+    await until(rig.today, () => rig.today.planOn(rig.today.day).any((p) => p.activity.title == 'Pottery' && p.isDone));
+    final a = rig.today.planOn(rig.today.day).singleWhere((p) => p.activity.title == 'Pottery').activity;
+    expect((a.category, a.iconKey, a.durationMin), (KCategory.routine, null, 45));
+  });
+
+  group('plans', () {
+    /// The activity called [title] on [day] (today unless given), or null.
+    ActivityRow? planned(String title, [DateTime? day]) =>
+        rig.today.planOn(day ?? rig.today.day).where((p) => p.activity.title == title).firstOrNull?.activity;
+
+    /// Every activity called [title], deleted ones too.
+    Future<List<ActivityRow>> rows(String title) async =>
+        [for (final a in await db.select(db.activities).get()) if (a.title == title) a];
+
+    test('a plan said aloud goes in the plan once, with an alert on time; undo takes it away', () async {
+      rig.clock.previewAt(12 * 60);
+      await rig.alerts.start();
+      final now = rig.clock.now;
+      final said = actions.understand(['remind me to call mom at 7 pm']).intents;
+      final plan = said.single as ScheduleIntent;
+      expect((plan.summary, plan.minutes), ('Call mom · today 7:00 PM', 15), reason: 'a call takes 15 minutes');
+
+      final logs = await actions.applyAll(said);
+      expect(logs.single.intent, plan);
+      await until(rig.today, () => planned('Call mom') != null);
+      final a = planned('Call mom')!;
+      expect((a.category, a.iconKey, a.startMin, a.durationMin), (KCategory.routine, 'call', 19 * 60, 15));
+      expect((a.repeat, a.onceDay, a.alertBefore), (RepeatKind.once, rig.today.todayKey, 0));
+      final seven = DateTime(now.year, now.month, now.day, 19);
+      await eventually('an alert at 7', () => rig.alerts.upcoming.any((x) => x.activityId == a.id && x.at == seven));
+
+      await VoiceActions.undoAll(logs);
+      await until(rig.today, () => planned('Call mom') == null);
+      expect((await rows('Call mom')).single.deletedAt, isNotNull);
+      await eventually('no alert', () => !rig.alerts.upcoming.any((x) => x.activityId == a.id));
+    });
+
+    test('a plan of no kind the app knows is a five-minute reminder on its day', () async {
+      rig.clock.previewAt(12 * 60);
+      final now = rig.clock.now;
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+      final logs = await say('remind me to pay the electricity bill tomorrow at 9 am');
+      expect(logs.single.intent.summary, 'Pay the electricity bill · tomorrow 9:00 AM');
+      final a = (await rows('Pay the electricity bill')).single;
+      expect((a.category, a.iconKey, a.startMin, a.durationMin), (KCategory.routine, 'alarm', 9 * 60, 5));
+      expect((a.repeat, a.onceDay, a.alertBefore), (RepeatKind.once, dateKey(tomorrow), 0));
+      await until(rig.today, () => planned('Pay the electricity bill', tomorrow) != null);
+      expect(planned('Pay the electricity bill'), isNull, reason: 'not today');
+
+      await logs.single.undo();
+      expect((await rows('Pay the electricity bill')).single.deletedAt, isNotNull);
+    });
+
+    test('a repeat goes on its days; with its time gone today, it starts the next time', () async {
+      rig.clock.previewAt(20 * 60);
+      final now = rig.clock.now;
+      final today = DateTime(now.year, now.month, now.day);
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+      final gym = ScheduleIntent(
+        title: 'Gym',
+        start: DateTime(now.year, now.month, now.day + 1, 18),
+        saidAt: now,
+        minutes: 45,
+        repeat: const PlanRepeat.everyDay(),
+        alertBefore: 10,
+      );
+      final logs = await actions.applyAll([gym]);
+      final a = (await rows('Gym')).single;
+      expect((a.category, a.iconKey, a.startMin, a.durationMin), (KCategory.workout, 'gym', 18 * 60, 45));
+      expect((a.repeat, a.daysMask, a.onceDay, a.alertBefore), (RepeatKind.days, DayMask.everyDay, null, 10));
+      // Today it shows as moved, not missed.
+      final occurrences = await db.select(db.occurrences).get();
+      final skipped = [for (final o in occurrences) if (o.activityId == a.id) (o.day, o.status)];
+      expect(skipped, [(rig.today.todayKey, OccurrenceStatus.moved)]);
+      await until(rig.today, () => planned('Gym', tomorrow) != null && planned('Gym', today) == null);
+
+      await logs.single.undo();
+      expect((await rows('Gym')).single.deletedAt, isNotNull);
+    });
+
+    test('a repeat whose time today is still to come is left as it is; Off means no alert', () async {
+      rig.clock.previewAt(9 * 60);
+      final now = rig.clock.now;
+      // Every day, so the repeat falls on today whatever day the test runs.
+      final daily = ScheduleIntent(
+        title: 'Team meeting',
+        start: DateTime(now.year, now.month, now.day, 23, 30),
+        saidAt: now,
+        repeat: const PlanRepeat.everyDay(),
+        alertBefore: -1,
+      );
+      final logs = await actions.applyAll([daily]);
+      final a = (await rows('Team meeting')).single;
+      expect((a.startMin, a.durationMin, a.repeat, a.daysMask, a.alertBefore),
+          (23 * 60 + 30, 30, RepeatKind.days, DayMask.everyDay, -1));
+      expect([for (final o in await db.select(db.occurrences).get()) if (o.activityId == a.id) o], isEmpty,
+          reason: 'its time today is still to come');
+      await logs.single.undo();
+    });
+
+    test('water and a plan said together are both added, and both come back out', () async {
+      rig.clock.previewAt(12 * 60);
+      final logs = await say('drank 2 glasses of water and remind me to call Asha at 6');
+      expect([for (final l in logs) l.intent.summary], ['+500 ml water', 'Call Asha · today 6:00 PM']);
+      expect(voiceAddedMessage(logs), '2 things logged');
+      await until(rig.water, () => rig.water.todayMl == 500);
+      await until(rig.today, () => planned('Call Asha')?.startMin == 18 * 60);
+
+      await VoiceActions.undoAll(logs);
+      await until(rig.water, () => rig.water.todayMl == 0);
+      await until(rig.today, () => planned('Call Asha') == null);
+    });
+
+    test('a plan said without how long gets the usual length for its kind', () {
+      expect(actions.planMinutes('Call Asha'), 15);
+      expect(actions.planMinutes('Team meeting'), 30);
+      expect(actions.planMinutes('Dentist appointment'), 30);
+      expect(actions.planMinutes('Gym'), 60);
+      expect(actions.planMinutes('Take medicine'), 5);
+      expect(actions.planMinutes('Pay the electricity bill'), 5);
+      rig.clock.previewAt(12 * 60);
+      expect(actions.context().now?.hour, 12, reason: 'plans are read at the clock’s time');
+      final meeting = actions.understand(['meeting tomorrow at 10 for 45 minutes']).intents.single as ScheduleIntent;
+      expect(meeting.minutes, 45, reason: 'what was said wins');
+    });
+
+    test('a plan is never longer than a plan item can be', () {
+      rig.clock.previewAt(12 * 60);
+      final long = actions.understand(['study session tomorrow at 8 am for 12 hours']).intents.single as ScheduleIntent;
+      expect(long.minutes, 600);
+    });
+
+    test('a plan’s kind goes by whole words, and water, a meal or a workout must come first', () {
+      String? kind(String title) {
+        final g = guessSpokenPlan(title, ActivityTypeBook.builtIn);
+        return g == null ? null : '${g.category.name} ${g.iconKey}';
+      }
+
+      expect(kind('Drink water'), 'water water');
+      expect(kind('Lunch with Asha'), 'meal meal');
+      expect(kind('Gym'), 'workout gym');
+      expect(kind('Go for a walk'), 'workout walk');
+      expect(kind('Call mom back'), 'routine call');
+      expect(kind('Team meeting'), 'focus work');
+      for (final title in [
+        'Water the plants',
+        'Pay the water bill',
+        'Create the presentation',
+        'Buy bread',
+        'Fix the chair',
+      ]) {
+        expect(kind(title), isNull, reason: title);
+      }
+    });
+
+    test('watering the plants is a reminder, which drinking water doesn’t tick off', () async {
+      rig.clock.previewAt(12 * 60);
+      final logs = await say('remind me to water the plants at 6 pm');
+      final a = (await rows('Water the plants')).single;
+      expect((a.category, a.iconKey, a.durationMin), (KCategory.routine, 'alarm', 5));
+      await VoiceActions.undoAll(logs);
+    });
   });
 }
 

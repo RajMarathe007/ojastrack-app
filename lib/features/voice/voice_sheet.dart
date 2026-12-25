@@ -8,11 +8,14 @@ import '../../core/format.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/theme.dart';
 import '../../core/theme/tokens.dart';
+import '../../core/time/ojas_clock.dart';
 import '../../core/widgets/bits.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/glass_sheet.dart';
 import '../../core/widgets/motion.dart';
+import '../../domain/activity_types.dart';
 import '../../domain/prep_types.dart';
+import '../../domain/schedule_types.dart';
 import '../../domain/training_types.dart';
 import '../../domain/voice_intents.dart';
 import '../../domain/water_sizes.dart';
@@ -20,6 +23,7 @@ import '../../state/app_state.dart';
 import '../masters/masters_controller.dart';
 import '../meals/meal_sheets.dart' show slotIcon;
 import '../today/data/today_controller.dart';
+import '../today/data/today_models.dart' show KCategoryStyle;
 import 'speech_input.dart';
 import 'voice_actions.dart';
 
@@ -70,14 +74,20 @@ class VoiceLogButton extends StatelessWidget {
       );
 }
 
-/// The icon and color each kind of thing has across the app.
-(IconData, Color) voiceIntentLook(VoiceIntent i, {Color? muted}) => switch (i) {
+/// The icon and color each kind of thing has across the app. A plan has
+/// the color of the kind of activity it becomes, from [types] (your
+/// activity types) or the built-in guesses (see [guessSpokenPlan]).
+(IconData, Color) voiceIntentLook(VoiceIntent i, {Color? muted, ActivityTypeBook? types}) => switch (i) {
       WaterIntent() => (Icons.water_drop_rounded, KColors.water),
       MealIntent(:final slot) => (slot == null ? Icons.restaurant_rounded : slotIcon(slot), KColors.protein),
       WorkoutIntent() => (Icons.fitness_center_rounded, KColors.workout),
       StudyIntent() => (Icons.school_rounded, KColors.study),
       WeightIntent() => (Icons.monitor_weight_rounded, KColors.progress),
-      DoneIntent() => (Icons.check_circle_rounded, KColors.success),
+      DoneIntent(:final planned) => (planned ? Icons.check_circle_rounded : Icons.add_task_rounded, KColors.success),
+      ScheduleIntent(:final title, :final repeat) => (
+          repeat.isOnce ? Icons.event_rounded : Icons.event_repeat_rounded,
+          (guessSpokenPlan(title, types ?? ActivityTypeBook.builtIn)?.category ?? KCategory.routine).color,
+        ),
       UnknownIntent() => (Icons.help_outline_rounded, muted ?? KColors.focus),
     };
 
@@ -89,6 +99,7 @@ const voiceExamples = <(IconData, Color, String)>[
   (Icons.school_rounded, KColors.study, 'Studied channels for 45 minutes'),
   (Icons.monitor_weight_rounded, KColors.progress, 'Weight 72.4'),
   (Icons.check_circle_rounded, KColors.success, 'Done with gym'),
+  (Icons.event_rounded, KColors.routine, 'Remind me to call Asha at 6'),
 ];
 
 /// One understood thing waiting to be added; [id] keeps its chip steady
@@ -122,6 +133,13 @@ class _VoiceSheetState extends State<_VoiceSheet> {
 
   /// The words the last understood utterance was read from.
   String _heard = '';
+
+  /// Everything the phone offered for the last thing said, best first, the
+  /// reading that was used (null when none made sense) and the language it
+  /// listened in (null for the phone's own), for "What the phone heard".
+  List<String> _readings = const [];
+  String? _used;
+  String? _heardIn;
   bool _adding = false;
 
   /// Set when the phone couldn't open its settings, to say where to go instead.
@@ -157,12 +175,24 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     if (mounted) setState(() {});
   }
 
-  void _onHeard(List<String> readings) => _take(readings, spoken: true);
+  void _onHeard(List<String> readings) {
+    final r = _take(readings, spoken: true);
+    setState(() {
+      // Only the readings that were tried are shown.
+      _readings = readings.take(VoiceActions.readingsTried).toList();
+      // A reading is marked as used only when something in it was understood.
+      _used = r != null && r.intents.any((i) => i is! UnknownIntent) ? r.text : null;
+      _heardIn = _speech.locale?.name;
+      // Nothing made sense: the line still shows what was heard.
+      if (r == null && readings.isNotEmpty) _heard = readings.first;
+    });
+  }
 
-  /// Reads [readings] and adds what was understood as chips.
-  void _take(List<String> readings, {required bool spoken}) {
+  /// Reads [readings] and adds what came of them as chips. Returns the
+  /// reading used, or null when nothing came of any of them.
+  VoiceReading? _take(List<String> readings, {required bool spoken}) {
     final r = _actions.understand(readings);
-    if (r.intents.isEmpty) return;
+    if (r.intents.isEmpty) return null;
     HapticFeedback.selectionClick();
     setState(() {
       if (spoken) _heard = r.text;
@@ -170,6 +200,18 @@ class _VoiceSheetState extends State<_VoiceSheet> {
         _items.add(_Pending(_nextId++, i));
       }
     });
+    return r;
+  }
+
+  /// Shows every reading of the last thing said, which one was used and
+  /// the language, to see why something was (or wasn't) understood.
+  void _showHeard() {
+    if (_readings.isEmpty) return;
+    HapticFeedback.selectionClick();
+    showGlassSheet<void>(
+      context,
+      builder: (_) => _HeardSheet(readings: _readings, used: _used, language: _heardIn),
+    );
   }
 
   void _submitTyped() {
@@ -202,7 +244,23 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     _typeFocus.requestFocus();
   }
 
+  /// Asks for the time of [p], a plan said without one. Null when the
+  /// picker is closed without one.
+  Future<ScheduleIntent?> _askTime(ScheduleIntent p) async {
+    final t = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(p.start),
+      helpText: 'Time for ${p.title}',
+    );
+    if (t == null || !mounted) return null;
+    // A time that has passed today means tomorrow, as in Remind me.
+    return p.atMinute(t.hour * 60 + t.minute, ClockScope.of(context).now);
+  }
+
   Future<void> _adjust(_Pending p) async {
+    // Nothing changes while it's all being added: a picker opened now
+    // would still be open when the sheet should close.
+    if (_adding) return;
     final i = p.intent;
     if (i is UnknownIntent) {
       setState(() => _items.remove(p));
@@ -210,7 +268,14 @@ class _VoiceSheetState extends State<_VoiceSheet> {
       return;
     }
     HapticFeedback.selectionClick();
-    final (_, color) = voiceIntentLook(i);
+    // A plan said without a time: its chip says "Set a time", and a tap
+    // asks for it. Once it has one, a tap opens the plan to change.
+    if (i is ScheduleIntent && !i.timeSaid) {
+      final timed = await _askTime(i);
+      if (timed != null && mounted) setState(() => p.intent = timed);
+      return;
+    }
+    final (_, color) = voiceIntentLook(i, types: MastersScope.maybeOf(context)?.activityTypeBook);
     final next = await showGlassSheet<VoiceIntent>(
       context,
       tint: color,
@@ -231,42 +296,72 @@ class _VoiceSheetState extends State<_VoiceSheet> {
   Future<void> _addAll() async {
     if (_adding) return;
     _submitTyped();
-    final todo = [for (final p in _items) if (p.intent is! UnknownIntent) p.intent];
-    if (todo.isEmpty) return;
+    if (!_items.any((p) => p.intent is! UnknownIntent)) return;
     setState(() => _adding = true);
-    HapticFeedback.mediumImpact();
     // The snack goes on the page under the sheet, so its Undo is offered
     // even if the sheet is swiped away while things are being added.
     final nav = Navigator.of(context);
     final route = ModalRoute.of(context);
     if (_speech.listening) await _speech.cancel();
+    if (!mounted) return;
+    // A plan said without a time asks for one first. One still without a
+    // time isn't added: it stays here until it has one.
+    final untimed = <_Pending>[];
+    for (final p in [..._items]) {
+      final i = p.intent;
+      if (i is! ScheduleIntent || i.timeSaid) continue;
+      // Closed meanwhile (an alert opened the app, say): the rest aren't
+      // asked about over the page under it, and wait for a time instead.
+      final timed = route?.isActive == false ? null : await _askTime(i);
+      if (!mounted) return;
+      if (timed == null) {
+        untimed.add(p);
+      } else {
+        setState(() => p.intent = timed);
+      }
+    }
+    final todo = [for (final p in _items) if (p.intent is! UnknownIntent && !untimed.contains(p)) p.intent];
+    if (todo.isEmpty) {
+      setState(() => _adding = false);
+      return;
+    }
+    HapticFeedback.mediumImpact();
     final failed = <VoiceIntent>[];
     final logs = await _actions.applyAll(todo, failed: failed);
     final host = nav.context;
     if (host.mounted) {
       final (icon, _) = failed.isNotEmpty
           ? (Icons.error_outline_rounded, null)
-          : logs.length == 1
-              ? voiceIntentLook(logs.single.intent)
-              : (Icons.check_circle_rounded, null);
+          : untimed.isNotEmpty
+              ? (Icons.schedule_rounded, null)
+              : logs.length == 1
+                  ? voiceIntentLook(logs.single.intent)
+                  : (Icons.check_circle_rounded, null);
       showKSnack(
         host,
-        voiceAddedMessage(logs, failed: failed.length),
+        voiceAddedMessage(
+          logs,
+          failed: failed.length,
+          untimed: [for (final p in untimed) (p.intent as ScheduleIntent).title],
+        ),
         icon: icon,
         onAction: logs.isEmpty ? null : () => VoiceActions.undoAll(logs),
       );
     }
     // Swiped away meanwhile: the sheet is still closing, and popping again
     // would close the page under it.
-    if (!mounted || route?.isCurrent != true) return;
-    if (failed.isEmpty) {
+    if (!mounted || route?.isActive != true) return;
+    // All of it went in: the sheet closes, unless something was opened over
+    // it meanwhile, which a pop would close instead.
+    if (failed.isEmpty && untimed.isEmpty && route!.isCurrent) {
       nav.pop();
       return;
     }
-    // Keep what couldn't be saved, to try again.
+    // Keep what couldn't be saved, to try again, and the plans that still
+    // need a time.
     setState(() {
       _adding = false;
-      _items.removeWhere((p) => p.intent is! UnknownIntent && !failed.contains(p.intent));
+      _items.removeWhere((p) => p.intent is! UnknownIntent && !failed.contains(p.intent) && !untimed.contains(p));
     });
   }
 
@@ -285,6 +380,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     final k = context.k;
     final phase = _speech.phase;
     final words = _speech.listening ? _speech.words : _heard;
+    final canShowHeard = !_speech.listening && _readings.isNotEmpty;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -300,7 +396,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
                 const SizedBox(height: 14),
                 Text('Log by voice', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
                 Text(
-                  'Say what you ate, drank, trained or studied',
+                  'Say what you ate, drank, trained, studied — or plan something',
                   style: context.text.bodySmall?.copyWith(color: k.inkMuted),
                 ),
                 if (_speech.canSpeak) ...[
@@ -313,7 +409,8 @@ class _VoiceSheetState extends State<_VoiceSheet> {
                     ),
                   ),
                   _StatusLine(speech: _speech, hasItems: _items.isNotEmpty),
-                  if (_speech.locale != null)
+                  // Shown on the phone's own language too, so another can be picked.
+                  if (_speech.locale != null || _speech.locales.isNotEmpty)
                     Center(
                       child: _LocaleButton(
                         speech: _speech,
@@ -329,14 +426,22 @@ class _VoiceSheetState extends State<_VoiceSheet> {
                       ? const SizedBox(width: double.infinity)
                       : Padding(
                           padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            '“$words”',
-                            textAlign: TextAlign.center,
-                            maxLines: _speech.listening ? 4 : 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: _speech.listening
-                                ? context.text.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: k.ink)
-                                : context.text.bodyMedium?.copyWith(color: k.inkMuted),
+                          // Held down, the words show everything the phone heard.
+                          child: Semantics(
+                            onLongPressHint: canShowHeard ? 'Show what the phone heard' : null,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onLongPress: canShowHeard ? _showHeard : null,
+                              child: Text(
+                                '“$words”',
+                                textAlign: TextAlign.center,
+                                maxLines: _speech.listening ? 4 : 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: _speech.listening
+                                    ? context.text.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: k.ink)
+                                    : context.text.bodyMedium?.copyWith(color: k.inkMuted),
+                              ),
+                            ),
                           ),
                         ),
                 ),
@@ -587,9 +692,9 @@ class _LocaleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final k = context.k;
-    final current = speech.locale!;
-    final english = [for (final l in speech.locales) if (l.id.toLowerCase().startsWith('en')) l];
-    final choices = english.length > 1 ? english : speech.locales;
+    // Null is the phone's own language.
+    final current = speech.locale;
+    final choices = speech.localeChoices;
     final label = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -597,24 +702,115 @@ class _LocaleButton extends StatelessWidget {
         const SizedBox(width: 6),
         Flexible(
           child: Text(
-            current.name,
+            current?.name ?? 'Phone’s language',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: context.text.labelMedium?.copyWith(color: k.inkMuted),
           ),
         ),
-        if (choices.length > 1) Icon(Icons.expand_more_rounded, size: 16, color: k.inkMuted),
+        if (choices.length > 1 || current == null) Icon(Icons.expand_more_rounded, size: 16, color: k.inkMuted),
       ],
     );
-    if (choices.length < 2) return Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: label);
+    if (choices.length < 2 && current != null) {
+      return Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: label);
+    }
     return PopupMenuButton<String>(
       tooltip: 'Language for speaking',
-      initialValue: current.id,
+      initialValue: current?.id,
       onSelected: onPick,
       itemBuilder: (_) => [for (final l in choices) PopupMenuItem(value: l.id, child: Text(l.name))],
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: label),
+      ),
+    );
+  }
+}
+
+/// What the phone heard for the last thing said: each reading it offered,
+/// best first, the one the sheet went by, and the language it listened in.
+class _HeardSheet extends StatelessWidget {
+  const _HeardSheet({required this.readings, required this.used, required this.language});
+
+  final List<String> readings;
+
+  /// The reading the chips came from; null when none made sense.
+  final String? used;
+
+  /// The language's name; null for the phone's own.
+  final String? language;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    final muted = context.text.bodySmall?.copyWith(color: k.inkMuted);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SheetHandle(),
+          const SizedBox(height: 14),
+          Text('What the phone heard', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+          Text(
+            'Listened in ${language ?? 'the phone’s own language'}. Best guess first.',
+            style: muted,
+          ),
+          const SizedBox(height: 14),
+          GlassCard(
+            radius: 20,
+            blur: 0,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              children: [
+                for (final (i, r) in readings.indexed)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 24,
+                            child: Text('${i + 1}', style: context.text.labelLarge?.copyWith(color: k.inkMuted)),
+                          ),
+                          Expanded(
+                            child: Text(
+                              '“$r”',
+                              style: context.text.bodyMedium?.copyWith(
+                                fontWeight: r == used ? FontWeight.w700 : null,
+                                color: r == used ? k.ink : k.inkMuted,
+                              ),
+                            ),
+                          ),
+                          if (r == used) ...[
+                            const SizedBox(width: 8),
+                            const Icon(Icons.check_circle_rounded, size: 16, color: KColors.success),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Used',
+                              style: context.text.labelMedium?.copyWith(
+                                color: KColors.success,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            used == null
+                ? 'None of these could be read as something to log. Type it instead.'
+                : 'The one that made the most sense is used.',
+            style: muted,
+          ),
+        ],
       ),
     );
   }
@@ -758,8 +954,15 @@ class _IntentChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = context.k;
     final unknown = intent is UnknownIntent;
-    final (icon, color) = voiceIntentLook(intent, muted: k.inkMuted);
+    final (icon, color) =
+        voiceIntentLook(intent, muted: k.inkMuted, types: MastersScope.maybeOf(context)?.activityTypeBook);
     final label = intent is UnknownIntent ? '“${(intent as UnknownIntent).text}”' : intent.summary;
+    // A one-off whose time has gone would show as missed, with no alert;
+    // a plan said without a time asks for one before it is added.
+    final (passed, untimed) = switch (intent) {
+      final ScheduleIntent p => (p.passedAt(ClockScope.of(context).now), !p.timeSaid),
+      _ => (false, false),
+    };
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 260),
@@ -799,6 +1002,12 @@ class _IntentChip extends StatelessWidget {
                         ),
                         if (unknown)
                           Text('Not understood · tap to fix', style: context.text.labelSmall?.copyWith(color: k.inkMuted)),
+                        if (passed)
+                          Text('That time has passed · tap to change',
+                              style: context.text.labelSmall?.copyWith(color: KColors.danger)),
+                        if (untimed)
+                          Text('Set a time · tap to pick one',
+                              style: context.text.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w700)),
                       ],
                     ),
                   ),
@@ -932,7 +1141,8 @@ class _BottomBar extends StatelessWidget {
 // ---- Changing one thing ----
 
 /// Changes one understood thing before it is added: the ml, a meal's
-/// amounts and slot, sets and reps, minutes, the weight, or which activity.
+/// amounts and slot, sets and reps, minutes, the weight, which activity, or
+/// a plan's name, day, time, length, repeat and alert.
 class _AdjustSheet extends StatefulWidget {
   const _AdjustSheet({required this.intent});
 
@@ -945,15 +1155,47 @@ class _AdjustSheet extends StatefulWidget {
 class _AdjustSheetState extends State<_AdjustSheet> {
   late VoiceIntent _v = widget.intent;
 
+  /// Something done that today's plan doesn't have, as it was said: its
+  /// name and minutes can change, or one of the plan's can be ticked instead.
+  late final DoneIntent? _added = switch (widget.intent) {
+    final DoneIntent d when !d.planned => d,
+    _ => null,
+  };
+  late final _addedTitle = TextEditingController(text: _added?.activity ?? '');
+  late int _addedMinutes = _added?.minutes ?? 30;
+
+  /// A plan as it was said: its name comes back when the field is cleared,
+  /// and a repeat or alert said that the choices don't have stays offered.
+  late final ScheduleIntent? _said = switch (widget.intent) {
+    final ScheduleIntent p => p,
+    _ => null,
+  };
+  late final _planTitle = TextEditingController(text: _said?.title ?? '');
+
+  ActivityTypeBook? get _types => MastersScope.maybeOf(context)?.activityTypeBook;
+
+  @override
+  void dispose() {
+    _addedTitle.dispose();
+    _planTitle.dispose();
+    super.dispose();
+  }
+
   void _set(VoiceIntent v) {
     HapticFeedback.selectionClick();
     setState(() => _v = v);
   }
 
+  /// The thing done as a new one for today, with the name and minutes shown.
+  DoneIntent _asAdded() {
+    final title = _addedTitle.text.trim();
+    return DoneIntent(title.isEmpty ? _added!.activity : title, planned: false, minutes: _addedMinutes);
+  }
+
   @override
   Widget build(BuildContext context) {
     final k = context.k;
-    final (icon, color) = voiceIntentLook(_v);
+    final (icon, color) = voiceIntentLook(_v, types: _types);
     final title = switch (_v) {
       WaterIntent() => 'Water',
       MealIntent() => 'Meal',
@@ -961,6 +1203,7 @@ class _AdjustSheetState extends State<_AdjustSheet> {
       StudyIntent() => 'Study',
       WeightIntent() => 'Weight',
       DoneIntent() => 'Done',
+      ScheduleIntent() => 'Plan',
       UnknownIntent() => 'Not understood',
     };
     return SingleChildScrollView(
@@ -1000,6 +1243,7 @@ class _AdjustSheetState extends State<_AdjustSheet> {
             final StudyIntent s => _study(s),
             final WeightIntent w => _weight(w),
             final DoneIntent d => _done(d),
+            final ScheduleIntent p => _plan(p, color),
             UnknownIntent() => const <Widget>[],
           },
           const SizedBox(height: 18),
@@ -1237,25 +1481,206 @@ class _AdjustSheetState extends State<_AdjustSheet> {
   }
 
   List<Widget> _done(DoneIntent d) {
+    final k = context.k;
     final today = TodayScope.of(context);
     final titles = <String>{for (final p in today.planOn(today.day)) p.activity.title}.toList();
+    final muted = context.text.bodySmall?.copyWith(color: k.inkMuted);
+    final plan = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final t in titles)
+          _Pill(
+            label: t,
+            color: KColors.success,
+            filled: d.planned && t == d.activity,
+            choice: true,
+            onTap: () => _set(DoneIntent(t)),
+          ),
+      ],
+    );
+    if (_added == null) {
+      return [Text('Ticks it off in today’s plan. Another one?', style: muted), const SizedBox(height: 10), plan];
+    }
+    // Not in today's plan: added to today as done, ending now. Changing the
+    // name or the time makes it the new one again.
     return [
-      Text('Ticks it off in today’s plan. Another one?', style: context.text.bodySmall?.copyWith(color: context.k.inkMuted)),
+      Text('Not in today’s plan, so it’s added to today as done, ending now.', style: muted),
       const SizedBox(height: 10),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final t in titles)
-            _Pill(
-              label: t,
-              color: KColors.success,
-              filled: t == d.activity,
-              choice: true,
-              onTap: () => _set(DoneIntent(t)),
-            ),
-        ],
+      TextField(
+        controller: _addedTitle,
+        maxLength: 60,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        onChanged: (_) => setState(() => _v = _asAdded()),
+        decoration: InputDecoration(
+          labelText: 'What you did',
+          counterText: '',
+          filled: true,
+          fillColor: k.track,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+        ),
       ),
+      const SizedBox(height: 6),
+      _StepRow(
+        label: 'Time',
+        value: _time(_addedMinutes * 60),
+        onMinus: () {
+          _addedMinutes = (_addedMinutes - 5).clamp(5, 600);
+          _set(_asAdded());
+        },
+        onPlus: () {
+          _addedMinutes = (_addedMinutes + 5).clamp(5, 600);
+          _set(_asAdded());
+        },
+      ),
+      if (titles.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Text('Or tick off one in today’s plan:', style: muted),
+        const SizedBox(height: 10),
+        plan,
+      ],
+    ];
+  }
+
+  /// The plan with the name typed; an empty field keeps the one said.
+  ScheduleIntent _titled(ScheduleIntent p) {
+    final t = _planTitle.text.trim();
+    return p.copyWith(title: t.isEmpty ? _said!.title : t);
+  }
+
+  Future<void> _pickTime(ScheduleIntent p) async {
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(p.start));
+    final v = _v;
+    if (t == null || !mounted || v is! ScheduleIntent) return;
+    // A time that has passed today means tomorrow, as in Remind me.
+    _set(v.atMinute(t.hour * 60 + t.minute, ClockScope.of(context).now));
+  }
+
+  Future<void> _pickDay(ScheduleIntent p) async {
+    final today = dayOf(ClockScope.of(context).now);
+    final day = dayOf(p.start);
+    // A year ahead, or as far as the day said ("on 1 March 2028").
+    final yearAhead = today.add(const Duration(days: 365));
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: day.isBefore(today) ? today : day,
+      firstDate: today,
+      lastDate: day.isAfter(yearAhead) ? day : yearAhead,
+    );
+    final v = _v;
+    if (picked == null || !mounted || v is! ScheduleIntent) return;
+    _set(v.onDay(picked));
+  }
+
+  /// Something to do later: its name, once or repeating, the day, the
+  /// time, how long it lasts and when to be alerted.
+  List<Widget> _plan(ScheduleIntent p, Color color) {
+    final k = context.k;
+    final muted = context.text.bodySmall?.copyWith(color: k.inkMuted);
+    final warning = context.text.bodySmall?.copyWith(color: KColors.danger);
+    final heading = context.text.labelLarge?.copyWith(color: k.inkMuted);
+    final now = ClockScope.of(context).now;
+    final today = dayOf(now);
+    final tomorrow = DateTime(today.year, today.month, today.day + 1);
+    final day = dayOf(p.start);
+    final otherDay = day != today && day != tomorrow;
+    final said = _said!;
+    final repeats = [
+      ('Once', const PlanRepeat.once()),
+      ('Every day', const PlanRepeat.everyDay()),
+      ('Weekdays', const PlanRepeat.weekdays()),
+      ('Weekends', const PlanRepeat.weekends()),
+    ];
+    // Other days said ("Mondays", "Mon, Thu") stay offered.
+    if (!repeats.any((r) => r.$2 == said.repeat)) repeats.add((said.repeat.short, said.repeat));
+    final leads = [
+      for (final m in {0, 5, 10, 15, said.alertBefore}) if (m >= 0) m,
+    ]..sort();
+    final minutes = p.minutes ?? 5;
+    final prefs = AppScope.maybeRead(context)?.settings.alerts;
+    final silent = prefs != null && (!prefs.on || !prefs.activities);
+    String lead(int m) => m == 0 ? 'On time' : (m < 60 ? '$m min' : fmtMins(m));
+    final alert = silent
+        ? 'Activity alerts are off in Settings › Alerts, so this only shows in your plan.'
+        : p.alertBefore < 0
+            ? 'No alert for this one.'
+            : p.alertBefore == 0
+                ? 'Alerts at ${fmtTime(p.start)}, as it starts.'
+                : 'Alerts at ${fmtMinutes(p.startMin - p.alertBefore + 1440)}, ${lead(p.alertBefore)} before.';
+    Widget pills(List<Widget> children) => Wrap(spacing: 8, runSpacing: 8, children: children);
+    Widget pill(String label, {required bool on, required VoidCallback onTap, IconData? icon}) =>
+        _Pill(label: label, icon: icon, color: color, filled: on, choice: true, onTap: onTap);
+    return [
+      TextField(
+        controller: _planTitle,
+        maxLength: 60,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        onChanged: (_) => setState(() => _v = _titled(p)),
+        decoration: InputDecoration(
+          labelText: 'What to do',
+          counterText: '',
+          filled: true,
+          fillColor: k.track,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+        ),
+      ),
+      const SizedBox(height: 14),
+      Text('Repeat', style: heading),
+      const SizedBox(height: 8),
+      pills([
+        for (final (label, r) in repeats) pill(label, on: p.repeat == r, onTap: () => _set(p.repeating(r, now))),
+      ]),
+      if (p.repeat.isOnce) ...[
+        const SizedBox(height: 14),
+        Text('Day', style: heading),
+        const SizedBox(height: 8),
+        pills([
+          pill('Today', on: day == today, onTap: () => _set(p.onDay(today))),
+          pill('Tomorrow', on: day == tomorrow, onTap: () => _set(p.onDay(tomorrow))),
+          pill(otherDay ? planDate(day, now) : 'Pick a date',
+              icon: Icons.event_rounded, on: otherDay, onTap: () => _pickDay(p)),
+        ]),
+      ],
+      const SizedBox(height: 10),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Expanded(child: Text('Time', style: context.text.titleSmall)),
+            _Pill(
+              label: fmtTime(p.start),
+              icon: Icons.schedule_rounded,
+              color: color,
+              onTap: () => _pickTime(p),
+            ),
+          ],
+        ),
+      ),
+      _StepRow(
+        label: 'Length',
+        value: _time(minutes * 60),
+        onMinus: () => _set(p.copyWith(minutes: (minutes - 5).clamp(5, 600))),
+        onPlus: () => _set(p.copyWith(minutes: (minutes + 5).clamp(5, 600))),
+      ),
+      const SizedBox(height: 14),
+      Text('Alert', style: heading),
+      const SizedBox(height: 8),
+      pills([
+        for (final m in leads)
+          pill(lead(m), on: p.alertBefore == m, onTap: () => _set(p.copyWith(alertBefore: m))),
+        pill('Off',
+            icon: Icons.notifications_off_rounded,
+            on: p.alertBefore < 0,
+            onTap: () => _set(p.copyWith(alertBefore: -1))),
+      ]),
+      const SizedBox(height: 8),
+      Text(alert, style: silent ? warning : muted),
+      if (p.passedAt(now)) ...[
+        const SizedBox(height: 8),
+        Text('That time has passed, so it would show as missed. Pick a later time or another day.', style: warning),
+      ],
     ];
   }
 }

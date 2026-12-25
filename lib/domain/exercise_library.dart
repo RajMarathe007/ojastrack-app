@@ -100,7 +100,7 @@ const exerciseLibrary = <ExerciseInfo>[
 
   // Full body
   ExerciseInfo('Kettlebell swing', r'swings?', Muscle.fullBody, _w, reps: 15, restSec: 60, stepKg: 4),
-  ExerciseInfo('Power clean', r'clean', Muscle.fullBody, _w, reps: 5, restSec: 120),
+  ExerciseInfo('Power clean', r'cleans?(?![a-z])', Muscle.fullBody, _w, reps: 5, restSec: 120),
   ExerciseInfo('Thrusters', r'thrusters?', Muscle.fullBody, _w, reps: 10),
   ExerciseInfo('Burpees', r'burpees?', Muscle.fullBody, _b, reps: 10, restSec: 60),
   ExerciseInfo("Farmer's walk", r'farmer|carry', Muscle.fullBody, _t, seconds: 40, restSec: 60),

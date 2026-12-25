@@ -7,6 +7,15 @@
 /// is tidied first, then split into clauses ("and", "then", commas), and
 /// each clause becomes one thing to log. A clause without a verb of its own
 /// carries on from the one before: "had 2 eggs and a roti" is one meal.
+///
+/// The phone mishears ("prank two glasses of walter"), so a clause that
+/// makes no sense gets a second reading with its unknown words put right
+/// ("Second readings" below); Hindi and Marathi words for numbers and doing
+/// things are understood too ("maine 2 ande khaye").
+///
+/// Something to do later ("remind me to call mom at 7") is a plan: the
+/// plan reader (voice_schedule.dart) finds those parts first, on the words
+/// as said, and the rest is read as logs, in the order said.
 library;
 
 import '../core/format.dart';
@@ -15,8 +24,12 @@ import 'exercise_library.dart';
 import 'food_book.dart';
 import 'food_estimate.dart';
 import 'prep_types.dart';
+import 'schedule_types.dart';
 import 'training_types.dart';
+import 'voice_schedule.dart';
 import 'water_sizes.dart';
+
+export 'voice_schedule.dart' show PlanRepeat, planDate;
 
 // ---- Amounts people say ----
 //
@@ -62,12 +75,25 @@ class KnownMeal {
   final int? kcal;
 }
 
+/// One of today's activities with what kind of thing it is, so "workout
+/// done" finds "Strength training" and "went for a stroll" your walk.
+class VoicePlanItem {
+  const VoicePlanItem(this.title, {this.iconKey, this.category});
+
+  final String title;
+
+  /// Its icon's key ("gym", "walk", "meditate"…), when it has one.
+  final String? iconKey;
+  final KCategory? category;
+}
+
 /// Names from the app that spoken words are matched against: today's
 /// activities, your study tracks, the exercises in your workouts, your
-/// saved meals and your foods.
+/// saved meals and your foods; and the time, for plans.
 class VoiceContext {
   const VoiceContext({
     this.activities = const [],
+    this.plan = const [],
     this.tracks = const [],
     this.exercises = const [],
     this.meals = const [],
@@ -75,12 +101,35 @@ class VoiceContext {
     this.foods,
     this.exerciseBook,
     this.waterSizes,
+    this.now,
   });
 
   static const empty = VoiceContext();
 
+  /// The same names, with the time [now].
+  VoiceContext withNow(DateTime? now) => VoiceContext(
+        activities: activities,
+        plan: plan,
+        tracks: tracks,
+        exercises: exercises,
+        meals: meals,
+        usualWaterMl: usualWaterMl,
+        foods: foods,
+        exerciseBook: exerciseBook,
+        waterSizes: waterSizes,
+        now: now,
+      );
+
+  /// When it was said, to work out the times of plans ("remind me at 7").
+  /// Without it nothing is read as a plan, as its time can't be known.
+  final DateTime? now;
+
   /// Titles of today's activities, for "done with gym".
   final List<String> activities;
+
+  /// Today's activities with their icons and categories, for "done" said
+  /// in other words than the title's. Their titles count as [activities].
+  final List<VoicePlanItem> plan;
 
   /// Your study tracks, for "studied Go backend for an hour".
   final List<String> tracks;
@@ -286,9 +335,19 @@ double gramsOf(Food food, double? amount, String? unit) {
     'tbsp' => amount * 15,
     'tsp' => amount * 5,
     'handful' => amount * 30,
+    'piece' => amount * (food.pieceG ?? _cutPieceG[food.name] ?? food.servingG),
     _ => amount * (food.pieceG ?? food.servingG),
   };
 }
+
+/// A piece of a food the list weighs by the serving, said as "pieces":
+/// a cube of chicken tikka or paneer tikka, a curry piece, a slice of fried
+/// fish, a prawn. Typical cooked weights, so "4 pieces of chicken tikka" is
+/// about 100 g rather than four servings.
+const _cutPieceG = {
+  'chicken breast': 25.0, 'chicken': 30.0, 'chicken curry': 30.0, 'paneer': 25.0, 'tofu': 25.0, 'fish': 60.0,
+  'mutton': 35.0, 'beef': 30.0, 'prawns': 12.0,
+};
 
 /// Something you ate or drank, with one or more items.
 final class MealIntent extends VoiceIntent {
@@ -448,18 +507,165 @@ final class WeightIntent extends VoiceIntent {
   String toString() => 'WeightIntent($kg)';
 }
 
-/// One of today's activities, done.
+/// Something you did: one of today's activities, ticked off, or, when your
+/// plan has nothing like it, a new item for today that is done already.
 final class DoneIntent extends VoiceIntent {
-  const DoneIntent(this.activity);
+  const DoneIntent(this.activity, {this.planned = true, this.minutes});
 
-  /// The activity's title, as it is in your plan.
+  /// The activity's title, as it is in your plan (or as it will be added).
   final String activity;
 
-  @override
-  String get summary => '$activity done';
+  /// Whether it is in today's plan; otherwise it is added to today, done.
+  final bool planned;
+
+  /// How long it took, when you said ("meditated for 15 minutes") or
+  /// the app filled it in for something added to today.
+  final int? minutes;
+
+  DoneIntent copyWith({String? activity, int? minutes}) =>
+      DoneIntent(activity ?? this.activity, planned: planned, minutes: minutes ?? this.minutes);
 
   @override
-  String toString() => 'DoneIntent($activity)';
+  String get summary => planned
+      ? '$activity done'
+      : ['$activity done', if (minutes != null) '$minutes min', 'added to today'].join(' · ');
+
+  @override
+  String toString() =>
+      planned ? 'DoneIntent($activity)' : 'DoneIntent($activity, new${minutes == null ? '' : ', $minutes min'})';
+}
+
+/// Something to do later: a one-off or a repeat for your plan, with an
+/// alert on time ("remind me to call mom at 7", "gym at 6 every weekday").
+final class ScheduleIntent extends VoiceIntent {
+  const ScheduleIntent({
+    required this.title,
+    required this.start,
+    required this.saidAt,
+    this.minutes,
+    this.repeat = const PlanRepeat.once(),
+    this.alertBefore = 0,
+    this.timeSaid = true,
+  });
+
+  /// [plan], as read from words said at [now].
+  factory ScheduleIntent.of(SpokenPlan plan, DateTime now) => ScheduleIntent(
+        title: plan.title,
+        start: plan.start,
+        saidAt: now,
+        minutes: plan.minutes,
+        repeat: plan.repeat,
+        alertBefore: plan.alertBefore,
+        timeSaid: plan.timeSaid,
+      );
+
+  /// What to do: "Call mom", "Meeting with the team", or "Reminder".
+  final String title;
+
+  /// When it starts, to the minute; for a repeat, the first time it comes.
+  final DateTime start;
+
+  /// When it was said, so [summary] can say "today" or "tomorrow".
+  final DateTime saidAt;
+
+  /// How long it lasts; null leaves it to what it is (a call, a meeting…).
+  final int? minutes;
+
+  /// Once, or the weekdays it repeats on.
+  final PlanRepeat repeat;
+
+  /// Minutes before the start to alert: 0 alerts on time, -1 not at all.
+  final int alertBefore;
+
+  /// Whether a time of day was said or picked. A plan without one asks for
+  /// its time before it is added; until then [start]'s time is only a
+  /// placeholder.
+  final bool timeSaid;
+
+  /// Minutes since midnight, as the plan keeps a start.
+  int get startMin => start.hour * 60 + start.minute;
+
+  /// The start's day, as the plan keeps a one-off: "2026-12-21".
+  String get onceDay => dateKey(start);
+
+  ScheduleIntent copyWith({
+    String? title,
+    DateTime? start,
+    int? minutes,
+    PlanRepeat? repeat,
+    int? alertBefore,
+    bool? timeSaid,
+  }) =>
+      ScheduleIntent(
+        title: title ?? this.title,
+        start: start ?? this.start,
+        saidAt: saidAt,
+        minutes: minutes ?? this.minutes,
+        repeat: repeat ?? this.repeat,
+        alertBefore: alertBefore ?? this.alertBefore,
+        timeSaid: timeSaid ?? this.timeSaid,
+      );
+
+  /// The same plan once, on [day] at its time.
+  ScheduleIntent onDay(DateTime day) => copyWith(
+        start: DateTime(day.year, day.month, day.day, start.hour, start.minute),
+        repeat: const PlanRepeat.once(),
+      );
+
+  /// The same plan at [minute] of the day, a time now chosen: on its day
+  /// for a one-off, or tomorrow when that time today has passed at [now];
+  /// from the first time it comes after [now] for a repeat.
+  ScheduleIntent atMinute(int minute, DateTime now) {
+    if (!repeat.isOnce) return copyWith(start: _firstOn(repeat.mask, minute, now), timeSaid: true);
+    var at = DateTime(start.year, start.month, start.day, minute ~/ 60, minute % 60);
+    if (dayOf(at) == dayOf(now) && !at.isAfter(now)) at = DateTime(at.year, at.month, at.day + 1, at.hour, at.minute);
+    return copyWith(start: at, timeSaid: true);
+  }
+
+  /// The same plan repeating as [r], from the first time it comes after
+  /// [now]; once, it stays on the day it starts.
+  ScheduleIntent repeating(PlanRepeat r, DateTime now) =>
+      r.isOnce ? copyWith(repeat: r) : copyWith(repeat: r, start: _firstOn(r.mask, startMin, now));
+
+  /// Whether it is a one-off whose time has already passed at [now]; one
+  /// with no time yet hasn't.
+  bool passedAt(DateTime now) => repeat.isOnce && timeSaid && !start.isAfter(now);
+
+  /// When, in a few words, seen from when it was said: "today 7:00 PM",
+  /// "tomorrow 9:00 AM", "Fri 25 Dec 4:00 PM", "weekdays 6:00 PM", and the
+  /// year for a day a year or more away ("Wed 1 Mar 2028 9:00 AM"). With no
+  /// time yet, only the day: "tomorrow", "weekdays".
+  String get when {
+    final String day;
+    if (!repeat.isOnce) {
+      day = repeat.short;
+    } else {
+      final days = (dayOf(start).difference(dayOf(saidAt)).inHours / 24).round();
+      day = switch (days) {
+        0 => 'today',
+        1 => 'tomorrow',
+        _ => planDate(start, saidAt),
+      };
+    }
+    return timeSaid ? '$day ${fmtTime(start)}' : day;
+  }
+
+  @override
+  String get summary => '$title · $when';
+
+  @override
+  String toString() =>
+      'ScheduleIntent($title, $start, ${minutes ?? '-'} min, ${repeat.phrase}, alert $alertBefore)';
+}
+
+/// The first time at [minute] of the day, on one of [mask]'s weekdays,
+/// after [now]; today at that time when the mask has no days.
+DateTime _firstOn(int mask, int minute, DateTime now) {
+  DateTime at(int days) => DateTime(now.year, now.month, now.day + days, minute ~/ 60, minute % 60);
+  for (var i = 0; i < 8; i++) {
+    if (DayMask.has(mask, at(i).weekday) && at(i).isAfter(now)) return at(i);
+  }
+  return at(0);
 }
 
 /// Words that weren't understood; nothing is logged for them.
@@ -640,7 +846,7 @@ String _units(String s) {
   r(r'\b(\d+(?:\.\d+)?) ?(?:lit(?:er|re)s?|ltrs?|l)\b', (m) => '${m[1]} litre');
   r(r'\b(\d+(?:\.\d+)?) ?(?:kilo ?met(?:er|re)s?|kms?|k)\b', (m) => '${m[1]} km');
   r(r'\b(\d+(?:\.\d+)?) ?(?:minutes?|mins?)\b', (m) => '${m[1]} min');
-  r(r'\b(\d+(?:\.\d+)?) ?(?:hours?|hrs?|hr)\b', (m) => '${m[1]} hour');
+  r(r'\b(\d+(?:\.\d+)?) ?(?:hours?|hrs?|hr|ghante|ghanta)\b', (m) => '${m[1]} hour');
   r(r'\b(\d+(?:\.\d+)?) ?(?:seconds?|secs?)\b', (m) => '${m[1]} sec');
   r(r'\b(\d+(?:\.\d+)?) ?(?:pounds?|lbs?)\b', (m) => '${_num((double.parse(m[1]!) * 0.4536 * 10).round() / 10)} kg');
   r(r'\b(\d+(?:\.\d+)?) ?miles?\b', (m) => '${_num((double.parse(m[1]!) * 1.609 * 10).round() / 10)} km');
@@ -658,7 +864,141 @@ const _wordFixes = {
   'rajmah': 'rajma', 'rajmaa': 'rajma', 'rotti': 'roti', 'rottis': 'rotis', 'roties': 'rotis', 'rooti': 'roti',
   'subji': 'sabzi', 'curds': 'curd', 'dhahi': 'dahi', 'paani': 'water', 'pani': 'water', 'idly': 'idli',
   'iddli': 'idli', 'dosha': 'dosa', 'doshas': 'dosas', 'upama': 'upma', 'pohaa': 'poha', 'sambhar': 'sambar',
+  'panner': 'paneer', 'paneers': 'paneer',
+  // Hindi and Marathi: eggs, chapatis, "and", "then".
+  'ande': 'eggs', 'anday': 'eggs', 'andey': 'eggs', 'andi': 'eggs', 'poli': 'chapati', 'polya': 'chapatis',
+  'aur': 'and', 'ani': 'and', 'aani': 'and', 'phir': 'then',
 };
+
+/// Hindi and Marathi numbers, read as numbers only before an amount or a
+/// food ("do glass paani", "don poli"), so the English "do" stays a verb.
+const _hindiNumbers = {
+  'ek': 1, 'do': 2, 'don': 2, 'teen': 3, 'char': 4, 'chaar': 4, 'paanch': 5, 'panch': 5, 'paach': 5,
+};
+
+/// What may follow a Hindi or Marathi number for it to be one.
+const _hindiCounted = {
+  'glass', 'glasses', 'bottle', 'bottles', 'cup', 'cups', 'mug', 'mugs', 'katori', 'katoris', 'plate', 'plates',
+  'bowl', 'bowls', 'litre', 'litres', 'liter', 'liters', 'ml', 'kg', 'km', 'g', 'scoop', 'scoops', 'spoon', 'spoons',
+  'slice', 'slices', 'piece', 'pieces', 'minute', 'minutes', 'min', 'hour', 'hours', 'sets', 'set', 'reps',
+  'ghante', 'ghanta',
+};
+
+/// Hindi and Marathi verbs, said last ("paani piya"), in English.
+const _hindiVerbs = {
+  'piya': 'drank', 'piye': 'drank', 'piyi': 'drank', 'pi': 'drank', 'pila': 'drank', 'pyalo': 'drank',
+  'pyaylo': 'drank', 'pyayla': 'drank', 'pyayli': 'drank', 'pyayle': 'drank',
+  'khaya': 'ate', 'khaye': 'ate', 'khayi': 'ate', 'khaayi': 'ate', 'khalla': 'ate', 'khalle': 'ate', 'khalli': 'ate',
+  'kiya': 'did', 'kiye': 'did', 'kiyi': 'did', 'keli': 'did', 'kela': 'did',
+  'khela': 'played', 'khele': 'played', 'kheli': 'played', 'khelalo': 'played',
+  // Slept, which is soya chunks too (see [_sleptAt]).
+  'soya': 'slept', 'soye': 'slept', 'soyi': 'slept',
+};
+
+/// "Soya" (slept) as a word, which is a food too.
+const _hindiSleepVerbs = {'soya', 'soye', 'soyi'};
+
+/// "I" in Hindi and Marathi.
+const _hindiI = {'maine', 'mene', 'mainne', 'humne', 'hamne', 'mi'};
+
+/// Hindi and Marathi words that say nothing to log: "today", "just now".
+const _hindiQuiet = {'aaj', 'abhi'};
+
+/// Where one part of a sentence ends and the next begins.
+const _partBreaks = {',', 'and', 'then', 'also', 'plus'};
+
+/// Hindi and Marathi said among English words, in the parser's English:
+/// "maine 2 ande khaye" is "i ate 2 eggs", "do glass paani piya" is "drank
+/// 2 glass water". A verb said last goes first in its part of the sentence.
+/// "Kela" is "did" only where a verb goes ("yoga kela"); elsewhere it is a
+/// banana ("ek kela khaya", "had a kela"). [isFood] adds your own foods to
+/// what a number can count.
+String _hindi(String s, bool Function(String word)? isFood) {
+  s = s
+      .replaceAll(RegExp(r'\b(?:pee|pi) (?:liya|liye|li)\b'), 'piya')
+      .replaceAll(RegExp(r'\b(?:kha|khaa) (?:liya|liye|li)\b'), 'khaya')
+      .replaceAll(RegExp(r'\bkar (?:liya|liye|li)\b'), 'kiya');
+  final w = [for (final x in s.split(' ')) if (!_hindiQuiet.contains(x)) x];
+  for (var i = 0; i + 1 < w.length; i++) {
+    final n = _hindiNumbers[w[i]];
+    if (n == null) continue;
+    final next = w[i + 1];
+    if (_hindiCounted.contains(next) || _anyFood.hasMatch(next) || (isFood?.call(next) ?? false)) w[i] = '$n';
+  }
+  final out = <String>[];
+  var part = 0, partStart = 0;
+  for (var i = 0; i < w.length; i++) {
+    final x = w[i];
+    if (_partBreaks.contains(x)) {
+      out.add(x);
+      part = out.length;
+      partStart = i + 1;
+      continue;
+    }
+    if (_hindiI.contains(x)) {
+      out.add('i');
+      continue;
+    }
+    final verb = _hindiVerbs[x];
+    if (verb == null || !_hindiVerbAt(w, partStart, i, isFood)) {
+      out.add(x);
+      continue;
+    }
+    var at = part;
+    while (at < out.length && out[at] == 'i') {
+      at++;
+    }
+    out.insert(at, verb);
+  }
+  return out.join(' ');
+}
+
+/// Verbs of drinking, which are a name too: "Piya called".
+const _hindiDrinkVerbs = {'piya', 'piye', 'piyi', 'pi', 'pila', 'pyalo', 'pyaylo', 'pyayla', 'pyayli', 'pyayle'};
+
+/// Whether the Hindi or Marathi verb at [i] in [w] (its part starting at
+/// [partStart]) is one: never first in its part ("Piya called"). "Kela" is
+/// "did" only where a verb goes (see [_kelaDid]). A verb of drinking is one
+/// only last in its part, right after what was drunk or how much ("paani
+/// piya", "chai pi", "2 glass piya"), so "called Piya" keeps the name.
+bool _hindiVerbAt(List<String> w, int partStart, int i, bool Function(String word)? isFood) {
+  final x = w[i];
+  if (i == partStart) return false;
+  if (x == 'kela') return _kelaDid(w, partStart, i);
+  if (_hindiSleepVerbs.contains(x)) return _sleptAt(w, partStart, i);
+  if (!_hindiDrinkVerbs.contains(x)) return true;
+  if (i + 1 < w.length && !_partBreaks.contains(w[i + 1]) && w[i + 1] != 'hai') return false;
+  final before = w[i - 1];
+  return _waterWords.contains(before) ||
+      _digits.hasMatch(before) ||
+      _hindiCounted.contains(before) ||
+      _anyFood.hasMatch(before) ||
+      (isFood?.call(before) ?? false);
+}
+
+/// Whether "kela" at [i] in [w] (its part starting at [partStart]) is the
+/// Marathi "did", as in "yoga kela": last in its part, after something
+/// done rather than a count, with nothing eaten in the part. Otherwise it
+/// is a banana: "kela", "ek kela", "had a kela".
+bool _kelaDid(List<String> w, int partStart, int i) {
+  if (i == partStart || (i + 1 < w.length && !_partBreaks.contains(w[i + 1]))) return false;
+  final before = w[i - 1];
+  if (_digits.hasMatch(before) || const {'a', 'an', 'one', 'the'}.contains(before)) return false;
+  return !w.sublist(partStart, i).any((x) => _eatingWords.contains(x) || _hindiVerbs[x] == 'ate');
+}
+
+/// Whether "soya" at [i] in [w] (its part starting at [partStart]) is the
+/// Hindi "slept", as in "8 ghante soya" or "raat ko late soya": last in its
+/// part, after how long or when rather than a count or an amount, with
+/// nothing eaten in the part. Otherwise it is soya chunks: "100 g soya",
+/// "had soya", "soya khaya".
+bool _sleptAt(List<String> w, int partStart, int i) {
+  if (i + 1 < w.length && !_partBreaks.contains(w[i + 1]) && w[i + 1] != 'hai' && w[i + 1] != 'tha') return false;
+  final before = w[i - 1];
+  if (_digits.hasMatch(before) || (_hindiCounted.contains(before) && !before.startsWith('ghant'))) return false;
+  if (const {'a', 'an', 'one', 'the', 'some', 'of', 'with', 'and'}.contains(before)) return false;
+  return !w.sublist(partStart, i).any((x) => _eatingWords.contains(x) || _hindiVerbs[x] == 'ate');
+}
 
 final _paani = RegExp(r'^paa?ni$');
 final _puri = RegExp(r'^(?:puris?|pooris?)$');
@@ -688,10 +1028,48 @@ String _slips(String s, bool Function(String word)? isFood) {
     if (n == null) continue;
     final next = w[i + 1];
     final food = next.endsWith('s') && (_anyFood.hasMatch(next) || (isFood?.call(next) ?? false));
-    if (_pluralUnits.contains(next) || food) w[i] = '$n';
+    // "Drank to glass of water": two, as "two glass" is said too; "drank
+    // for glass" is four.
+    final counted = i > 0 && _slipVerbs.contains(w[i - 1]) && _singleUnits.contains(next);
+    // "Studied for too hours", "walked to kilometres": two. "For hours"
+    // stays as said, and so does "listened to hours of music".
+    final long = n == 2 && i > 0 && _longUnits.contains(next) && (w[i - 1] == 'for' || _longVerbs.contains(w[i - 1]));
+    if (_pluralUnits.contains(next) || food || counted || long) w[i] = '$n';
   }
   return w.join(' ');
 }
+
+/// "Eight a banana" or "eight poha" is "ate": a count comes before what is
+/// counted, so "eight" before "a", "the", or a food never counted in pieces
+/// is the verb. "Eight idlis" and "at eight a m" stay numbers.
+String _eight(String s) {
+  if (!s.contains('eight')) return s;
+  final w = s.split(' ');
+  for (var i = 0; i + 1 < w.length; i++) {
+    if (w[i] != 'eight' || (i > 0 && _timeWordSet.contains(w[i - 1]))) continue;
+    final next = w[i + 1];
+    final after = i + 2 < w.length ? w[i + 2] : '';
+    final article = const {'a', 'an', 'the', 'my', 'some', 'half'}.contains(next) && after != 'm' && after != ',';
+    final food = !next.endsWith('s') && foods.any((f) => f.pieceG == null && RegExp('^(?:${f.pattern})\$').hasMatch(next));
+    if (article || food) w[i] = 'ate';
+  }
+  return w.join(' ');
+}
+
+/// [_timeWords], one by one.
+const _timeWordSet = {'at', 'around', 'about', 'by', 'from', 'till', 'until', 'since', 'before', 'after', 'to'};
+
+/// Verbs a count of something drunk or eaten comes right after.
+const _slipVerbs = {'drank', 'drunk', 'drink', 'had', 'ate', 'sipped'};
+
+/// How long or how far, which "to" or "too" can be heard before.
+const _longUnits = {'hours', 'minutes', 'mins', 'kilometres', 'kilometers', 'kms'};
+
+/// Verbs a "to" heard for "two" comes right after: "walked to kilometres".
+const _longVerbs = {'walked', 'ran', 'jogged', 'cycled', 'swam', 'studied', 'meditated', 'practised', 'practiced'};
+
+/// What a count comes before when said in the singular ("two glass").
+const _singleUnits = {'glass', 'bottle', 'cup', 'mug', 'tumbler', 'litre', 'liter', 'bowl', 'katori', 'plate', 'scoop'};
 
 final _filler = RegExp(r'\b(?:um+|uh+|hmm+|er|erm|okay|ok|please|actually|basically|yeah|you know|i mean|just now|'
     r'right now|this morning|this afternoon|this evening|tonight|today|in the morning|in the evening|'
@@ -704,12 +1082,17 @@ const _timeWords = r'(?:at|around|about|by|from|till|until|since|before|after)';
 const _decimalUnits = r'(?:kgs?|kilos?|kilograms?|g|gms?|grams?|ml|l|litres?|liters?|ltrs?|km|kms|miles?|lbs?|'
     r'pounds?|mins?|minutes?|hours?|hrs?|secs?|seconds?)';
 
-/// A time of day ("at 7:30", "at 7.30", "5 pm", "7 o'clock"): when
-/// something happened, not how much of it, so it goes before amounts are read.
+/// A time of day ("at 7:30", "at 7.30", "5 pm", "7 o'clock", "6 baje"):
+/// when something happened, not how much of it, so it goes before amounts are read.
 final _clockTime = RegExp('(?:\\b$_timeWords\\s+)?\\b\\d{1,2}(?:[:.\\s]\\d{2})?\\s*'
-    "(?:[ap]\\.?\\s?m\\b\\.?|o'?\\s?clock\\b)"
+    "(?:[ap]\\.?\\s?m\\b\\.?|o'?\\s?clock\\b|baje\\b|vajta\\b|vajata\\b)"
     '|\\b$_timeWords\\s+\\d{1,2}:\\d{2}\\b'
     '|\\b(?:at|by|from|till|until|since|before|after)\\s+(?:[01]?\\d|2[0-3])\\.[0-5]\\d\\b(?!\\s*$_decimalUnits\\b)');
+
+/// Less of what goes into a dish: "kam oil wala", "kam cheeni wali", "less
+/// sugar".
+final _lessOfRe = RegExp(r'\b(?:kam|less) (?:cheeni|chini|sugar|tel|oil|namak|salt|mirchi|masala|ghee|spicy|meetha)'
+    r'(?: (?:wala|wali|wale|vala|vali|vale|ki|ka|ke))?\b');
 
 /// Tidies spoken or typed text: lower case, numbers as digits, units in one
 /// spelling, common slips fixed ("Drank to glasses" → "drank 2 glasses").
@@ -744,9 +1127,13 @@ String normalizeSpeech(String text, {bool Function(String word)? isFood}) {
   s = s.replaceAllMapped(RegExp(r'(\d)([a-z])'), (m) => '${m[1]} ${m[2]}');
   s = s.replaceAll(RegExp(r'\s*,\s*'), ' , ');
   s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  s = _eight(s);
   s = _wordsToNumbers(s);
   // Times said in words ("at seven pm") are digits by now.
   s = s.replaceAll(_clockTime, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  // "Kam oil wala paratha" is a paratha made with less oil: the oil is not
+  // a food of its own.
+  s = s.replaceAll(_lessOfRe, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
   final words = s.split(' ');
   s = [
     for (var i = 0; i < words.length; i++)
@@ -756,37 +1143,115 @@ String normalizeSpeech(String text, {bool Function(String word)? isFood}) {
           : _wordFixes[words[i]] ?? words[i],
   ].join(' ');
   s = s.replaceAll(RegExp(r'\bway protein\b'), 'whey protein');
+  // Go is often called golang ("studied golang"; see [_Parser._matchTrack]).
+  s = s.replaceAll(RegExp(r'\bgo lang\b'), 'golang');
+  s = _hindi(s, isFood);
   s = _fractions(s);
-  s = _units(s);
+  // Slips first, so "to litres" is "2 litres" before litres are one unit.
   s = _slips(s, isFood);
-  s = s.replaceAll(_filler, ' ');
+  s = _units(s);
+  // "Was a banana okay before gym" asks: "okay" goes with the other filler
+  // words, so a question keeps it as "fine".
+  s = s.replaceAllMapped(RegExp(r'^((?:is|was|are|were) (?:\S+ ){0,6}?)(?:okay|ok)\b'), (m) => '${m[1]}fine');
+  s = s.replaceAll(_filler, ' ').replaceFirst(_greeting, '');
+  // "Completed my workout too": "too" or "as well" at the end adds nothing.
+  s = s.replaceAll(RegExp(r'\s+(?:too|as well)(?=\s*(?:[,.!?]|$))'), '');
   return s.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
+
+/// A greeting said before something else: "good morning, woke up at 6…".
+/// Said alone, it stays, to be shown as not understood.
+final _greeting = RegExp(r'^\s*(?:hi|hello|hey|good (?:morning|afternoon|evening|night))\b\s*,?(?=\s*[a-z0-9])');
 
 // ---- Splitting into clauses ----
 
 final _separators = RegExp(r'\s*,\s*|\s+(?:and then|and also|and after that|after that|afterwards|then|also|plus|and)\s+');
 
 /// A new action starts at these verbs, even without "and" before them.
+/// "Finished" and "completed" start one only after something done: before
+/// what was finished ("studied for 2 hours completed my evening walk", "gym
+/// done finished yoga"), or before a count of an exercise ("walked 3 km
+/// finished 20 pushups"). "Pushups finished 3 sets of 20", "meditation
+/// completed 20 minutes", "gym completed at 7" and "studied DSA completed 2
+/// chapters" are one.
 final _actionStart = RegExp(r'\s+(?=(?:ate|had|drank|did|ran|walked|jogged|cycled|swam|studied|revised|practised|'
-    r'practiced|learned|learnt|weighed|finished|completed)\b)');
+    r'practiced|learned|learnt|weighed|meditated|played)\b)|'
+    r'(?<=\b(?:ate|had|drank|did|done|ran|walked|jogged|cycled|swam|studied|revised|practised|practiced|learned|learnt|'
+    r'meditated|played)\b.*)\s+(?=(?:finished|completed)\s+(?!\d)'
+    r'(?!(?:for|in|at|by|around|within|before|after|now|today|it|that|this|them|with|off|up|too)\b)\S)|'
+    r'(?<=(?:\b(?:ate|had|drank|did|done|ran|walked|jogged|cycled|swam|studied|revised|practised|practiced|learned|'
+    r'learnt|meditated|played)\b|\d).*)\s+(?=(?:finished|completed)\s+\d+(?:\.\d+)?\s+(?:[a-z]+\s+){0,2}?'
+    r'(?:push ?ups?|pushups?|squats?|sit ?ups?|situps?|crunches|lunges|burpees|pull ?ups?|pullups?|planks?|surya|'
+    r'namaskars?|jumping jacks|reps?|sets? of|km|laps?|rounds?|(?:min|minutes?|hours?|hrs?) of)\b)');
 
-/// A question ("how much water did I drink") is not something to log.
+/// A question ("how much water did I drink", "is 3 litres of water
+/// enough", "do 2 eggs have enough protein") is not something to log.
 final _question = RegExp(r'^(?:how|what|whats|when|where|why|which|who|whose|is there|are there|is it|do i|did i|'
-    r'does|have i|can you|could you|can i|should i|would you|will you|tell me|show me)\b');
+    r'does|have i|can you|could you|can i|should i|would you|will you|tell me|show me|'
+    r'(?:is|was) (?:the|my|your|our|that|this)|(?:are|were) (?:the|my|your|our|you)|'
+    r'(?:is|are|can|could|should|would|will) (?:an?\b|\d+(?:\.\d+)? (?!kg\b))|'
+    r'(?:was|were) (?:an?\b|\d+(?:\.\d+)? (?!kg\b))[^,]*\b(?:enough|sufficient|adequate|'
+    r'too (?:much|many|little|few|less)|okay|ok|fine|healthy|alright|normal|(?:the )?right (?:amount|quantity|portion|'
+    r'choice|size|time)|right(?=\s*$)|correct|safe(?! to\b)|good for|bad for|necessary)\b|'
+    r'do \d+(?:\.\d+)? .*\b(?:have|give|contain)\b)');
 
 /// Plans, wishes and things that didn't happen: "I need to drink more
-/// water", "didn't go to the gym", "study tomorrow".
-final _notALog = RegExp(r'\b(?:need|needs|want|wants|wanna|gonna|going to|have to|has to|got to|gotta|should|'
+/// water", "didn't go to the gym", "study tomorrow", "no water since
+/// morning", "paani nahi piya". "Kal" and "parso" are yesterday or
+/// tomorrow, and the day before or after: never today. A remark or less
+/// than usual is not an amount either: "the water was too cold", "paani
+/// kam piya" (but "kam se kam" is "at least"), "had 1 roti less". "Before
+/// going to bed" says when, not a plan. Nor is food given to others ("gave
+/// the kids 2 glasses of milk"; but "ate the laddoos Asha gave me" and "dosa
+/// served with sambar" are eaten), or how late or early one was ("was 30
+/// minutes late for gym"; not "a 30 minute early morning walk").
+final _notALog = RegExp(r'\b(?:need|needs|want|wants|wanna|gonna|(?<!\bbefore )(?<!\bafter )going to|have to|has to|'
+    r'got to|gotta|should|'
     r'must|remind|reminder|will|shall|would|could|dont|didnt|doesnt|havent|hasnt|wont|cant|cannot|never|not|'
     r'forgot|forget|forgotten|remember|missed|plan to|planning to|try to|trying to|hope to|hoping to|about to|'
-    r'yet to|'
-    r'tomorrow|yesterday|buy|bought|buying|ran out|run out|out of|shopping|groceries|recipe)\b');
+    r'yet to|goal|goals|target|targets|'
+    r'tomorrow|yesterday|kal|parso|parson|buy|bought|buying|ran out|run out|out of|shopping|groceries|recipe|'
+    r'nothing(?! else\b)|(?:ate|had|eaten|drank|drunk|eat|have|having) nothing else'
+    r'(?! (?:but|except|other than|apart from|besides|than)\b)|nahi|nahin|nhi|'
+    r'(?:no|0) (?:water|food|breakfast|lunch|dinner|meals?|snacks?|chai|tea|coffee)|'
+    r'(?<!\b(?:ate|had|eaten|drank|drunk|eat|have|having)\b.*)(?:gave(?! up\b)|give(?! up\b)|giving|given|'
+    r'served(?! with\b)|fed(?! up\b)|feed|feeding|offered)|'
+    r'(?:was|were|am|is|are|reached|arrived|came|got|went to|left|joined|showed up|started|woke up|woke)\b[^,]*?\b'
+    r'\d+ (?:min|hours?|hrs?) (?:late|early)(?! (?:morning|evening|night|afternoon|in the|at night|into)\b)|'
+    r'(?:had|have|ate|eaten|drank|drunk) no|'
+    r'(?:the|this|that) water (?:was|is|tastes|tasted|smells|smelled|smelt)|'
+    r'(?<!\bse )kam(?! se\b)(?! (?:cheeni|chini|sugar|tel|oil|namak|salt|mirchi|masala|ghee|spicy|meetha)\b)|'
+    r'less(?= than\b| *$))\b');
+
+/// Advice or a habit, not something done now: "drink 3 litres of water
+/// daily", "eat 2 bananas every day", "have 2 to 3 eggs every morning",
+/// "eat 3 to 4 rotis at night".
+final _habitSaid = RegExp(r'^(?:(?:i|we|you|always|usually|just|also) )*(?:eat|drink|have|take|walk|run|jog)\b.*'
+    r'(?:\b(?:daily|everyday|every (?:day|morning|evening|night|week)|each day|per day|a day|regularly)\b|'
+    r'\b\d+ to \d+\b)');
+
+/// Errands, said as a task or as done: "pick up 2 litres of milk", "order
+/// biryani", "pay 200 for the milk", "paid the milk bill", "take the dal to
+/// Asha". What they name was never eaten or drunk, whatever food or amount
+/// it is. Coming back from a workout is the workout: "returned from my 5 km
+/// morning run".
+final _errandSaid = RegExp(r'^(?:(?:i|we|lets|let us|let|so|then|also|just|already|have|has|had|will|to|need to|'
+    r'have to) )*(?:pick(?:ed|ing)? up|pick|picked|collect(?:ed|ing)?|order(?:ed|ing)?|pay|paid|paying|'
+    r'return(?:ed|ing)?(?! from\b.*(?:\b\d+(?:\.\d+)? (?:km|min|hours?)\b|\b(?:run|walk|jog|ride|gym|swim\w*|trek|hike|'
+    r'cycl\w*|practice|match|game|class|yoga|workout|training|session|badminton|tennis|cricket|football|basketball|'
+    r'volleyball|hockey|kabaddi|cardio)s?\b))|send|sent|sending|courier(?:ed)?|get|getting|bring|brought|bringing|'
+    r'(?:take|takes|taking|took) (?!\d+ (?:min|hours?|hrs?|sec)\b)(?:\S+ ){1,5}?to (?!(?:eat|have|drink|finish|complete|'
+    r'do)\b)|buy|cook|cooked|'
+    r'cooking|fetch(?:ed)?|deliver(?:ed)?|call|phone|text|email|message|whatsapp|visit|fix|repair)\b');
 
 /// Words that begin a sentence about something already done:
 /// "meditated", "walked the dog", "took my vitamins".
 final _pastStart = RegExp(r'^(?:i )?(?:(?:have|just|already|also) )*(?:[a-z]{3,}ed|did|went|took|read|wrote|slept|'
-    r'woke|sat)\b');
+    r'woke|sat|ran)\b');
+
+/// Saying that was all: "had 2 eggs, nothing else", "that's it".
+final _saidAll = RegExp(r"^(?:(?:and|so|that's|thats|that is|is) )*(?:nothing (?:else|more)|that'?s (?:it|all)|that (?:it|all)|"
+    r"that is (?:it|all)|that'?s about it|bas|bas itna|bas itna hi|itna hi|aur kuch nahi|aur kuch nahin)$");
 
 /// Words that say nothing on their own.
 const _quiet = {
@@ -833,6 +1298,21 @@ final _weightNot = RegExp(r'\b(?:goal|target|lose|lost|losing|gain|gained|gainin
     r'lifting|sets?|reps?|dumbbells?|barbell|kettlebell|plates?|training|bodyweight|vest)\b');
 
 final _waterWord = RegExp('\\b(?:$_waterNames)\\b');
+
+/// Watering plants is not drinking: "water the plants", "give water to the
+/// tulsi", "paudhon ko paani diya", "paudhon mein paani daala", "zadanna
+/// paani ghatla". "Tulsi water" and "zaada paani" are drunk.
+final _wateringRe = RegExp(r'\bwater (?:to )?(?:the |my |our |all (?:the |my |of the )?|some |these |those |both )?'
+    r'(?:plants?|garden|lawn|grass|flowers?|trees?|tulsi|pots?|saplings?|seedlings?|crops?|fields?|herbs?|roses?|'
+    r'bonsai|veggies|vegetables|money plant|balcony|terrace|kitchen garden)\b|'
+    r'\b(?:(?:plants?|paudh\w*|podh\w*|ped|pedon|phool\w*|tulsi|gamle|gamlon|kyari\w*) '
+    r'(?:ko|la|na|nna|mein|me|main|madhe|madhye|var|pe|par)|(?:garden|bagich\w*|baag|baug) (?:ko|la|na|nna)|'
+    r'(?:z|jh|zh)aa?d(?:anna|ana|ala|aala|aana|aanna)) water\b');
+
+/// Water that is not a drink: "water aerobics", "the water park", "the water
+/// purifier".
+final _waterThingRe = RegExp(r'\bwater (?:aerobics|polo|sports?|skiing|park|purifier|heater|geyser|tank|filter|pipes?|'
+    r'supply|pump|motor|bill|level|tap|leak|leakage)\b');
 final _drinkVerb = RegExp(r'\b(?:drank|drink|drinking|drunk|had|sipped|gulped|finished)\b');
 final _waterAmount = RegExp(r'\b(\d+(?:\.\d+)?) (?:(small|big|large|full|tall|medium) )?'
     r'(ml|litre|glass(?:es)?|bottles?|cups?|mugs?|sips?|tumblers?)\b');
@@ -863,7 +1343,9 @@ final _slotRe = RegExp(r'\b(?:for|at|in|as|with|during|after|before)?\s*(?:my |a
 
 const _unitAlt = r'g|kg|ml|litres?|glass(?:es)?|cups?|bowls?|katoris?|plates?|slices?|pieces?|pcs?|pc|scoops?|'
     r'tbsps?|tablespoons?|tsps?|teaspoons?|spoons?|handfuls?|servings?|portions?|helpings?|packets?|nos?';
-final _qtyBefore = RegExp('(?:^|\\s)(\\d+(?:\\.\\d+)?|a|an)\\s+(?:(?:small|big|large|medium|full|heaped|level|extra)\\s+)?'
+// A number after "at" or "by" is a time: "met Kabir at 4 for coffee" is one coffee.
+final _qtyBefore = RegExp('(?:^|\\s)(?<!\\b(?:at|by|till|until|since)\\s)(\\d+(?:\\.\\d+)?|a|an)\\s+'
+    '(?:(?:small|big|large|medium|full|heaped|level|extra)\\s+)?'
     '(?:($_unitAlt)\\s+)?(?:of\\s+)?(?:(?!\\d)[a-z]+\\s+){0,2}\$');
 final _qtyAfter = RegExp('^\\s*(?:[a-z]+\\s+)?(\\d+(?:\\.\\d+)?)\\s*($_unitAlt)\\b');
 final _unknownFood = RegExp('^(?:(\\d+(?:\\.\\d+)?|a|an) )?(?:($_unitAlt) (?:of )?)?(.+)\$');
@@ -923,6 +1405,89 @@ String _canon(String w) {
   return _synonyms[s] ?? s;
 }
 
+/// A kind of activity said in other words than its title: "gym", "workout"
+/// and "training" all find a plan item with the gym icon.
+class _DoneKind {
+  _DoneKind(String words, this.icons,
+      {this.title, this.category, this.workout = false, String? things, String? doing, String? said})
+      : words = RegExp('\\b(?:$words${said == null ? '' : '|$said'})\\b'),
+        titleWords = RegExp('\\b(?:$words)\\b'),
+        things = things == null ? null : RegExp('^(?:$things)\$'),
+        doing = doing == null ? null : RegExp('\\b(?:$doing)\\b');
+
+  /// What it is called, spoken.
+  final RegExp words;
+
+  /// Its words that find a plan item by its title. Words only said of it
+  /// ("chest", "legs") are left out: "Legs up the wall" is a stretch.
+  final RegExp titleWords;
+
+  /// Its words that name a thing rather than the doing ("book"): they
+  /// count only with [doing] said too, so "finished the book" is reading
+  /// and "took my books" is not.
+  final RegExp? things;
+  final RegExp? doing;
+
+  /// Icons that plan items of this kind have.
+  final Set<String> icons;
+
+  /// Its name as a new item for today; null when it is only ever ticked
+  /// off in the plan ("slept").
+  final String? title;
+
+  /// The category its items have, which settles a tie.
+  final KCategory? category;
+
+  /// Said with numbers, it is a workout ("walked 5 km", "did yoga for 30 minutes").
+  final bool workout;
+}
+
+/// Muscles trained, said of a gym session: "chest and triceps done".
+const _bodyParts = r'chest|triceps|biceps|shoulders|legs|abs|upper body|lower body';
+
+/// Two or more of [_bodyParts] said together are one session: "chest and
+/// triceps done" is "chest triceps done".
+final _bodyPartsJoined = RegExp('\\b($_bodyParts)(?: and| ,)? (?=(?:$_bodyParts)\\b)');
+
+final _doneKinds = [
+  _DoneKind(
+    r'gym|workouts?|work out|worked out|working out|exercise|exercised|exercising|training|trained|strength|'
+    r'weight training|weights|lifting|lifted|leg day|chest day|back day|arm day|push day|pull day',
+    {'gym'},
+    title: 'Workout',
+    category: KCategory.workout,
+    workout: true,
+    said: _bodyParts,
+  ),
+  _DoneKind(r'walk|walks|walked|walking|stroll|strolled|strolling', {'walk'}, title: 'Walk', workout: true),
+  _DoneKind(r'run|runs|ran|running|jog|jogged|jogging', {'run'}, title: 'Run', workout: true),
+  _DoneKind(r'yoga|stretch|stretches|stretched|stretching|mobility', {'stretch', 'yoga'},
+      title: 'Stretching', workout: true),
+  _DoneKind(r'meditate|meditated|meditating|meditation|pranayam|pranayama|breathing', {'meditate'},
+      title: 'Meditation'),
+  _DoneKind(r'read|reading|book|books|pages', {'read'},
+      title: 'Reading', things: 'book|books|pages', doing: 'read|reading|finished|completed'),
+  _DoneKind(r'deep work|focus|focused|study session', {'focus'}, title: 'Deep work', category: KCategory.focus),
+  _DoneKind(r'slept|sleep|sleeping|bed|bedtime|lights out', {'sleep'}),
+  _DoneKind(r'woke up|wake up|woke|got up', {'wake'}),
+  _DoneKind(r'wind down|winding down|wound down|relax|relaxed|relaxing|unwind|unwound', {'winddown'}),
+  // Meals, found by the words of their titles: every meal has the same icon.
+  _DoneKind(r'breakfast|brekkie', const <String>{}, title: 'Breakfast', category: KCategory.meal),
+  _DoneKind(r'lunch', const <String>{}, title: 'Lunch', category: KCategory.meal),
+  _DoneKind(r'dinner|supper', const <String>{}, title: 'Dinner', category: KCategory.meal),
+  _DoneKind(r'snacks?', const <String>{}, title: 'Snack', category: KCategory.meal),
+];
+
+/// Words that may come with a kind of activity and change nothing: "my
+/// morning gym session", "meditated for 10 minutes".
+final _kindNoise = RegExp(r'\b(?:\d+(?:\.\d+)?|min|hour|sec|i|my|the|a|an|for|of|to|at|in|on|some|bit|little|quick|'
+    r'short|long|good|nice|deep|session|sessions|class|routine|practice|today|todays|morning|evening|afternoon|night|'
+    r'daily|just|also|have|had|did|done|do|finished|completed|complete|went|go|got|been|was|is|am|all|over|with)\b');
+
+/// "Complete my workout" and "finish reading" ask for something to be done;
+/// they don't say it was.
+final _asksDone = RegExp(r'^(?:complete|finish)\b');
+
 Set<String> _keys(String text) => {
       for (final w in text.replaceAll(RegExp(r'\b(?:worked|working|work) out\b'), 'workout').split(' '))
         if (w.length > 1 && !_nameStop.contains(w) && !RegExp(r'^\d').hasMatch(w)) _canon(w),
@@ -930,12 +1495,18 @@ Set<String> _keys(String text) => {
 
 /// Which kind of thing a clause was, so the next one can carry on from it.
 /// [ignored] is a plan or a wish ("buy milk and eggs"): the words after it
-/// belong to it until a new verb starts something else.
-enum _Kind { water, meal, workout, study, weight, done, ignored }
+/// belong to it until a new verb starts something else. [errand] is the
+/// same, but what is never fetched ([_notFetched]) is read after it.
+enum _Kind { water, meal, workout, study, weight, done, ignored, errand }
+
+/// What is never fetched on an errand, so it is logged even right after
+/// one: "paid the bill, 30 minutes of yoga", "picked up Kabir, then 2
+/// glasses of water".
+final _notFetched = RegExp(r'\b\d+(?:\.\d+)? (?:min|mins|minutes?|hours?|hrs?)\b|\bglass(?:es)? of\b|\b\d+(?:\.\d+)? km\b');
 
 /// Verbs that start something new rather than carry on from the clause before.
 final _ownVerb = RegExp(r'\b(?:ate|eaten|had|drank|drunk|did|done|ran|walked|jogged|cycled|swam|studied|revised|'
-    r'practised|practiced|learned|learnt|weighed|weigh|weight|finished|completed|went|took|log|add)\b');
+    r'practised|practiced|learned|learnt|weighed|weigh|weight|finished|completed|went|took|log|add|meditated|played)\b');
 
 /// What the clause before left behind.
 class _Prev {
@@ -949,8 +1520,275 @@ class _Prev {
   final StudyIntent? study;
 }
 
-/// Reads [text] and returns what to log, in the order said. Words that
-/// aren't understood come back as [UnknownIntent]s; empty text gives nothing.
+// ---- Second readings ----
+//
+// The phone mishears: "prank two glasses of walter" for "drank two glasses
+// of water". A clause that makes no sense is read again with each word the
+// app doesn't know swapped for the nearest word it does. The new reading is
+// kept only when it then makes sense, and something said still stands as
+// heard, so "thank you" or "the waiter was rude" never log anything.
+
+/// Sounds a recogniser swaps at the start of a word: "prank" for "drank",
+/// "classes" for "glasses", "fulka" for "phulka".
+const _alikeStarts = [
+  {'p', 'b', 'd', 't'},
+  {'f', 'v', 'w', 'ph'},
+  {'g', 'k', 'c', 'q'},
+  {'s', 'z', 'c'},
+  {'j', 'z'},
+];
+
+/// The first sound of [w], and the rest of it.
+(String, String) _firstSound(String w) =>
+    w.startsWith('ph') ? ('ph', w.substring(2)) : (w.substring(0, 1), w.substring(1));
+
+/// How many edits [a] is from [b] (a letter added, dropped or changed, or
+/// two side by side swapped), where a first sound swapped for one that
+/// sounds alike costs nothing. More than [limit] comes back as limit + 1.
+int _misheardDistance(String a, String b, int limit) {
+  var d = _edits(a, b, limit);
+  if (d == 0) return 0;
+  final (fa, ra) = _firstSound(a);
+  final (fb, rb) = _firstSound(b);
+  if (fa != fb && _alikeStarts.any((g) => g.contains(fa) && g.contains(fb))) {
+    final rest = _edits(ra, rb, limit);
+    if (rest < d) d = rest;
+  }
+  return d;
+}
+
+/// Whether [heard] is [meant] a letter off, as typed or heard: a letter
+/// more or less, or two side by side swapped, in a word of six letters or
+/// more with its first letter right ("chiken", "sandwhich"). A letter
+/// changed is not enough: "kheema" is not kheera.
+bool _letterOff(String heard, String meant) {
+  if (heard.length < 6 || meant.isEmpty || heard[0] != meant[0]) return false;
+  final d = heard.length - meant.length;
+  if (d == 0) {
+    var i = 0;
+    while (i < heard.length && heard[i] == meant[i]) {
+      i++;
+    }
+    return i + 1 < heard.length &&
+        heard[i] == meant[i + 1] &&
+        heard[i + 1] == meant[i] &&
+        heard.substring(i + 2) == meant.substring(i + 2);
+  }
+  if (d.abs() != 1) return false;
+  final (long, short) = d > 0 ? (heard, meant) : (meant, heard);
+  var i = 0;
+  while (i < short.length && long[i] == short[i]) {
+    i++;
+  }
+  return long.substring(i + 1) == short.substring(i);
+}
+
+/// Edits from [a] to [b] (optimal string alignment), capped at [limit] + 1.
+int _edits(String a, String b, int limit) {
+  if ((a.length - b.length).abs() > limit) return limit + 1;
+  final n = a.length, m = b.length;
+  var before = List<int>.filled(m + 1, 0);
+  var last = List<int>.generate(m + 1, (j) => j);
+  for (var i = 1; i <= n; i++) {
+    final row = List<int>.filled(m + 1, 0)..[0] = i;
+    var least = i;
+    for (var j = 1; j <= m; j++) {
+      final same = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1);
+      var v = last[j - 1] + (same ? 0 : 1);
+      if (last[j] + 1 < v) v = last[j] + 1;
+      if (row[j - 1] + 1 < v) v = row[j - 1] + 1;
+      if (i > 1 &&
+          j > 1 &&
+          a.codeUnitAt(i - 1) == b.codeUnitAt(j - 2) &&
+          a.codeUnitAt(i - 2) == b.codeUnitAt(j - 1) &&
+          before[j - 2] + 1 < v) {
+        v = before[j - 2] + 1;
+      }
+      row[j] = v;
+      if (v < least) least = v;
+    }
+    if (least > limit) return limit + 1;
+    before = last;
+    last = row;
+  }
+  return last[m] > limit ? limit + 1 : last[m];
+}
+
+/// The words a food's or an exercise's pattern matches, as far as they can
+/// be listed: "rotis?|chapatt?is?" gives roti, rotis, chapati, chapatti…
+/// What must come before or after a word is left out.
+Iterable<String> _patternWords(String pattern) sync* {
+  for (final s in _spellings(pattern, 0).$1) {
+    for (final w in s.split(RegExp('[^a-z]+'))) {
+      if (w.length >= 4) yield w;
+    }
+  }
+}
+
+/// The spellings [p] matches from [i] to the end of its group, a few dozen
+/// at most, and where the group ends.
+(List<String>, int) _spellings(String p, int i) {
+  const most = 64;
+  final alternatives = <String>[];
+  var seq = [''];
+  while (i < p.length && p[i] != ')') {
+    final ch = p[i];
+    if (ch == '|') {
+      alternatives.addAll(seq);
+      seq = [''];
+      i++;
+      continue;
+    }
+    List<String> atom;
+    if (ch == '(') {
+      if (p.startsWith('(?=', i) || p.startsWith('(?!', i) || p.startsWith('(?<=', i) || p.startsWith('(?<!', i)) {
+        i = _groupEnd(p, i) + 1;
+        continue;
+      }
+      final (inner, end) = _spellings(p, p.startsWith('(?:', i) ? i + 3 : i + 1);
+      atom = inner;
+      i = end + 1;
+    } else if (ch == '[') {
+      final end = p.indexOf(']', i);
+      final body = p.substring(i + 1, end);
+      atom = body.startsWith('^') ? [''] : [for (final c in body.split('')) c == '-' ? ' ' : c];
+      i = end + 1;
+    } else if (ch == r'\') {
+      atom = switch (p[i + 1]) { 'b' || 'B' => [''], 's' => [' '], 'd' => ['1'], final e => [e] };
+      i += 2;
+    } else {
+      atom = ch == '.' ? ['', ' '] : ch == '^' || ch == r'$' ? [''] : [ch];
+      i++;
+    }
+    if (i < p.length) {
+      switch (p[i]) {
+        case '?' || '*':
+          atom = ['', ...atom];
+          i++;
+        case '+':
+          atom = [...atom, for (final a in atom) '$a$a'];
+          i++;
+        case '{':
+          atom = ['', ...atom];
+          i = p.indexOf('}', i) + 1;
+      }
+      if (i < p.length && p[i] == '?') i++;
+    }
+    seq = [for (final s in seq) for (final a in atom) '$s$a'];
+    if (seq.length > most) seq = seq.sublist(0, most);
+  }
+  alternatives.addAll(seq);
+  return (alternatives, i);
+}
+
+/// Where the group that opens at [i] in [p] closes.
+int _groupEnd(String p, int i) {
+  var depth = 0;
+  for (var k = i; k < p.length; k++) {
+    final c = p[k];
+    if (c == r'\') {
+      k++;
+    } else if (c == '[') {
+      k = p.indexOf(']', k);
+    } else if (c == '(') {
+      depth++;
+    } else if (c == ')' && --depth == 0) {
+      return k;
+    }
+  }
+  return p.length - 1;
+}
+
+/// The app's own words a misheard word may become: verbs, amounts, water,
+/// and what you do.
+const _spokenWords = [
+  'drank', 'drink', 'drinking', 'drunk', 'sipped', 'gulped', 'eaten', 'eating', 'consumed', 'snacked', 'munched',
+  'having', 'done', 'jogged', 'walked', 'cycled', 'lifted', 'benched', 'pressed', 'squatted', 'trained', 'completed',
+  'finished', 'went', 'took', 'studied', 'learned', 'learnt', 'revised', 'practised', 'practiced', 'weighed',
+  'weight', 'meditated', 'stretched',
+  'glass', 'glasses', 'bottle', 'bottles', 'cups', 'mugs', 'sips', 'tumbler', 'tumblers', 'litre', 'litres',
+  'scoop', 'scoops', 'plate', 'plates', 'bowl', 'bowls', 'katori', 'katoris', 'slice', 'slices', 'piece', 'pieces',
+  'serving', 'servings', 'spoon', 'spoons', 'handful', 'packet', 'packets', 'sets', 'reps', 'steps', 'rounds',
+  'water', 'waters', 'paani',
+  'workout', 'exercise', 'training', 'session', 'breakfast', 'lunch', 'dinner', 'snack', 'snacks', 'meditation',
+  'reading', 'yoga', 'stretching', 'walking', 'running',
+];
+
+/// Verbs that say a drink, and nothing else: "had" is a meal or a class too.
+const _drinkWords = {'drank', 'drink', 'drinking', 'drunk', 'sipped', 'gulped'};
+
+/// What water comes in, said.
+const _containerWords = {'glass', 'glasses', 'bottle', 'bottles', 'cups', 'mugs', 'sips', 'tumbler', 'tumblers'};
+
+/// Water, said.
+const _waterWords = {'water', 'waters', 'paani', 'pani'};
+
+/// Verbs said of anything, which alone show nothing was heard right.
+const _anyVerbs = {'had', 'have', 'having', 'did', 'done', 'went', 'took', 'finished', 'completed'};
+
+/// Words that say something was eaten or drunk, or which meal it was.
+const _eatingWords = {
+  'ate', 'eat', 'eaten', 'eating', 'eats', 'had', 'have', 'having', 'has', 'drank', 'drink', 'drinking', 'drunk',
+  'sipped', 'gulped', 'snacked', 'munched', 'breakfast', 'brekkie', 'brunch', 'lunch', 'dinner', 'supper', 'snack',
+  'snacks',
+};
+
+/// Words that say something is finished.
+const _doneWords = {'done', 'finished', 'completed', 'complete', 'over'};
+
+/// Whether [w] names a kind of activity: "gym", "meditated", "reading".
+bool _kindWord(String w) => _doneKinds.any((k) => k.words.hasMatch(w));
+
+/// Words never swapped for another: they mean what they say, and some say
+/// a clause is not something done ("want", "tomorrow").
+const _keepAsSaid = {
+  'this', 'that', 'these', 'those', 'with', 'from', 'have', 'been', 'were', 'they', 'them', 'then', 'than', 'what',
+  'when', 'where', 'which', 'while', 'some', 'more', 'much', 'very', 'just', 'also', 'about', 'after', 'before',
+  'again', 'still', 'here', 'there', 'their', 'your', 'yours', 'into', 'over', 'under', 'only', 'even', 'ever',
+  'like', 'well', 'okay', 'yeah', 'sure', 'thanks', 'please', 'today', 'tonight', 'morning', 'evening', 'afternoon',
+  'night', 'week', 'weekend', 'time', 'hour', 'hours', 'minute', 'minutes', 'second', 'seconds', 'need', 'needs',
+  'want', 'wants', 'wanna', 'gonna', 'going', 'should', 'must', 'remind', 'reminder', 'will', 'shall', 'would',
+  'could', 'dont', 'didnt', 'doesnt', 'havent', 'hasnt', 'wont', 'cant', 'cannot', 'never', 'forgot', 'forget',
+  'forgotten', 'remember', 'missed', 'plan', 'planning', 'trying', 'hope', 'hoping', 'tomorrow', 'yesterday',
+  'bought', 'buying', 'shopping', 'groceries', 'recipe', 'goal', 'goals', 'target', 'lose', 'lost', 'losing', 'gain',
+  'gained', 'gaining', 'late', 'later', 'early',
+  // Words of plans: "call Vikram" is never calf raises.
+  'call', 'calls', 'called', 'calling', 'meet', 'meeting', 'meetings', 'schedule', 'scheduled', 'appointment', 'alarm',
+  // Everyday words a letter or two from a food or an exercise: "a nice
+  // lunch" is not rice, "talked for 20 minutes" is not a walk.
+  'nice', 'tasty', 'past', 'break', 'sofa', 'idle', 'dear', 'chat', 'ride', 'roast', 'chinese', 'talk', 'talks',
+  'talked', 'talking', 'work', 'works', 'worked', 'working', 'wait', 'waited', 'waiting', 'park', 'parked', 'parking',
+  'beach', 'hike', 'hiked', 'hiking', 'mowing', 'sketch', 'sketched', 'sketching', 'burning', 'tips',
+  // Asking, not saying it was done: "complete my workout" is not "completed".
+  'complete', 'finish',
+};
+
+/// Words of the built-in foods.
+final _foodWords = <String>{
+  for (final f in foods) ...[..._patternWords(f.pattern), ...f.name.toLowerCase().split(RegExp('[^a-z]+'))],
+}..removeWhere((w) => w.length < 4);
+
+/// Every word the app knows of itself, its own words first, then the
+/// foods, then the exercises.
+final _builtInVocabulary = <String>{
+  ..._spokenWords,
+  ..._foodWords,
+  for (final e in exerciseLibrary) ...[..._patternWords(e.pattern), ...e.name.toLowerCase().split(RegExp('[^a-z]+'))],
+}.where((w) => w.length >= 4).toList();
+
+/// Whether [w] is said of an exercise the library knows: "squats", "cycling".
+bool _exerciseWord(String w) {
+  for (final re in _exerciseRes) {
+    final m = re.matchAsPrefix(w);
+    if (m != null && m.end > 0 && _okTails.contains(w.substring(m.end))) return true;
+  }
+  return false;
+}
+
+/// Reads [text] and returns what to log, and what to plan, in the order
+/// said. Words that aren't understood come back as [UnknownIntent]s; empty
+/// text gives nothing. Plans ([ScheduleIntent]) are read only when the
+/// context knows the time ([VoiceContext.now]).
 List<VoiceIntent> parseUtterance(String text, {VoiceContext context = VoiceContext.empty}) =>
     _Parser(context).parse(text);
 
@@ -961,8 +1799,15 @@ class _Parser {
         // A name with nothing left once tidied (one written in another
         // script) would be found in every clause, so it is left out.
         _acts = [
-          for (final a in ctx.activities)
+          for (final a in {...ctx.activities, for (final p in ctx.plan) p.title})
             if (normalizeSpeech(a) case final key when key.isNotEmpty) (a, key),
+        ],
+        _plan = [
+          for (final p in ctx.plan)
+            if (normalizeSpeech(p.title) case final key when key.isNotEmpty) (p, key),
+          for (final a in ctx.activities)
+            if (!ctx.plan.any((p) => p.title == a))
+              if (normalizeSpeech(a) case final key when key.isNotEmpty) (VoicePlanItem(a), key),
         ],
         _tracks = [
           for (final t in ctx.tracks)
@@ -1005,6 +1850,9 @@ class _Parser {
   /// Your own foods alone.
   final List<(RegExp, Food)> _yourFoods;
   final List<(String, String)> _acts;
+
+  /// Today's activities with what they are, in the plan's order.
+  final List<(VoicePlanItem, String)> _plan;
   final List<(String, String)> _tracks;
 
   /// Your exercises first, then the library with your changes.
@@ -1047,10 +1895,192 @@ class _Parser {
   /// Whether [word] is one of your own foods, as a whole.
   bool _isYourFood(String word) => _yourFoods.any((f) => f.$1.firstMatch(word)?.group(0) == word);
 
-  List<VoiceIntent> parse(String text) {
-    var s = normalizeSpeech(text, isFood: _yourFoods.isEmpty ? null : _isYourFood);
+  /// What [text] says, plans and logs in the order said. With the time
+  /// known, the plan reader finds the plans first, on the words as heard
+  /// (it needs the times and names that tidying takes out), and the words
+  /// around them are read as logs. So "drank 2 glasses of water and remind
+  /// me to call Asha at 6" is water and a plan, and "remind" never makes the
+  /// water a wish. One thing done said twice ("went to the gym and worked
+  /// out") is kept once.
+  List<VoiceIntent> parse(String text) => _doneOnce(_read(text));
+
+  /// [intents] with each thing done kept once, with the minutes said.
+  static List<VoiceIntent> _doneOnce(List<VoiceIntent> intents) {
+    final out = <VoiceIntent>[];
+    for (final i in intents) {
+      if (i is DoneIntent) {
+        final k = out.indexWhere((o) => o is DoneIntent && _sameDone(o, i));
+        if (k >= 0) {
+          final o = out[k] as DoneIntent;
+          out[k] = o.copyWith(minutes: o.minutes ?? i.minutes);
+          continue;
+        }
+      }
+      out.add(i);
+    }
+    return out;
+  }
+
+  /// Whether [a] and [b] are one thing done: the same item in the plan, or
+  /// new ones of one kind ("Gym" and "Workout").
+  static bool _sameDone(DoneIntent a, DoneIntent b) {
+    if (a.planned != b.planned) return false;
+    if (a.activity == b.activity) return true;
+    if (a.planned) return false;
+    final kind = _kindOf(a.activity.toLowerCase())?.$1;
+    return kind != null && kind == _kindOf(b.activity.toLowerCase())?.$1;
+  }
+
+  /// A meal being had: "having lunch at 2".
+  static final _havingRe = RegExp(r'\bhaving (?:my |the |a |an |our )?(?:breakfast|brunch|lunch|dinner|supper|snacks?)\b');
+
+  /// [title] without "Having": "Having lunch with Meera" and "Am having
+  /// lunch with Meera" are "Lunch with Meera".
+  static String _withoutHaving(String title) {
+    final t = title.replaceFirst(
+        RegExp(r"^(?:(?:i|we) ?(?:am|are|'m|'re) |(?:am|are) )?having (?:my |the |a |an |our )?", caseSensitive: false),
+        '');
+    return t.isEmpty ? title : t[0].toUpperCase() + t.substring(1);
+  }
+
+  List<VoiceIntent> _read(String text) {
+    final now = ctx.now;
+    if (now == null) return _logs(text);
+    final out = <VoiceIntent>[];
+    var from = 0;
+    for (final (start, end) in planParts(text)) {
+      if (start < from) continue;
+      final said = text.substring(start, end);
+      final plan = readSpokenPlan(said, now: now);
+      if (plan == null) continue;
+      // Not asked for, and not said to be ahead ("read 20 pages today",
+      // "lunch at 2" at 3), it may be something done: then its words are
+      // read with the logs around them.
+      // "Having dinner at 8" with no day said, said in the three hours after
+      // 8, is the dinner being had. Said before 8 or long after, it is a
+      // plan: "having breakfast with Asha at 8", said in the evening, is
+      // tomorrow's.
+      final having = _havingRe.hasMatch(said.toLowerCase());
+      if (having && !plan.daySaid && plan.timeSaid) {
+        var last = DateTime(now.year, now.month, now.day, plan.start.hour, plan.start.minute);
+        if (last.isAfter(now)) last = DateTime(now.year, now.month, now.day - 1, plan.start.hour, plan.start.minute);
+        if (now.difference(last).inMinutes <= 180) continue;
+      }
+      if (!plan.asked && !plan.ahead && (!plan.start.isAfter(now) || _logs(said).any((i) => i is! UnknownIntent))) {
+        continue;
+      }
+      var intent = ScheduleIntent.of(plan, now);
+      if (having) intent = intent.copyWith(title: _withoutHaving(intent.title));
+      // "On Saturday and Sunday": the same plan on each day said, once.
+      out
+        ..addAll(_logs(_unjoined(text.substring(from, start))))
+        ..add(intent)
+        ..addAll([for (final d in plan.alsoOn) intent.copyWith(start: d)]);
+      from = end;
+    }
+    if (from == 0) return _logs(text);
+    return out..addAll(_logs(_unjoined(text.substring(from))));
+  }
+
+  /// Why something was eaten or done: "to hit my protein target".
+  static final _forTargetRe =
+      RegExp(r'\bto (?:hit|reach|meet|complete|cross|achieve|finish|make) (?:my |the )?(?:[a-z]+ ){0,2}(?:target|goal)s?\b');
+
+  /// A target reached by what follows: "reached my step goal with a 5 km walk".
+  static final _reachedTargetRe =
+      RegExp(r'^(?:i )?(?:reached|hit|met|crossed|completed|achieved) (?:my |the )?(?:[a-z]+ ){0,2}(?:target|goal)s? (?:with|by)\b');
+
+  /// A target's amount said after a log, which logs nothing: "my target
+  /// was 4" in "drank 3 litres of water today my target was 4".
+  static final _targetSaidAfterRe = RegExp(r'(?<=\S)\s+(?:my|the|our) (?:[a-z]+ ){0,2}(?:target|goal)s? '
+      r'(?:is|was|are|were|of) \d+(?:\.\d+)?(?: [a-z]+){0,3}(?=\s*(?:,|$))');
+
+  /// Where a target said after a log begins.
+  static final _targetAfterRe = RegExp(r'(?<=\S)\s+(?=(?:my|the|our) (?:[a-z]+ ){0,2}(?:target|goal)s?\b)');
+
+  /// Two times said after something done: "studied DSA from 9 to 11",
+  /// "practised Go from 7 to 8:30 pm". Without "from", only at the end
+  /// ("studied 7 to 9 tonight"), so "read 2 to 3 chapters" is a count, and
+  /// never after what is counted ("solved questions 1 to 10", "questions
+  /// from 1 to 10") unless am or pm or a part of the day is said with them
+  /// ("studied 2 chapters 7 to 9 tonight").
+  static final _spanTimesRe = RegExp(r'\b(from )?(\d{1,2})(?:[:.](\d{2}))?(?:\s?([ap])\.?\s?m\b\.?)? (?:to|till|until) '
+      r'(\d{1,2})(?:[:.](\d{2}))?(?:\s?([ap])\.?\s?m\b\.?)?(?![\w:])', caseSensitive: false);
+  static final _spanVerbRe = RegExp(r'\b(?:studied|study|studying|practised|practiced|practising|practicing|revised|'
+      r'revising|learnt|learned|coded|solved|was|were|played|trained)\b', caseSensitive: false);
+  static final _spanEndRe = RegExp(r'^\s*(?:$|[,.!?]|(?:and|then|tonight|today|this|in the|at night|yesterday)\b)',
+      caseSensitive: false);
+
+  /// Words that count what comes after them: "questions 1 to 10".
+  static final _spanCountRe = RegExp(r'\b(?:pages?|chapters?|episodes?|questions?|qs|problems?|sums?|exercises?|'
+      r'topics?|songs?|videos?|rounds?|sets?|reps?|units?|modules?|levels?|slides?|verses?|poems?|tables?|sections?|'
+      r'parts?|numbers?|lessons?|lectures?|lines?|shlokas?)\s*$', caseSensitive: false);
+
+  /// A part of the day said right after two times: "7 to 9 tonight".
+  static final _partAfterRe = RegExp(
+      r'^\s*(?:tonight|at night|(?:in|during) the (?:morning|afternoon|evening|night)|this (?:morning|afternoon|evening)|'
+      r'(?:today |yesterday )?(?:morning|afternoon|evening|night)|subah|sham|shaam|raat|dopahar|sakali|sandhyakali|'
+      r'ratri)\b',
+      caseSensitive: false);
+
+  /// Whether [hour] can be in [part], a part of the day said after it: "7
+  /// to 9 tonight" can be times, "topics 1 to 4 tonight" can't.
+  static bool _inPart(int hour, String? part) {
+    if (part == null) return false;
+    if (RegExp('afternoon|dopahar', caseSensitive: false).hasMatch(part)) return hour == 12 || (hour >= 1 && hour <= 5);
+    return hour >= 4 && hour <= 12;
+  }
+
+  /// [text] with two times after something done said as how long it took:
+  /// "studied DSA from 9 to 11" is "studied DSA for 120 minutes".
+  static String _spanSaid(String text) => text.replaceAllMapped(_spanTimesRe, (m) {
+        final before = text.substring(0, m.start);
+        if (!_spanVerbRe.hasMatch(before)) return m[0]!;
+        if (m[1] == null && !_spanEndRe.hasMatch(text.substring(m.end))) return m[0]!;
+        if (m[4] == null && m[7] == null && _spanCountRe.hasMatch(before) &&
+            !_inPart(int.parse(m[2]!), _partAfterRe.firstMatch(text.substring(m.end))?[0])) {
+          return m[0]!;
+        }
+        final h1 = int.parse(m[2]!), h2 = int.parse(m[5]!);
+        if (h1 > 23 || h2 > 23) return m[0]!;
+        final ap1 = m[4]?.toLowerCase() ?? m[7]?.toLowerCase(), ap2 = m[7]?.toLowerCase() ?? m[4]?.toLowerCase();
+        int at(int h, String? min, String? ap) =>
+            (ap == null ? h : (h % 12) + (ap == 'p' ? 12 : 0)) * 60 + int.parse(min ?? '0');
+        var span = at(h2, m[6], ap2) - at(h1, m[3], ap1);
+        // With no am or pm said, the hours are within one half of the day.
+        if (ap1 == null) span %= 720;
+        if (span <= 0) span += 1440;
+        if (span <= 0 || span > 720) return m[0]!;
+        return 'for $span minutes';
+      });
+
+  /// How long, said alone: "45 min", "for 1 hour".
+  static final _bareTimeRe = RegExp(r'^(?:for |in )?(\d+(?:\.\d+)?) (min|hour)$');
+
+  /// Words and marks that joined a log to a plan, at either end of it.
+  static final _joins = RegExp(r'^(?:[\s,.;:!?]|\b(?:and|then|also|plus|but|so)\b)+|'
+      r'(?:[\s,.;:!?]|\b(?:and|then|also|plus|but|so)\b)+$', caseSensitive: false);
+
+  /// [s] without what joined it to a plan: "drank water and " is "drank water".
+  static String _unjoined(String s) => s.replaceAll(_joins, '');
+
+  /// What [text] says to log, in the order said.
+  List<VoiceIntent> _logs(String text) {
+    _raw = text;
+    var s = normalizeSpeech(_spanSaid(text), isFood: _yourFoods.isEmpty ? null : _isYourFood);
     if (s.isEmpty) return const [];
     if (_question.hasMatch(s)) return [UnknownIntent(s)];
+    // "Chest and triceps done" is one session; "to hit my protein target"
+    // says why; a target's amount said after a log ("drank 3 litres my
+    // target was 4") logs nothing, and other words of a target are a
+    // clause of their own.
+    s = _collapse(s
+        .replaceAllMapped(_bodyPartsJoined, (m) => '${m[1]} ')
+        .replaceAll(_forTargetRe, ' ')
+        .replaceFirst(_reachedTargetRe, '')
+        .replaceAll(_targetSaidAfterRe, '')
+        .replaceAll(_targetAfterRe, ' , '));
+    if (s.isEmpty) return const [];
 
     // Names from your day that contain "and" or a comma stay whole.
     final kept = <String>[];
@@ -1071,24 +2101,14 @@ class _Parser {
 
     final out = <VoiceIntent>[];
     final guessedMinutes = <StudyIntent>{};
-    _Prev? prev;
-    for (final raw in clauses) {
-      final c = _collapse(raw.replaceFirst(RegExp(r'^(?:(?:and|then|also|plus|so|well|just|like)\s+)+'), ''));
-      if (c.isEmpty || c.split(' ').every(_quiet.contains)) continue;
-      _amends = false;
-      final (intent, next) = _clause(c, prev);
-      prev = next;
-      if (intent == null) continue;
-      if (_amends && out.isNotEmpty && out.last is WorkoutIntent) {
-        out[out.length - 1] = intent;
-        continue;
-      }
 
-      // Join what belongs together: items of one meal, a topic and its time.
+    /// Adds [intent] (said in clause [c]), joining what belongs together:
+    /// items of one meal, a topic and its time, words not understood.
+    void add(VoiceIntent intent, String c) {
       final last = out.isEmpty ? null : out.last;
       if (intent is MealIntent && last is MealIntent && (intent.slot == null || last.slot == null || intent.slot == last.slot)) {
         out[out.length - 1] = MealIntent([...last.items, ...intent.items], slot: last.slot ?? intent.slot);
-        continue;
+        return;
       }
       if (intent is StudyIntent && last is StudyIntent && guessedMinutes.contains(last)) {
         final topic = [?last.topic, ?intent.topic].join(' and ');
@@ -1100,30 +2120,141 @@ class _Parser {
         );
         out[out.length - 1] = joined;
         if (guessedMinutes.contains(intent)) guessedMinutes.add(joined);
-        continue;
+        return;
+      }
+      // "Workout completed, 45 minutes": how long, said after something done.
+      if (intent is UnknownIntent && last is DoneIntent && last.minutes == null) {
+        if (_bareTimeRe.firstMatch(intent.text) case final m?) {
+          final n = double.parse(m[1]!) * (m[2] == 'hour' ? 60 : 1);
+          if (n > 0 && n <= 720) {
+            out[out.length - 1] = last.copyWith(minutes: n.round());
+            return;
+          }
+        }
       }
       if (intent is UnknownIntent && last is UnknownIntent) {
         out[out.length - 1] = UnknownIntent('${last.text}, ${intent.text}');
-        continue;
+        return;
       }
       if (intent is StudyIntent && !_durationRe.hasMatch(c)) guessedMinutes.add(intent);
       out.add(intent);
     }
+
+    _Prev? prev;
+    // A mealtime said on its own ("for lunch i"), for the meal said next.
+    ({String text, String slot})? slotAhead;
+    // A mealtime held for a meal that never came is read as it was said,
+    // after [before]: "breakfast" in "breakfast and lunch done" is done too.
+    void readHeld(_Prev? before) {
+      final held = slotAhead;
+      if (held == null) return;
+      slotAhead = null;
+      final amends = _amends;
+      final (intent, _) = _clause(held.text, before);
+      _amends = amends;
+      add(intent ?? UnknownIntent(held.text), held.text);
+    }
+
+    for (final raw in clauses) {
+      var c = _collapse(raw.replaceFirst(RegExp(r'^(?:(?:and|then|also|plus|so|well|just|like)\s+)+'), ''));
+      if (c.isEmpty || c.split(' ').every(_quiet.contains) || _saidAll.hasMatch(c)) continue;
+      if (_slotAlone(c) case final slot?) {
+        // After "had breakfast", "and lunch" alone is done too.
+        if (prev?.kind == _Kind.done && _bareSlotRe.hasMatch(c)) {
+          final (intent, next) = _clause(c, prev);
+          if (intent is DoneIntent) {
+            readHeld(prev);
+            prev = next;
+            add(intent, c);
+            continue;
+          }
+        }
+        readHeld(prev);
+        slotAhead = (text: c, slot: slot);
+        continue;
+      }
+      _amends = false;
+      var (intent, next) = _clause(c, prev);
+      // Words the phone may have misheard get a second reading.
+      if (_weak(intent, c) && !_blocked(c, prev)) {
+        if (_secondChance(c, intent, prev) case (final better, final after, final fixed)) {
+          (intent, next, c) = (better, after, fixed);
+        }
+      }
+      prev = next;
+      if (intent == null) continue;
+      if (slotAhead case final held?) {
+        // The meal said next gets the mealtime. Before words not understood
+        // it stays with them, to fix together; before something done it is
+        // read as done too; before a drink or a workout it adds nothing.
+        if (intent case final MealIntent m when m.slot == null) {
+          intent = m.withSlot(held.slot);
+        } else if (intent is UnknownIntent) {
+          add(UnknownIntent(held.text), held.text);
+        } else if (intent is DoneIntent) {
+          readHeld(const _Prev(_Kind.done));
+        }
+        slotAhead = null;
+      }
+      if (_amends && out.isNotEmpty && out.last is WorkoutIntent) {
+        out[out.length - 1] = intent;
+        continue;
+      }
+      add(intent, c);
+    }
+    readHeld(prev);
     return out;
   }
+
+  /// A mealtime said on its own, before the meal: "for lunch" in "for lunch
+  /// I had rice and dal", "at dinner I had 2 rotis", "for lunch I've had…",
+  /// "after my workout I had…".
+  static final _slotAloneRe = RegExp(r'^(?:(?:for|at|in|during|with)\s+)?(?:(?:my|the|a)\s+)?(breakfast|brekkie|lunch|'
+      r'dinner|supper|evening snacks?|snacks?|post workout|pre workout|after (?:my |the )?(?:workout|gym|training)|'
+      r'before (?:my |the )?(?:workout|gym))(?:\s+(?:i|we|me)(?:\s+(?:have|just|already|also|then))*)?$');
+
+  /// A mealtime said bare, with nothing before or after it: "lunch" in
+  /// "had breakfast and lunch".
+  static final _bareSlotRe = RegExp(r'^(?:(?:my|the)\s+)?(?:breakfast|brekkie|lunch|dinner|supper|evening snacks?|'
+      r'snacks?)$');
+
+  /// The slot [c] names when it says nothing but a mealtime, else null.
+  static String? _slotAlone(String c) {
+    final m = _slotAloneRe.firstMatch(c);
+    return m == null ? null : _slotName(m[1]!);
+  }
+
+  /// A plan or a wish ("need to drink more water"), or the words after one
+  /// or after an errand ("pick up milk and eggs"): never logged, nor read
+  /// again.
+  bool _blocked(String c, _Prev? prev) =>
+      _notALog.hasMatch(_masked(c)) ||
+      _habitSaid.hasMatch(_masked(c).trim()) ||
+      (prev?.kind == _Kind.ignored && !_ownVerb.hasMatch(c)) ||
+      (prev?.kind == _Kind.errand && !_ownVerb.hasMatch(c) && !_notFetched.hasMatch(c));
 
   /// One clause: what it says, and what the next clause may carry on from.
   (VoiceIntent?, _Prev?) _clause(String c, _Prev? prev) {
     const ignored = _Prev(_Kind.ignored);
-    if (_notALog.hasMatch(_masked(c))) return (UnknownIntent(c), ignored);
-    if (prev?.kind == _Kind.ignored && !_ownVerb.hasMatch(c)) return (UnknownIntent(c), ignored);
+    if (_blocked(c, prev)) return (UnknownIntent(c), ignored);
 
     // "Done with gym", "meditation done", "went for my walk".
     final target = _doneTarget(c);
     if (target != null) {
-      final title = _matchActivity(target);
+      final title = _matchActivity(target) ?? _matchKind(target, c);
       if (title != null) return (DoneIntent(title), const _Prev(_Kind.done));
+      final added = _unplanned(target, c);
+      if (added != null) return (added, const _Prev(_Kind.done));
       if (RegExp(r'\d').hasMatch(target)) c = target;
+    }
+
+    // An errand ("pick up milk", "paid the milk bill") is never something
+    // eaten or drunk, nor are the words after it; done, it may still tick
+    // off one of today's activities ("returned the books").
+    if (_errandSaid.hasMatch(_masked(c).trim())) {
+      final title = _pastStart.hasMatch(c) ? _matchActivity(c, whole: true) : null;
+      if (title != null) return (DoneIntent(title), const _Prev(_Kind.done));
+      return (UnknownIntent(c), const _Prev(_Kind.errand));
     }
 
     // "Did 3 sets of squats, 80 kg": a weight said right after an exercise
@@ -1148,7 +2279,9 @@ class _Parser {
     final water = _water(c);
     if (water != null) return (WaterIntent(water), const _Prev(_Kind.water));
     // Water, but more than one drink: not understood, and never a meal.
-    if (_waterWord.hasMatch(c) && !_foodsIn(c) && !_knownIn(c)) return (UnknownIntent(c), null);
+    if (_waterWord.hasMatch(c.replaceAll(_waterThingRe, ' ')) && !_foodsIn(c) && !_knownIn(c)) {
+      return (UnknownIntent(c), null);
+    }
 
     final study = _study(c);
     if (study != null) return (study, _Prev(_Kind.study, study: study));
@@ -1157,7 +2290,10 @@ class _Parser {
     if (workout != null) return (workout, _Prev(_Kind.workout, workout: workout));
 
     final eat = _eatVerb.hasMatch(c);
-    final meal = _meal(c, eat: eat || (prev?.kind == _Kind.meal && prev!.eat));
+    // "Ate an apple and meditated for 15 minutes", "ate 2 eggs and called
+    // Asha": something done after a meal is not more of it.
+    final carries = prev?.kind == _Kind.meal && prev!.eat && !_pastStart.hasMatch(c);
+    final meal = _meal(c, eat: eat || carries);
     if (meal != null) return (meal, _Prev(_Kind.meal, eat: eat || (prev?.eat ?? false)));
 
     // Nothing of its own: carry on from the clause before.
@@ -1174,17 +2310,22 @@ class _Parser {
           return (s, _Prev(_Kind.study, study: s));
         }
       case _Kind.done:
-        final title = _matchActivity(c);
+        final title = _matchActivity(c) ?? _matchKind(c);
         if (title != null) return (DoneIntent(title), prev);
+        final added = _unplanned(c, c);
+        if (added != null) return (added, prev);
       default:
         break;
     }
 
     // "Meditated for 10 minutes", "walked the dog": something done that
-    // names one of today's activities.
+    // names one of today's activities, or is like one ("did my yoga" for
+    // "Mobility & stretch"), or is new today ("meditated" with no such plan).
     if (_pastStart.hasMatch(c)) {
-      final title = _matchActivity(c, whole: true);
+      final title = _matchActivity(c, whole: true) ?? _matchKind(c);
       if (title != null) return (DoneIntent(title), const _Prev(_Kind.done));
+      final added = _unplanned(c, c);
+      if (added != null) return (added, const _Prev(_Kind.done));
     }
     return (UnknownIntent(c), null);
   }
@@ -1199,20 +2340,315 @@ class _Parser {
     return s;
   }
 
+  // ---- Second readings ----
+
+  /// Every word a misheard one may become: the app's own, then the words of
+  /// your day and your lists (and the water sizes' names).
+  late final List<String> _vocabulary = <String>{
+    ..._builtInVocabulary,
+    for (final n in [..._names, for (final (key, _, _) in _sizes) key])
+      for (final w in n.split(' '))
+        if (w.length >= 4 && !_digits.hasMatch(w)) w,
+  }.toList();
+
+  late final Set<String> _vocabularySet = _vocabulary.toSet();
+
+  /// The words of the names from your day, short ones too ("dsa", "gym").
+  late final Set<String> _nameWords = {
+    for (final n in _names)
+      for (final w in n.split(' ')) w,
+  };
+
+  /// Whether [i] from clause [c] may come from words the phone misheard:
+  /// nothing understood, a meal of nothing the food list knows ("2 glasses
+  /// of waiter"), or water with no amount found ("a bottel of water").
+  bool _weak(VoiceIntent? i, String c) => switch (i) {
+        UnknownIntent() || null => true,
+        MealIntent(:final items) => !items.any((x) => x.estimated),
+        WaterIntent() => _waterMl(c) == null,
+        _ => false,
+      };
+
+  /// [c] read again with misheard words put right, when that makes sense of
+  /// it where [first] did not: what it says then, what the next clause may
+  /// carry on from, and the clause as read. Null keeps [first].
+  (VoiceIntent, _Prev?, String)? _secondChance(String c, VoiceIntent? first, _Prev? prev) {
+    // Water said without an amount only has its amount put right.
+    final amountOnly = first is WaterIntent;
+    final fixed =
+        _misheardFixed(c, amountOnly: amountOnly, meal: first is MealIntent, afterMeal: prev?.kind == _Kind.meal);
+    if (fixed == null || fixed.text == c) return null;
+    _amends = false;
+    final (intent, next) = _clause(fixed.text, prev);
+    // What it becomes must come from a word put right: "drank" or "water"
+    // for water, a food for a meal, an exercise for a workout.
+    final to = fixed.swapped;
+    final ok = switch (intent) {
+      WaterIntent() =>
+        to.any((w) => _drinkWords.contains(w) || _containerWords.contains(w) || _waterWords.contains(w)) &&
+            (!amountOnly || _waterMl(fixed.text) != null),
+      _ when amountOnly => false,
+      // A meal of words the food list doesn't know becomes water, or a meal
+      // it knows when a food's own name was said a little wrong ("chiken")
+      // and every other word of it is a food too: "fafda jalebi" stays as
+      // said. Anything else becomes a meal only when eating was said.
+      MealIntent(:final items) => items.any((i) => i.estimated) &&
+          (first is MealIntent ? fixed.foodsOnly && _allFood(fixed.text) : fixed.eating),
+      // A workout needs a verb of one or sets, reps or km said as heard: "was
+      // working for 2 hours" is not a walk.
+      WorkoutIntent() =>
+        first is! MealIntent && to.any(_exerciseWord) && (_workoutVerb.hasMatch(c) || _counted(c)),
+      DoneIntent() => first is! MealIntent && to.any((w) => _doneWords.contains(w) || _kindWord(w)),
+      // A weigh-in or study hangs on numbers and words said plainly.
+      _ => false,
+    };
+    return ok ? (intent!, next, fixed.text) : null;
+  }
+
+  /// Whether [c] says sets, reps, rounds, a weight or km.
+  static bool _counted(String c) => _strongMetric.hasMatch(c) || _kmRe.hasMatch(c);
+
+  /// Whether [c] says nothing but foods, how much, eating and a mealtime.
+  bool _allFood(String c) {
+    var t = ' $c ';
+    if (_slotRe.firstMatch(t) case final m?) t = t.replaceRange(m.start, m.end, ' ');
+    return _onlyFood(t);
+  }
+
+  /// [c] with each word the app doesn't know swapped for the nearest one it
+  /// does, as said ("prank 2 glasses of walter" → "drank 2 glasses of
+  /// water"); null when nothing is swapped, or too much would be. With
+  /// [amountOnly], only what water comes in is put right; [meal] tells that
+  /// [c] was read as a meal, and [afterMeal] that the clause before it was.
+  /// [swapped] lists the words put in; [foodsOnly] tells whether every swap
+  /// was a food's name said a little wrong, and [eating] whether a word left
+  /// as heard says eating or drinking ("had", "lunch").
+  ({String text, List<String> swapped, bool foodsOnly, bool eating})? _misheardFixed(String c,
+      {bool amountOnly = false, bool meal = false, bool afterMeal = false}) {
+    final words = c.split(' ');
+    if (words.length > 12) return null;
+    final fixes = <int, String>{};
+    for (final (i, w) in words.indexed) {
+      if (w.length < 4 || _digits.hasMatch(w) || _knownWord(w)) continue;
+      final to = _nearest(w);
+      if (to == null || (amountOnly && !_containerWords.contains(to))) continue;
+      fixes[i] = to;
+    }
+    // What a swap needs around it is checked on the words as swapped, and
+    // dropping one swap can take away what another needed.
+    final counted = _counted(c);
+    for (var round = 0; round < 3 && fixes.isNotEmpty; round++) {
+      final now = [for (final (i, w) in words.indexed) fixes[i] ?? w];
+      final misfits = [
+        for (final MapEntry(key: i, value: to) in fixes.entries)
+          if (!_fits(words[i], to, i, now, counted: counted, afterMeal: afterMeal)) i,
+      ];
+      if (misfits.isEmpty) break;
+      misfits.forEach(fixes.remove);
+    }
+    if (fixes.isEmpty || fixes.length > 3) return null;
+    final foodsOnly = fixes.entries.every((e) => words[e.key].length >= 5 && _isFoodWord(e.value));
+    final eating = words.indexed.any((e) => !fixes.containsKey(e.$1) && _eatingWords.contains(e.$2));
+    // Something said must stand as heard: a number, or a word the app knows,
+    // or for a meal, the eating ("ate a sandwhich").
+    final anchored = words.indexed.any((e) => !fixes.containsKey(e.$1) && _content(e.$2));
+    if (!anchored && !(meal && foodsOnly && eating)) return null;
+    final text = [for (final (i, w) in words.indexed) fixes[i] ?? w].join(' ');
+    return (
+      text: normalizeSpeech(text, isFood: _yourFoods.isEmpty ? null : _isYourFood),
+      swapped: fixes.values.toList(),
+      foodsOnly: foodsOnly,
+      eating: eating,
+    );
+  }
+
+  /// The word [w] was most likely meant to be, or null: one edit away for a
+  /// word of up to six letters, two for a longer one, a sound-alike first
+  /// sound free. The nearest wins; then one with the same first letter;
+  /// then the closest in length; then the app's own words before others.
+  String? _nearest(String w) {
+    final limit = w.length >= 7 ? 2 : 1;
+    String? best;
+    var bestRank = 1 << 40;
+    for (final (k, t) in _vocabulary.indexed) {
+      if ((t.length - w.length).abs() > limit) continue;
+      final d = _misheardDistance(w, t, limit);
+      if (d > limit) continue;
+      final rank = ((d * 2 + (t[0] == w[0] ? 0 : 1)) * 4 + (t.length - w.length).abs()) * 1000000 + k;
+      if (rank < bestRank) {
+        best = t;
+        bestRank = rank;
+      }
+    }
+    return best;
+  }
+
+  /// Whether [heard] may become [to] at [i] in [words], as swapped. Water
+  /// only after a drink or "a glass of"; a glass only near water or a drink,
+  /// so "had 2 classes" stays classes. A food only where a food goes, and
+  /// only for a long word a letter off ("chiken", "sandwhich"), so "a nice
+  /// lunch" never becomes rice. An exercise or a kind of activity only with
+  /// the same first letter ("squads", "medicated"), or with sets, reps or
+  /// km said ("valked 5 km"), so "talked" never becomes walked. [counted]
+  /// tells that sets, reps or km were said; [afterMeal] that the clause
+  /// before was a meal.
+  bool _fits(String heard, String to, int i, List<String> words, {bool counted = false, bool afterMeal = false}) {
+    if (_waterWords.contains(to)) {
+      return words.any(_drinkWords.contains) ||
+          (i >= 2 && words[i - 1] == 'of' && _containerWords.contains(words[i - 2]));
+    }
+    if (_containerWords.contains(to)) {
+      return words.any((w) => _drinkWords.contains(w) || _waterWords.contains(w));
+    }
+    if (_drinkWords.contains(to)) return true;
+    if (_isFoodWord(to)) return _letterOff(heard, to) && _foodGoes(i, words, afterMeal: afterMeal);
+    if (_exerciseWord(to) || _kindWord(to)) return heard[0] == to[0] || counted;
+    return true;
+  }
+
+  /// Words a food comes right after: "ate", "had", "of".
+  static const _foodLeads = {
+    'ate', 'eat', 'eaten', 'eating', 'eats', 'had', 'have', 'having', 'has', 'drank', 'drink', 'drinking', 'drunk',
+    'sipped', 'gulped', 'snacked', 'munched', 'consumed', 'of',
+  };
+
+  /// Words that may stand between those and the food: "ate a big …".
+  static const _foodFills = {'a', 'an', 'some', 'more', 'another', 'my', 'the', 'extra', 'little', 'small', 'big'};
+
+  /// Whether a food goes at [i] in [words]: after a verb of eating, a
+  /// number or "of" ("ate chiken", "2 chapatis", "a plate of rice"), with up
+  /// to two words such as "a" or "some" between ("ate a sandwhich"), or
+  /// after another food ("rice with chiken"). First in a clause only when
+  /// the clause before was a meal ([afterMeal]).
+  bool _foodGoes(int i, List<String> words, {bool afterMeal = false}) {
+    var j = i - 1;
+    while (j >= 0 && j >= i - 2 && _foodFills.contains(words[j])) {
+      j--;
+    }
+    if (j < 0) return afterMeal;
+    final lead = words[j];
+    if (_foodLeads.contains(lead) || _digits.hasMatch(lead)) return true;
+    if (j < i - 1) return false;
+    if (const {'and', 'with', 'plus', 'or'}.contains(lead)) return j > 0 && _isFoodWord(words[j - 1]);
+    return _isFoodWord(lead);
+  }
+
+  /// A word the app knows, which is never swapped for another.
+  bool _knownWord(String w) =>
+      _keepAsSaid.contains(w) ||
+      _quiet.contains(w) ||
+      _nameStop.contains(w) ||
+      _vocabularySet.contains(w) ||
+      _nameWords.contains(w) ||
+      _anyFood.hasMatch(w) ||
+      _isYourFood(w) ||
+      _exerciseWord(w);
+
+  /// Whether [w] is a food, built in or yours.
+  bool _isFoodWord(String w) => _foodWords.contains(w) || _anyFood.hasMatch(w) || _isYourFood(w);
+
+  /// A word that says something on its own: a number or an amount, a food,
+  /// an exercise, water, one of your names. "Had" or "did" alone does not.
+  bool _content(String w) =>
+      _digits.hasMatch(w) ||
+      const {'ml', 'kg', 'km', 'min', 'sec', 'hour', 'litre', 'g'}.contains(w) ||
+      (!_anyVerbs.contains(w) && (_vocabularySet.contains(w) || _nameWords.contains(w))) ||
+      _isFoodWord(w) ||
+      _exerciseWord(w) ||
+      _kindWord(w);
+
   // ---- Done ----
 
   static final _donePatterns = [
     RegExp(r'^(?:i )?(?:(?:am|have|just|already|all) )*(?:done|finished|completed|complete|through) (?:with )?(.+)$'),
     RegExp(r'^(?:mark|tick|check|cross)(?: off)? (.+?)(?: as)?(?: (?:done|complete|completed|finished))?(?: off)?$'),
-    RegExp(r'^(.+?) (?:(?:is|was|has been|got|all) )?(?:done|finished|completed|complete|over)$'),
+    // "Gym ho gaya" (Hindi) and "gym zala" (Marathi) say it is done too, and
+    // so does "gym done for today", "meditation completed 20 minutes",
+    // "workout finished in 45 minutes" or "lunch done at 2".
+    RegExp(r'^(.+?) (?:(?:is|was|has been|got|all) )?(?:done|finished|completed|complete|over|ho gaya|ho gayi|'
+        r'ho gaye|ho gya|ho gyi|zala|jhala)(?: for(?: the day)?| (?:for |in )?\d+(?:\.\d+)? (?:min|hour|sec)|'
+        r' (?:at|around|by) \d+(?:\.\d+)?)?$'),
     RegExp(r'^(?:i )?(?:did|have done) (?:my|the) (.+)$'),
     RegExp(r'^(?:i )?went (?:to|for) (?:my |the |a )?(.+)$'),
-    RegExp(r'^(?:i )?had (?:my )?(breakfast|lunch|dinner|supper|snacks?)$'),
     RegExp(r'^(?:i )?(?:(?:have|just|already) )*(?:took|taken) (.+)$'),
     RegExp(r'^(?:i )?(?:(?:have|just|already) )*had (?:my|the) (.+)$'),
   ];
 
+  /// A meal eaten, with how it was or when, where and with whom: "had
+  /// lunch", "had a late lunch", "had lunch at 2", "ate dinner with Asha",
+  /// "had lunch in office". Food named after it ("had lunch with dal") makes
+  /// it a meal to log instead.
+  static final _mealDoneRe = RegExp(r'^(?:i |we )?(?:(?:have|just|already|also) )*(?:had|ate|eaten|having) '
+      r'(?:(?:my|the|a|an|our|heavy|late|early|light|quick|big|small|proper|full|simple|healthy) )*'
+      r'(breakfast|lunch|dinner|supper|snacks?)((?: \S+){0,6})$');
+
+  /// What may come after a meal eaten (see [_mealDoneRe]): when, where,
+  /// with whom, or how.
+  static final _mealTailRe = RegExp(r'^(?:at|around|by|before|after|in|with|late|early|outside|out|together|alone|now|'
+      r'already|on time|properly|today)\b');
+
+  /// A clock time after a meal: "at 2", "by 1:30".
+  static final _mealTimeRe = RegExp(r'\b(?:at|around|by|after)\s+(\d{1,2})(?:[:.](\d{2}))?\b');
+
+  /// The same in the words as said, where "at 8:30 pm" is still whole: the
+  /// meal, the hour, the minutes and am or pm.
+  static final _saidMealTimeRe = RegExp(
+      r'\b(breakfast|brunch|lunch|dinner|supper|snacks?)\b[^,.;!?]*?\b(?:at|around|by|after)\s+(\d{1,2})'
+      r'(?:[:.](\d{2}))?(?:\s*([ap])\.?\s?m\b)?',
+      caseSensitive: false);
+
+  /// The words being read for logs, as said.
+  String _raw = '';
+
+  /// Whether [meal], at the clock time said with it, is not being had now:
+  /// still to come ("having lunch at 2", said at 10) or long gone ("having
+  /// breakfast at 8", said at 10 PM). Breakfast is in the morning, lunch at
+  /// 12 to 5 in the afternoon, dinner in the evening, unless am or pm is
+  /// said.
+  bool _mealNotNow(String meal, String tail) {
+    int? h, min;
+    String? ap;
+    if (_mealTimeRe.firstMatch(tail) case final t?) {
+      h = int.parse(t[1]!);
+      min = int.parse(t[2] ?? '0');
+    } else {
+      for (final t in _saidMealTimeRe.allMatches(_raw)) {
+        if (t[1]!.toLowerCase().substring(0, 4) != meal.substring(0, 4)) continue;
+        h = int.parse(t[2]!);
+        min = int.parse(t[3] ?? '0');
+        ap = t[4]?.toLowerCase();
+        break;
+      }
+    }
+    if (h == null || min == null) return false;
+    final now = ctx.now;
+    if (now == null) return true;
+    final h12 = h % 12;
+    final pm = ap != null
+        ? ap == 'p'
+        : switch (meal) {
+            'breakfast' => false,
+            'lunch' => h12 <= 5,
+            'dinner' || 'supper' => true,
+            _ => h12 <= 8,
+          };
+    final hour = ap == null && h12 == 0 && !pm ? 12 : h12 + (pm ? 12 : 0);
+    final ago = now.hour * 60 + now.minute - (hour * 60 + min);
+    return ago < 0 || ago > 180;
+  }
+
   String? _doneTarget(String c) {
+    if (_mealDoneRe.firstMatch(c) case final m?) {
+      final tail = m[2]!.trim();
+      // "Having lunch at 2", said before 2 or long after, is not being had:
+      // not done.
+      final ahead = c.contains('having') && _mealNotNow(m[1]!, tail);
+      if (!ahead &&
+          (tail.isEmpty ||
+              (_mealTailRe.hasMatch(tail) && !_foodsIn(tail) && !_knownIn(tail) && !_ownVerb.hasMatch(tail)))) {
+        return m[1]!;
+      }
+    }
     for (final re in _donePatterns) {
       final m = re.firstMatch(c);
       if (m == null) continue;
@@ -1246,6 +2682,67 @@ class _Parser {
     return best;
   }
 
+  /// The kind of activity [spoken] is about, with the words that said it,
+  /// when it says nothing else that matters: "my gym session", "meditated
+  /// for 10 minutes", but not "walked the dog". [c] is the whole clause, for
+  /// the doing a thing needs ("finished" for "the book").
+  static (_DoneKind, String)? _kindOf(String spoken, [String? c]) {
+    for (final kind in _doneKinds) {
+      final m = kind.words.firstMatch(spoken);
+      if (m == null) continue;
+      if ((kind.things?.hasMatch(m[0]!) ?? false) && !kind.doing!.hasMatch(c ?? spoken)) continue;
+      final rest =
+          _collapse(spoken.replaceAll(kind.words, ' ').replaceAll(_durationRe, ' ').replaceAll(_kindNoise, ' '));
+      if (rest.isEmpty) return (kind, m[0]!);
+    }
+    return null;
+  }
+
+  /// One of today's activities that is what [spoken] says by its kind, for
+  /// "workout done" with "Strength training" planned: by its icon, else by
+  /// words in its title. A category alone is not enough ("Read 20 pages" is
+  /// focus too); it only settles a tie. The first in the plan wins the rest.
+  /// [c] is the whole clause.
+  String? _matchKind(String spoken, [String? c]) {
+    final (kind, _) = _kindOf(spoken, c) ?? (null, '');
+    if (kind == null) return null;
+    String? best;
+    var bestScore = 1;
+    for (final (item, key) in _plan) {
+      var score = kind.icons.contains(item.iconKey) ? 4 : kind.titleWords.hasMatch(key) ? 2 : 0;
+      if (score == 0) continue;
+      if (kind.category != null && item.category == kind.category) score++;
+      if (score > bestScore) {
+        best = item.title;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  /// Something done that today's plan has nothing like, as a new item for
+  /// today: "gym done" is "Gym", "meditated for 15 minutes" is 15 minutes of
+  /// "Meditation". Clause [c] holds the minutes. A walk, a run, yoga or a
+  /// workout said with numbers is a workout instead ("walked 5 km"), and so
+  /// is one the training log knows ("went for a run" is 20 minutes of
+  /// running). "Complete my workout" asks; it doesn't say it was done.
+  DoneIntent? _unplanned(String spoken, String c) {
+    final (kind, word) = _kindOf(spoken, c) ?? (null, '');
+    final title = kind?.title;
+    if (kind == null || title == null || _asksDone.hasMatch(c)) return null;
+    // A time it was done at ("gym completed at 7") is not a number of it.
+    final counted = RegExp(r'\d').hasMatch(c.replaceAll(RegExp(r'\b(?:at|around|by) \d+(?:\.\d+)?\b'), ' '));
+    if (kind.workout && (counted || _workout(c) != null)) return null;
+    // A study session is study time on a track.
+    if (word == 'study session') return null;
+    final seconds = _seconds(c);
+    return DoneIntent(
+      word == 'gym' ? 'Gym' : word == 'yoga' ? 'Yoga' : title,
+      planned: false,
+      minutes: seconds == null ? null : (seconds / 60).round().clamp(1, 600),
+    );
+  }
+
   // ---- Weight ----
 
   double? _weight(String c) {
@@ -1267,7 +2764,9 @@ class _Parser {
   // ---- Water ----
 
   int? _water(String c) {
-    if (_foodsIn(c) || _knownIn(c)) return null;
+    if (_foodsIn(c) || _knownIn(c) || _wateringRe.hasMatch(c)) return null;
+    // "Drank 2 glasses of water at the water park": the park is not drunk.
+    c = c.replaceAll(_waterThingRe, ' ');
     if (_waterWord.hasMatch(c)) {
       final ml = _waterMl(c);
       if (ml == null) return ctx.usualWaterMl;
@@ -1355,8 +2854,10 @@ class _Parser {
     final verb = _studyVerb.firstMatch(c);
     final track = _matchTrack(c);
     if (verb != null) {
-      // "Practised yoga" is a workout, unless a track is named too.
-      if (track == null && _exercise(c) != null) return null;
+      // "Practised yoga" and "practised cricket" are workouts, unless a
+      // track is named too; "studied the history of cricket" is study.
+      final practice = verb[1]!.startsWith('practi');
+      if (track == null && (_exercise(c) != null || (practice && _extraIn(c)))) return null;
       return _studyOf(c, _modeOf(verb[1]!));
     }
     if (track != null && _durationRe.hasMatch(c)) return _studyOf(c, FocusMode.learn);
@@ -1401,14 +2902,19 @@ class _Parser {
     for (final (name, key) in _tracks) {
       if (RegExp('\\b${RegExp.escape(key)}\\b').hasMatch(text)) return (name, [key]);
     }
+    // Go is often called golang ("studied golang"): a track that starts
+    // with Go is named by it, and without one it stays the topic.
+    final golang = words.contains('golang') && !words.contains('go');
+    if (golang) words.add('go');
+    List<String> said(List<String> ws) => [for (final w in ws) golang && w == 'go' ? 'golang' : w];
     for (final (name, key) in _tracks) {
       final parts = [for (final w in key.split(' ')) if (!const {'and', 'of', 'the', 'for', 'in', 'to', 'a'}.contains(w)) w];
       if (parts.isEmpty) continue;
       final initials = parts.map((w) => w[0]).join();
       if (parts.length > 1 && words.contains(initials)) return (name, [initials]);
       final significant = [for (final w in parts) if (w.length > 1) w];
-      if (significant.isNotEmpty && significant.every(words.contains)) return (name, significant);
-      if (words.contains(parts.first) && parts.first.length > 1) return (name, [parts.first]);
+      if (significant.isNotEmpty && significant.every(words.contains)) return (name, said(significant));
+      if (words.contains(parts.first) && parts.first.length > 1) return (name, said([parts.first]));
     }
     return null;
   }
@@ -1423,8 +2929,8 @@ class _Parser {
     }
     if (RegExp(r'\b(?:ran|run|running) out\b').hasMatch(c)) return null;
     // Past tenses that the library spells another way.
-    final probe = c.replaceAllMapped(
-        RegExp(r'\b(ran|swam|rode)\b'), (m) => const {'ran': 'run', 'swam': 'swim', 'rode': 'bike'}[m[1]]!);
+    final probe = c.replaceAllMapped(RegExp(r'\b(ran|swam|rode|jogged)\b'),
+        (m) => const {'ran': 'run', 'swam': 'swim', 'rode': 'bike', 'jogged': 'jog'}[m[1]]!);
     // Every word start is tried, so "lat pull" failing on "lat pulldown"
     // still lets "pulldown" match from its own start.
     final starts = [0, for (var k = 0; k + 1 < probe.length; k++) if (probe[k] == ' ') k + 1];
@@ -1451,9 +2957,16 @@ class _Parser {
 
   WorkoutIntent? _workout(String c) {
     final digits = RegExp(r'\d').hasMatch(c);
-    // "Walked the dog" with "Walk the dog" planned is that activity, done.
-    if (!digits && _pastStart.hasMatch(c) && _matchActivity(c, whole: true) != null) return null;
+    // "Walked the dog" with "Walk the dog" planned is that activity, done;
+    // so is "did yoga" with a stretch planned. With numbers ("did yoga for
+    // 30 minutes"), or with nothing like it planned, it is a workout.
+    if (!digits && _pastStart.hasMatch(c) && (_matchActivity(c, whole: true) ?? _matchKind(c)) != null) return null;
+    // "Biceps done" or "chest triceps" is a gym session, not curls made up.
+    if (!digits && RegExp('^(?:$_bodyParts)\$').hasMatch(_kindOf(c)?.$2 ?? '')) return null;
     var ex = _exercise(c);
+    if (ex == null) {
+      if (_extra(c) case final w?) return w;
+    }
     // "Walked 8000 steps", "5000 steps".
     if (ex == null && _stepsRe.hasMatch(c)) {
       ex = ('Brisk walk', _book.builtInNamed('Brisk walk'), 0, 0);
@@ -1474,6 +2987,76 @@ class _Parser {
     final cue = _workoutVerb.hasMatch(c) || _metric.hasMatch(c) || numberFirst || (before.trim().isEmpty && numberAfter);
     if (!cue) return null;
     return _build(name, info, c, numberFirst: numberFirst ? before : null);
+  }
+
+  /// Sports and surya namaskar, which the exercise library doesn't have:
+  /// the name, how it is counted, and its words.
+  static final _extras = [
+    ('Surya namaskar', ExerciseKind.bodyweight, RegExp(r'\b(?:surya ?namaskaa?ra?s?|sun salutations?)\b')),
+    ('Table tennis', ExerciseKind.timed, RegExp(r'\b(?:table tennis|ping ?pong)\b')),
+    ('Badminton', ExerciseKind.timed, RegExp(r'\bbadminton\b')),
+    ('Tennis', ExerciseKind.timed, RegExp(r'\btennis\b')),
+    ('Football', ExerciseKind.timed, RegExp(r'\b(?:football|soccer)\b')),
+    ('Cricket', ExerciseKind.timed, RegExp(r'\bcricket\b')),
+    ('Basketball', ExerciseKind.timed, RegExp(r'\bbasketball\b')),
+    ('Volleyball', ExerciseKind.timed, RegExp(r'\bvolleyball\b')),
+    ('Kabaddi', ExerciseKind.timed, RegExp(r'\bkabaddi\b')),
+    ('Hockey', ExerciseKind.timed, RegExp(r'\bhockey\b')),
+    ('Pickleball', ExerciseKind.timed, RegExp(r'\bpickleball\b')),
+  ];
+
+  /// Whether [c] names a sport or surya namaskar.
+  static bool _extraIn(String c) => _extras.any((e) => e.$3.hasMatch(c));
+
+  /// A sport played or surya namaskar done: "played badminton for an hour",
+  /// "30 minutes of cricket", "did 12 surya namaskars", "10 rounds of surya
+  /// namaskar", "practised cricket", "went for badminton". A sport needs a
+  /// time or a verb of doing; one watched, one liked ("I love playing
+  /// cricket"), a match gone to or a game on the phone is not a workout,
+  /// and one still being played ("playing badminton now") needs a time. A
+  /// sport with no time is an hour.
+  WorkoutIntent? _extra(String c) {
+    // "Like" says liking it, but not in "like a pro" or "like 2 hours".
+    if (RegExp(r'\b(?:watch|watched|watching|saw|tv|score|tickets?|love|loves|'
+            r'(?:i|we|you|they|really|also|just|do|dont|still|totally) like|like(?! (?:an?|the|\d+)\b)|likes|enjoy|'
+            r'enjoys|hate|hates|prefer|favou?rite|fan|phone|mobile|online|video|console)\b')
+        .hasMatch(c)) {
+      return null;
+    }
+    final played = RegExp(r'\b(?:played|did|done|finished|completed|practi[sc]ed|practi[sc]ing|practice|'
+            r'went to play)\b')
+        .hasMatch(c);
+    // A match or a game is watched unless it was played: going for one is
+    // watching it. "A game of badminton" is played.
+    if (!played && RegExp(r'\b(?:match|matches|game(?! of\b)|games(?! of\b)|stadium|tournament|final)\b').hasMatch(c)) {
+      return null;
+    }
+    final verb = played || RegExp(r'\bwent for\b').hasMatch(c);
+    final seconds = _seconds(c);
+    for (final (name, kind, re) in _extras) {
+      final m = re.firstMatch(c);
+      if (m == null) continue;
+      if (kind == ExerciseKind.timed || seconds != null) {
+        if (seconds == null && !verb) return null;
+        return WorkoutIntent(exercise: name, kind: ExerciseKind.timed, sets: 1, seconds: seconds ?? 3600);
+      }
+      // Counted in rounds, one salutation each: "3 sets of 12" is 36, a set
+      // said alone is a round, and a number right after the name counts
+      // them ("surya namaskar 108").
+      final sets = RegExp(r'\b(\d+) (?:sets?|rounds?) of (\d+)\b').firstMatch(c);
+      final rounds = RegExp(r'\b(\d+) (?:rounds?|times|reps?|sets?)\b').firstMatch(c) ??
+          RegExp(r'\b(\d+) (?:[a-z]+ )?$').firstMatch(c.substring(0, m.start)) ??
+          RegExp(r'^ (\d+)\b(?! ?(?:min|hour|sec|km|kg)\b)').firstMatch(c.substring(m.end));
+      if (sets == null && rounds == null && !verb) return null;
+      final n = sets != null
+          ? int.parse(sets[1]!) * int.parse(sets[2]!)
+          : rounds == null
+              ? 12
+              : int.parse(rounds[1]!);
+      if (n < 1) return null;
+      return WorkoutIntent(exercise: name, kind: kind, sets: 1, reps: n);
+    }
+    return null;
   }
 
   /// Numbers for the exercise said before: "and 2 sets of 6 at 70 kg".
@@ -1566,7 +3149,9 @@ class _Parser {
 
   bool _foodsIn(String c) => _foods.any((f) => f.$1.hasMatch(c));
 
-  bool _knownIn(String c) => _meals.any((m) => RegExp('\\b${RegExp.escape(m.$2)}').hasMatch(c));
+  /// Whether [c] names one of your saved meals, as whole words (a meal
+  /// called "Wat" is not in "water").
+  bool _knownIn(String c) => _meals.any((m) => RegExp('\\b${RegExp.escape(m.$2)}(?:s|es)?\\b').hasMatch(c));
 
   static String? _slotName(String raw) {
     if (raw.contains('breakfast') || raw == 'brekkie') return 'Breakfast';
@@ -1577,7 +3162,10 @@ class _Parser {
   }
 
   MealIntent? _meal(String c, {required bool eat}) {
-    var t = ' $c ';
+    // Coffee or tea "with milk" is the drink made with milk, which its own
+    // values hold: not a glass of milk besides.
+    var t = ' $c '.replaceAllMapped(
+        RegExp(r'\b(coffee|tea|chai) with (?:a little |some |a bit of |a splash of )?milk\b'), (m) => m[1]!);
     String? slot;
     final sm = _slotRe.firstMatch(t);
     if (sm != null) {
@@ -1645,16 +3233,32 @@ class _Parser {
   }
 
   List<MealItem> _foodsInSegment(String segment, {required bool eat}) {
-    final s = _collapse(segment);
+    var s = _collapse(segment);
     if (s.isEmpty) return const [];
+    // Momos are kept by name and count, with what fills them, as the food
+    // list has no values for them: "2 chicken momos" is 2 momos, not 2
+    // servings of chicken.
+    final momos = <(int, MealItem)>[];
+    s = s.replaceAllMapped(_momosRe, (m) {
+      final amount = _qty(m[1]), unit = _unitOf(m[2]);
+      final name = unit == null && amount != null && amount > 1 ? m[3]!.replaceFirst(RegExp(r's$'), '') : m[3]!;
+      momos.add((m.start, MealItem(name: name, amount: amount, unit: unit)));
+      return ' ' * (m.end - m.start);
+    });
     final found = claimFoods(s, _foods);
     if (found.isEmpty) {
+      // Momos with nothing else said but eating them: "had 2 chicken momos".
+      if (momos.isNotEmpty && (eat || _collapse(s.replaceAll(_eatNoise, ' ')).isEmpty)) {
+        return [for (final (_, item) in momos) item];
+      }
       if (!eat) return const [];
       // Something eaten that the food list doesn't know: keep the words, without numbers.
       final rest = _collapse(s.replaceAll(_eatNoise, ' '));
       final m = _unknownFood.firstMatch(rest);
       if (m == null || !RegExp('[a-z]{3,}').hasMatch(m[3]!)) return const [];
       if (_quiet.containsAll(m[3]!.split(' '))) return const [];
+      // Where it was eaten is not what: "ate at a restaurant", "ate out".
+      if (_eatenWhere.hasMatch(m[3]!)) return const [];
       final amount = _qty(m[1]);
       var name = m[3]!;
       if (amount != null && amount > 1 && name.length > 3 && name.endsWith('s') && !name.endsWith('ss')) {
@@ -1662,7 +3266,13 @@ class _Parser {
       }
       return [MealItem(name: name, amount: amount, unit: _unitOf(m[2]))];
     }
-    final out = <MealItem>[];
+    final out = <(int, MealItem)>[...momos];
+    // A dish the food list has no values for, said with one it has, is
+    // kept by its name: "misal pav" is misal and pav, not only pav.
+    for (final m in _namedOnly.allMatches(s)) {
+      if (found.any((f) => m.start < f.$2 && f.$1 < m.end)) continue;
+      out.add((m.start, MealItem(name: m[0]!)));
+    }
     var from = 0;
     for (final (i, (start, end, food)) in found.indexed) {
       final nextStart = i + 1 < found.length ? found[i + 1].$1 : s.length;
@@ -1678,11 +3288,30 @@ class _Parser {
         unit = _unitOf(after[2]);
       }
       if (amount != null && amount <= 0) amount = null;
-      out.add(MealItem.ofFood(food, _singular(food, s.substring(start, end)), amount: amount, unit: unit));
+      // A food named by any word before it ("bhindi sabzi") doesn't take
+      // the verb: "ate bhaji" is bhaji.
+      final spoken = s.substring(start, end).replaceFirst(_eatenFirst, '');
+      out.add((start, MealItem.ofFood(food, _singular(food, spoken), amount: amount, unit: unit)));
       from = after != null ? end + after.end : end;
     }
-    return out;
+    out.sort((a, b) => a.$1.compareTo(b.$1));
+    return [for (final (_, item) in out) item];
   }
+
+  /// Words that say where or with whom something was eaten.
+  static final _eatenWhere = RegExp(r'^(?:at|in|out|outside|from|together|alone)\b');
+
+  /// Dishes said with another food that the food list has no values for.
+  static final _namedOnly = RegExp(r'\b(?:misal|kulche|kulcha|baati|bhature|bhatura|kadhi)\b');
+
+  /// Momos, how many and what fills them: "2 chicken momos", "2 plates of
+  /// veg momos".
+  static final _momosRe = RegExp(r'(?:\b(\d+(?:\.\d+)?|a|an) (?:(plates?|bowls?|servings?) (?:of )?)?)?'
+      r'\b((?:(?:veg|vegetable|chicken|paneer|mutton|pork|fish|prawn|egg|cheese|corn|mushroom|aloo|soya) )?momos?)\b');
+
+  /// A verb of eating at the start of a food's words.
+  static final _eatenFirst =
+      RegExp(r'^(?:ate|eaten|eat|eating|had|have|having|drank|drink|drinking|munched|snacked|consumed) ');
 
   /// "idlis" → "idli", "potatoes" → "potato"; names the food list only
   /// knows in the plural ("oats", "sprouts"), and a food said by its own

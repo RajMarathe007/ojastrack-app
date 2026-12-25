@@ -127,7 +127,27 @@ void main() {
       await savePng(tester, '$shots/adjust-water-${look(night)}.png');
       await closeScene(tester, r);
     });
+
+    testWidgets('changing a plan, ${look(night)}', skip: skip, (tester) async {
+      final speech = FakeSpeechInput();
+      final r = await scene(tester, speech, night: night);
+      speech.hear('remind me to call Asha tomorrow at 6 pm', isFinal: true);
+      await settle(tester);
+      await tester.tap(find.textContaining('Call Asha'));
+      await settle(tester);
+      await savePng(tester, '$shots/adjust-plan-${look(night)}.png');
+      await closeScene(tester, r);
+    });
   }
+
+  testWidgets('understood, with plans', skip: skip, (tester) async {
+    final speech = FakeSpeechInput();
+    final r = await scene(tester, speech, night: false);
+    speech.hear('drank 2 glasses of water, remind me to call mom at 7 and gym at 6 pm every weekday', isFinal: true);
+    await settle(tester);
+    await savePng(tester, '$shots/understood-plans-day.png');
+    await closeScene(tester, r);
+  });
 
   testWidgets('changing a workout', skip: skip, (tester) async {
     final speech = FakeSpeechInput();
@@ -189,6 +209,22 @@ void main() {
     final speech = FakeSpeechInput();
     final r = await scene(tester, speech, night: true, listenNow: false, size: const Size(360, 780));
     await savePng(tester, '$shots/large-text-idle-night.png');
+    await closeScene(tester, r);
+  });
+
+  testWidgets('large text, changing a plan', skip: skip, (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final speech = FakeSpeechInput();
+    final r = await scene(tester, speech, night: false, size: const Size(360, 780));
+    speech.hear('yoga class every Monday and Thursday at 7 am, remind me 15 minutes before', isFinal: true);
+    await settle(tester);
+    await tester.tap(find.textContaining('Yoga class'));
+    await settle(tester);
+    await savePng(tester, '$shots/large-text-adjust-plan-day.png');
+    await tester.ensureVisible(find.text('Done'));
+    await settle(tester);
+    await savePng(tester, '$shots/large-text-adjust-plan-end-day.png');
     await closeScene(tester, r);
   });
 }

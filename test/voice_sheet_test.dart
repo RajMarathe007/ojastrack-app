@@ -2,6 +2,11 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ojastrack/domain/schedule.dart' show PlannedItem;
+import 'package:ojastrack/domain/schedule_types.dart';
+import 'package:ojastrack/domain/settings.dart';
+import 'package:ojastrack/domain/voice_intents.dart' show planDate;
+import 'package:ojastrack/features/shell/home_shell.dart' show backToTabs;
 import 'package:ojastrack/features/voice/speech_input.dart';
 
 import 'alert_service_test.dart' show Rig;
@@ -242,6 +247,366 @@ void main() {
     await settle(tester);
     expect(speech.localeId, 'en_US');
     await waitFor(tester, () => r.app.settings.raw[voiceLocaleKey] == 'en_US');
+    await closeScene(tester, r);
+  });
+
+  testWidgets('listening in the phone’s own language still shows the language, so another can be picked',
+      (tester) async {
+    final r = await scene(tester);
+    final speech = FakeSpeechInput(localeId: null);
+    await openVoiceSheet(tester, speech, listenNow: false);
+    await tester.tap(find.text('Phone’s language'));
+    await settle(tester);
+    await tester.tap(find.text('English (India)').last);
+    await settle(tester);
+    expect(speech.localeId, 'en_IN');
+    expect(find.text('English (India)'), findsOneWidget);
+    await waitFor(tester, () => r.app.settings.raw[voiceLocaleKey] == 'en_IN');
+    await closeScene(tester, r);
+  });
+
+  testWidgets('what the phone heard lists only the readings tried, and none as used when none made sense',
+      (tester) async {
+    final r = await scene(tester);
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('the weather is nice', isFinal: true, alternatives: [
+      'the weather is fine',
+      'the weather was nice',
+      'weather is nice',
+      'the weather is so nice',
+      'the leather is nice',
+    ]);
+    await settle(tester);
+    expect(find.text('Not understood · tap to fix'), findsOneWidget);
+
+    // The words line comes before the chip that shows them too.
+    await tester.longPress(find.text('“the weather is nice”').first);
+    await settle(tester);
+    expect(find.text('What the phone heard'), findsOneWidget);
+    expect(find.text('“the weather is so nice”'), findsOneWidget);
+    expect(find.text('“the leather is nice”'), findsNothing, reason: 'only the first five are read');
+    expect(find.text('Used'), findsNothing);
+    expect(find.text('None of these could be read as something to log. Type it instead.'), findsOneWidget);
+    await closeScene(tester, r);
+  });
+
+  testWidgets('a reminder asked for at a time already gone today says so on its chip', (tester) async {
+    final r = await scene(tester);
+    r.clock.previewAt(18 * 60);
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('remind me to call mom today at 5 pm', isFinal: true);
+    await settle(tester);
+    expect(find.text('Call mom · today 5:00 PM'), findsOneWidget);
+    expect(find.text('That time has passed · tap to change'), findsOneWidget);
+    await closeScene(tester, r);
+  });
+
+  testWidgets('a plan more than a year away shows its year, and its day can still be picked', (tester) async {
+    final r = await scene(tester);
+    r.clock.previewAt(12 * 60);
+    final now = r.clock.now;
+    // The first of March two years on is always more than a year away.
+    final day = DateTime(now.year + 2, 3, 1);
+    final date = planDate(day, now);
+    expect(date, endsWith('${day.year}'));
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('remind me to renew the passport on 1 march ${day.year}', isFinal: true);
+    await settle(tester);
+    expect(find.text('Renew the passport · $date'), findsOneWidget);
+    expect(find.text('Set a time · tap to pick one'), findsOneWidget);
+
+    // No time was said: a tap asks for it first.
+    await tester.tap(find.text('Renew the passport · $date'));
+    await settle(tester);
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is Text && w.data?.toLowerCase() == 'time for renew the passport'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+    expect(find.text('Renew the passport · $date 9:00 AM'), findsOneWidget);
+    expect(find.text('Set a time · tap to pick one'), findsNothing);
+
+    await tester.tap(find.text('Renew the passport · $date 9:00 AM'));
+    await settle(tester);
+    await tester.ensureVisible(find.text(date));
+    await tester.tap(find.text(date));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    Navigator.of(tester.element(find.byType(DatePickerDialog))).pop();
+    await settle(tester);
+    await closeScene(tester, r);
+  });
+
+  testWidgets('a plan said without a time asks for one, and isn’t added until it has one', (tester) async {
+    final r = await scene(tester);
+    r.clock.previewAt(12 * 60);
+    final now = r.clock.now;
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    PlannedItem? plumber() => r.today.planOn(tomorrow).where((p) => p.activity.title == 'Call the plumber').firstOrNull;
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('drank 500 ml water', isFinal: true);
+    await settle(tester);
+    speech.hear('remind me to call the plumber tomorrow', isFinal: true);
+    await settle(tester);
+    expect(find.text('+500 ml water'), findsOneWidget);
+    expect(find.text('Call the plumber · tomorrow'), findsOneWidget);
+    expect(find.text('Set a time · tap to pick one'), findsOneWidget);
+
+    // Add all asks for the time. Closed without one, the water goes in and
+    // the plan stays in the sheet.
+    await tester.tap(find.text('Add all'));
+    await settle(tester);
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await waitFor(tester, () => r.water.todayMl == 500);
+    await settle(tester);
+    expect(find.text('Log by voice'), findsOneWidget, reason: 'the sheet stays for the plan');
+    expect(find.text('+500 ml water · Call the plumber wasn’t added: no time set'), findsOneWidget);
+    expect(find.text('+500 ml water'), findsNothing, reason: 'the water is added and its chip gone');
+    expect(find.text('Call the plumber · tomorrow'), findsOneWidget);
+    expect(plumber(), isNull);
+
+    // A time picked on its chip, Add all puts it in the plan.
+    await tester.tap(find.text('Call the plumber · tomorrow'));
+    await settle(tester);
+    await tester.tap(find.byIcon(Icons.keyboard_outlined));
+    await settle(tester);
+    final fields = find.descendant(of: find.byType(TimePickerDialog), matching: find.byType(TextField));
+    await tester.enterText(fields.last, '30');
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+    expect(find.text('Call the plumber · tomorrow 9:30 AM'), findsOneWidget);
+    await tester.tap(find.text('Add all'));
+    await waitFor(tester, () => plumber() != null);
+    await settle(tester);
+    expect(find.byType(TimePickerDialog), findsNothing, reason: 'a plan with a time isn’t asked again');
+    final a = plumber()!.activity;
+    expect((a.startMin, a.repeat, a.onceDay), (9 * 60 + 30, RepeatKind.once, dateKey(tomorrow)));
+    await closeScene(tester, r);
+  });
+
+  testWidgets('closed by an alert while asking for a time, it asks nothing more over the page', (tester) async {
+    final r = await scene(tester);
+    r.clock.previewAt(12 * 60);
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('drank 500 ml water', isFinal: true);
+    await settle(tester);
+    speech.hear('remind me to call the plumber tomorrow', isFinal: true);
+    await settle(tester);
+    speech.hear('remind me to pay the rent tomorrow', isFinal: true);
+    await settle(tester);
+    expect(find.text('Set a time · tap to pick one'), findsNWidgets(2));
+
+    await tester.tap(find.text('Add all'));
+    await settle(tester);
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    // An alert tapped now takes the app back to its tabs.
+    backToTabs(tester.element(find.byType(TimePickerDialog)));
+    await settle(tester);
+    expect(find.byType(TimePickerDialog), findsNothing, reason: 'the second plan isn’t asked about over the page');
+    await waitFor(tester, () => r.water.todayMl == 500);
+    await settle(tester);
+    expect(find.byType(TimePickerDialog), findsNothing);
+    expect(find.text('Log by voice'), findsNothing);
+    expect(find.text('+500 ml water · 2 plans weren’t added: no time set'), findsOneWidget);
+    await closeScene(tester, r);
+  });
+
+  testWidgets('a chip tapped while it’s all being added opens nothing, and the sheet still closes', (tester) async {
+    final r = await scene(tester);
+    r.clock.previewAt(12 * 60);
+    final now = r.clock.now;
+    bool asha() => r.today.planOn(DateTime(now.year, now.month, now.day)).any((p) => p.activity.title == 'Call Asha');
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('drank 500 ml water', isFinal: true);
+    await settle(tester);
+    speech.hear('remind me to call Asha at 6 pm', isFinal: true);
+    await settle(tester);
+    expect(find.text('Call Asha · today 6:00 PM'), findsOneWidget);
+
+    await tester.tap(find.text('Add all'));
+    await settle(tester);
+    // The writes take real time, so they are still going.
+    expect(find.text('Adding…'), findsOneWidget);
+    await tester.tap(find.text('Call Asha · today 6:00 PM'));
+    await settle(tester);
+    expect(find.text('What to do'), findsNothing, reason: 'the plan doesn’t open while it’s being added');
+    await waitFor(tester, () => r.water.todayMl == 500 && asha());
+    await settle(tester);
+    expect(find.text('Log by voice'), findsNothing, reason: 'all of it went in, so the sheet closed');
+    await closeScene(tester, r);
+  });
+
+  testWidgets('holding the words shows what the phone heard, and which reading was used', (tester) async {
+    final r = await scene(tester);
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    // Right while speaking, then changed in the final words.
+    speech.hear('drank 2 glasses of water');
+    speech.hear('Frank who passes the daughter', isFinal: true);
+    await settle(tester);
+    expect(find.text('+500 ml water'), findsOneWidget);
+    expect(find.text('“drank 2 glasses of water”'), findsOneWidget, reason: 'the words used are shown');
+
+    await tester.longPress(find.text('“drank 2 glasses of water”'));
+    await settle(tester);
+    expect(find.text('What the phone heard'), findsOneWidget);
+    expect(find.text('Listened in English (India). Best guess first.'), findsOneWidget);
+    expect(find.text('“Frank who passes the daughter”'), findsOneWidget);
+    expect(find.text('“drank 2 glasses of water”'), findsNWidgets(2));
+    expect(find.text('Used'), findsOneWidget);
+    await closeScene(tester, r);
+  });
+
+  testWidgets('something done that isn’t in the plan is added to today, with its name and time', (tester) async {
+    final r = await scene(tester);
+    r.clock.previewAt(12 * 60);
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('I meditated for 15 minutes', isFinal: true);
+    await settle(tester);
+    expect(find.text('Meditation done · 15 min · added to today'), findsOneWidget);
+
+    await tester.tap(find.text('Meditation done · 15 min · added to today'));
+    await settle(tester);
+    expect(find.text('Not in today’s plan, so it’s added to today as done, ending now.'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('more time'));
+    await settle(tester);
+    expect(find.text('20 min'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'What you did'), 'Breathing');
+    await settle(tester);
+    await tester.tap(find.text('Done').last);
+    await settle(tester);
+    expect(find.text('Breathing done · 20 min · added to today'), findsOneWidget);
+
+    await tester.tap(find.text('Add all'));
+    await waitFor(tester, () => r.today.planOn(r.today.day).any((p) => p.activity.title == 'Breathing' && p.isDone));
+    final added = r.today.planOn(r.today.day).singleWhere((p) => p.activity.title == 'Breathing').activity;
+    expect(added.durationMin, 20);
+    await closeScene(tester, r);
+  });
+
+  testWidgets('a plan said aloud: check it, change its time and alert, add it to the plan, then undo', (tester) async {
+    final r = await scene(tester);
+    r.clock.previewAt(12 * 60);
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('remind me to call mom at 7 pm', isFinal: true);
+    await settle(tester);
+    expect(find.text('Call mom · today 7:00 PM'), findsOneWidget);
+    expect(find.text('1 to add · tap one to change it'), findsOneWidget);
+
+    await tester.tap(find.text('Call mom · today 7:00 PM'));
+    await settle(tester);
+    expect(find.text('Plan'), findsOneWidget);
+    expect(find.text('Alerts at 7:00 PM, as it starts.'), findsOneWidget);
+
+    // Half past seven, typed into the time picker.
+    await tester.tap(find.text('7:00 PM'));
+    await settle(tester);
+    await tester.tap(find.byIcon(Icons.keyboard_outlined));
+    await settle(tester);
+    final fields = find.descendant(of: find.byType(TimePickerDialog), matching: find.byType(TextField));
+    await tester.enterText(fields.last, '30');
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+    expect(find.text('7:30 PM'), findsOneWidget);
+    expect(find.text('Call mom · today 7:30 PM'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('10 min'));
+    await tester.tap(find.text('10 min'));
+    await settle(tester);
+    expect(find.text('Alerts at 7:20 PM, 10 min before.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Done'));
+    await tester.tap(find.text('Done'));
+    await settle(tester);
+    expect(find.text('Call mom · today 7:30 PM'), findsOneWidget);
+
+    await tester.tap(find.text('Add all'));
+    PlannedItem? added() => r.today.planOn(r.today.day).where((p) => p.activity.title == 'Call mom').firstOrNull;
+    await waitFor(tester, () => added() != null);
+    await settle(tester);
+    expect(find.text('Log by voice'), findsNothing, reason: 'the sheet closes');
+    expect(find.text('Call mom · today 7:30 PM'), findsOneWidget, reason: 'the snack says what was added');
+    final a = added()!.activity;
+    expect((a.startMin, a.durationMin, a.repeat, a.onceDay, a.alertBefore),
+        (19 * 60 + 30, 15, RepeatKind.once, r.today.todayKey, 10));
+
+    await tester.tap(find.text('Undo'));
+    await waitFor(tester, () => added() == null);
+    await closeScene(tester, r);
+  });
+
+  testWidgets('a plan’s sheet fits a small phone with large text', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    usePhoneSize(tester, size: const Size(360, 780));
+    final r = await openRig(tester);
+    r.clock.previewAt(12 * 60);
+    await tester.pumpWidget(voiceApp(r));
+    await settle(tester);
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('yoga class every Monday and Thursday at 7 am, remind me 15 minutes before', isFinal: true);
+    await settle(tester);
+    expect(find.text('Yoga class · Mon, Thu 7:00 AM'), findsOneWidget);
+
+    await tester.tap(find.text('Yoga class · Mon, Thu 7:00 AM'));
+    await settle(tester);
+    expect(find.text('Mon, Thu'), findsOneWidget, reason: 'the days said stay offered');
+    expect(find.text('Alerts at 6:45 AM, 15 min before.'), findsOneWidget);
+    // Once, the day can be picked too: everything still fits.
+    await tester.tap(find.text('Once'));
+    await settle(tester);
+    expect(find.text('Tomorrow'), findsOneWidget);
+    await tester.ensureVisible(find.text('Done'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await closeScene(tester, r);
+  });
+
+  testWidgets('with activity alerts off a plan is still added, and the sheet says so', (tester) async {
+    final r = await scene(tester);
+    r.clock.previewAt(12 * 60);
+    await tester.runAsync(() => r.app.setAlertPref(AlertPrefs.keyActivities, false));
+    await waitFor(tester, () => !r.app.settings.alerts.activities);
+    final speech = FakeSpeechInput();
+    await openVoiceSheet(tester, speech);
+    speech.hear('gym at 6 pm every weekday', isFinal: true);
+    await settle(tester);
+
+    await tester.tap(find.text('Gym · weekdays 6:00 PM'));
+    await settle(tester);
+    expect(find.text('Activity alerts are off in Settings › Alerts, so this only shows in your plan.'), findsOneWidget);
+    expect(find.text('Pick a date'), findsNothing, reason: 'a repeat has no one day');
+
+    // Just once, tomorrow.
+    await tester.tap(find.text('Once'));
+    await settle(tester);
+    await tester.tap(find.text('Tomorrow'));
+    await settle(tester);
+    expect(find.text('Gym · tomorrow 6:00 PM'), findsOneWidget);
+    await tester.ensureVisible(find.text('Done'));
+    await tester.tap(find.text('Done'));
+    await settle(tester);
+
+    await tester.tap(find.text('Add all'));
+    final now = r.clock.now;
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    PlannedItem? added() => r.today.planOn(tomorrow).where((p) => p.activity.title == 'Gym').firstOrNull;
+    await waitFor(tester, () => added() != null);
+    final a = added()!.activity;
+    expect((a.category, a.startMin, a.durationMin, a.repeat, a.onceDay, a.alertBefore),
+        (KCategory.workout, 18 * 60, 60, RepeatKind.once, dateKey(tomorrow), 0));
     await closeScene(tester, r);
   });
 }
