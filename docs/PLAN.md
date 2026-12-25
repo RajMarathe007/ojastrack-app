@@ -287,7 +287,30 @@ Profile & Settings › Your lists › Masters: the lists the app picks from, in 
 - **An opening card** with a short quote at every start and after 10 minutes or more away, after the app lock: 116 lines, famous ones with their authors, Indian wisdom (the Gita, the Upanishads, the Yoga Sutras, the Thirukkural, Kabir and more) and short lines of OjasTrack's own. It fades after about three seconds (longer for a longer quote), a tap skips it, TalkBack reads it, and no quote comes back until every one has had its turn.
 
 ### A new icon
-- **Sunrise ring:** a warm sun rising inside a bold O on night blue: an adaptive icon with a one-colour version for themed icons, plus the status-bar icon, the start-up screen and the web icons. The same mark opens the app, and on the lock screen and the welcome pages the sun rises into the O and its glow breathes slowly (it holds still when the phone asks for less motion).
+- **Sunrise ring:** a warm sun rising inside a bold O on night blue, with a one-colour version for themed icons. Replaced in 1.3.
+
+## Signature features (added in 1.3)
+
+### A new icon
+- **Day wheel:** the whole day as a 24-hour dial, noon at the top and midnight at the bottom, cut into six parts in the app's own colours (meals, workout, plan, sleep, water and study), with a sun at noon and a moon at midnight. An athlete sprints at its centre, pushing off the night towards the warm part of the day, all on night blue. The violet glow behind the runner and the warm light on its front edges are ojas, the glow of vigour.
+- **Everywhere the mark shows:** an adaptive icon with a one-colour version for themed icons (the day as one band, the runner as one silhouette), a status-bar icon of the runner leaving an open dial, both start-up screens, the web icons and the favicon. On the lock screen and the welcome pages the day lights up round the dial from midnight, the moon and then the sun come out, and the runner strides in and catches the light; then its glow breathes slowly (it holds still when the phone asks for less motion). The app's mark and the launcher icon draw the same shapes: `lib/core/art/ojas_mark_shapes.dart` and the layers in `android/app/src/main/res/drawable`.
+
+### Voice that understands
+- **What the phone heard, put right:** the app waits for the phone's final words (some phones say they're done before sending them), tries the phone's other readings too, and puts right a word it mishears where the sentence makes the meaning clear: "prank two glassess of water" logs 500 ml. Words that only sound like a food or an exercise ("had a nice walk", "talked for 20 minutes") are left alone, and a dish the food list doesn't know keeps its name.
+- **What isn't a log:** a goal ("my target is 3 litres of water"), a habit ("drink 3 litres of water daily"), a question ("did I drink water today?", "was a banana okay before gym?"), food given to someone ("gave the kids 2 glasses of milk") and watering the plants ("paudhon ko paani diya") log nothing, though "tulsi water" is drunk; a meal still to come ("having lunch at 2", said at 10) is a plan, and lunch done once it's under way (said at 2:30); an errand ("pick up milk and eggs") is a plan, never food eaten; and "kal" with something done ("kal paani piya") was yesterday, so it isn't logged today. "Had 2 eggs, nothing else" logs just the eggs, and "kam oil wala paratha" the paratha.
+- **English (India) first:** it listens in English (India) when the phone has it and quietly falls back to English when it doesn't. Hindi and Marathi words work inside English sentences: "do glass paani piya", "ek kela khaya", "doodh piya".
+- **Done, said simply:** "gym done", "finished my walk", "meditation completed", "ate lunch" or "gym ho gaya" ticks off the plan item of that kind; something done that wasn't planned ("meditated for 15 minutes", "had dinner") is added to today as done, with Undo. A question ("is the gym done?") changes nothing.
+- **Workouts and sports:** "jogged 3 km", "12 surya namaskars" and "played badminton for an hour" are logged as workouts; a sport said without a time counts as an hour, and watching a match logs nothing.
+- **Mealtime first:** "for lunch I had dal and rice" logs one lunch.
+- **What the phone heard:** a long press on the words shows every reading the phone offered, the language it listened in, and which reading was used.
+
+### Plan by voice
+- **Say it as you would:** "remind me to call mom at 7", "meeting tomorrow at 10 for 30 minutes", "gym every weekday at 6 am", "dentist on Friday at 4, remind me 15 minutes before", "every Monday and Thursday call Asha at 5", "meeting with Kabir tomorrow 3 to 5". It goes into your plan, once or repeating, with an alert on time or before.
+- **Days said together:** "every Monday and Thursday" repeats each week; without "every" ("visit Asha this Saturday and Sunday", "Saturday aur Sunday ko walk") it's a plan on each day, once, the later days following the first ("next Monday and Tuesday" are in the same week). A routine said over a range repeats ("gym from Monday to Friday at 6 am" and "Monday se Friday tak gym" are every weekday); anything else said over a range, or a range said with this or next, is on each of its days, once ("workshop from Monday to Wednesday at 10 am"), and what lasts the whole range is one plan on its first day ("Goa trip from Friday to Sunday", "shaadi from Friday to Sunday"). Moving a plan ("move the dentist from Thursday to Friday", "dentist ko Thursday se Friday pe shift karna hai") makes none.
+- **Times as people mean them:** a bare 7 is the next 7 to come, breakfast at 12 is noon, a meeting or class at 9 is in the morning, bed at 11 is at night, "from 9 to 5" lasts eight hours, and a time already gone today is tomorrow unless you say today (then the chip says it has passed). "wake me at 8" is in the morning and "wake me at 6" the next 6 to come (said at night, the morning), an hour right after a day needs no "at" ("tomorrow morning 7"), and just after midnight "tomorrow" means the coming day.
+- **Hindi and Marathi:** kal or udya (tomorrow), aaj (today), parso, subah or sakali, dopahar, sham ko, raat ko, baje and vajta work inside English sentences: "remind me kal subah 7 baje to call Asha"; "kal subah 6 baje utha do" is a wake-up at 6 tomorrow morning, and so is "mala 6 vajta uthav" said at night.
+- **Set a time:** said without a time ("call the plumber tomorrow", or just "call the plumber"), the chip shows the day and Set a time. A tap asks for the time, so does Add all, and a plan without one isn't added: it waits in the sheet.
+- **Check it first:** tap a plan to change its name, repeat, day, time, length and alert before Add all.
 
 ## Debug-only preview tools
 
@@ -329,6 +352,7 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 10 ✅ | Polish, tests, release APK | Home-screen widget, What's new, alerts that ring and buzz, split APKs (1.1.0) |
 | 1.1 ✅ | Signature features | Weight and photos, Samsung Health, Sunday review, voice logging, app lock, pictures and exercise figures, interviews, backup and export |
 | 1.2 ✅ | Masters, a new icon, opening quotes | Your own foods (105 built in), meals, exercises, workout plans, activity types, routines and water sizes; the Sunrise ring icon; a quote each time the app opens |
+| 1.3 ✅ | Voice that understands, plans by voice, a new icon | Misheard words put right, English (India) first, Hindi and Marathi words; "gym done" said simply; sports and surya namaskar as workouts; plans and reminders by voice, with Hindi and Marathi day words, asking for a time when none is said; the day wheel icon |
 
 Out of scope for now: a full food database or online nutrition lookup (105 built-in foods and your own in Masters cover it offline), social features, server push.
 

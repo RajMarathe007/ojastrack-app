@@ -9,7 +9,7 @@ import '../../core/widgets/motion.dart';
 import '../../state/app_state.dart';
 
 /// The version this news belongs to.
-const kWhatsNewVersion = '1.2.0';
+const kWhatsNewVersion = '1.3.0';
 
 /// Setting: the last version whose news was shown.
 const kWhatsNewKey = 'whats_new_seen';
@@ -37,6 +37,17 @@ class WhatsNewVersion {
 
 /// The news of the newest version.
 const whatsNew = <WhatsNewItem>[
+  WhatsNewItem(Icons.record_voice_over_rounded, KColors.water, 'Voice that understands you',
+      'Words the phone mishears are put right, Hindi and Marathi words like “do glass paani” work, sports like badminton and cricket count as workouts, and a long press on what you said shows what the phone heard.'),
+  WhatsNewItem(Icons.event_available_rounded, KColors.focus, 'Plan by voice',
+      'Say “remind me to call mom at 7” or “meeting tomorrow at 10 for 30 minutes”: it goes into your plan, with an alert on time. Said without a time, it asks you for one.'),
+  WhatsNewItem(Icons.task_alt_rounded, KColors.success, 'Done, said simply',
+      '“Gym done” or “meditated for 15 minutes” ticks off today’s plan, or adds it when it wasn’t planned.'),
+  WhatsNewItem(Icons.directions_run_rounded, KColors.progress, 'A new icon',
+      'Your whole day as a 24-hour dial in the app’s colours, with a sun at noon, a moon at midnight and a runner at its centre, plus a version for Samsung’s themed icons.'),
+];
+
+const _news12 = <WhatsNewItem>[
   WhatsNewItem(Icons.menu_book_rounded, KColors.protein, 'Masters',
       'The lists the app picks from, yours to shape. Find them in Profile & Settings, under Your lists.'),
   WhatsNewItem(Icons.restaurant_rounded, KColors.success, '105 foods, with carbs, fat and calories',
@@ -49,8 +60,6 @@ const whatsNew = <WhatsNewItem>[
       'Start a new activity from a type, or add a whole routine to the days you pick.'),
   WhatsNewItem(Icons.local_drink_rounded, KColors.water, 'Water sizes',
       'Your own glasses and bottles, and the size one-tap water adds.'),
-  WhatsNewItem(Icons.wb_twilight_rounded, KColors.progress, 'A new icon',
-      'A sun rising inside the O, with a version for Samsung’s themed icons.'),
   WhatsNewItem(Icons.format_quote_rounded, KColors.focus, 'A line to begin',
       'A short quote greets you each time you open the app. Tap it to go straight in.'),
 ];
@@ -87,6 +96,7 @@ const _news11 = <WhatsNewItem>[
 /// skips a version still tells what that version brought.
 const whatsNewVersions = <WhatsNewVersion>[
   WhatsNewVersion(kWhatsNewVersion, whatsNew),
+  WhatsNewVersion('1.2.0', _news12),
   WhatsNewVersion('1.1.0', _news11),
 ];
 

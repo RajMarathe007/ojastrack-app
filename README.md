@@ -11,7 +11,7 @@ A daily rhythm tracker for Android: your day's plan, water, meals and protein, w
 - **Prep:** study tracks and roadmaps (import Markdown, Word or PDF), a focus timer, a notes reader, revision cards that come back when they're due, practice and scores, and interviews with mock interviews.
 - **Progress:** every day scored by the same rules, a heatmap, streaks, trends, what stands out, and a short review of the week on Sunday evening.
 - **Body:** a smoothed weight trend (Samsung Health weigh-ins included) and progress photos.
-- **Voice:** say "drank 500 ml water and had 2 eggs" or "3 sets of 12 push-ups" and it's logged; study time, your weight and "done with gym" work too.
+- **Voice:** say "drank 500 ml water and had 2 eggs", "3 sets of 12 push-ups" or "played badminton for an hour" and it's logged; study time, your weight and "gym done" work too, and "remind me to call mom at 7" goes into your plan with an alert.
 - **Masters:** the lists the app picks from, yours to shape: foods (change any built-in one or add your own), meals you eat together, exercises and workout plans, activity types, routines and water sizes. Past days never change when a list does.
 - **Pictures:** foods, activities, study tracks and workouts get pictures, and your own photos stay on the phone.
 - **A line to begin:** each time you open the app, a short quote greets you for a few seconds: famous lines with their authors, Indian wisdom, and a few of OjasTrack's own. A tap skips it.
