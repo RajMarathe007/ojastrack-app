@@ -504,7 +504,8 @@ List<(int, int, Food)> claimFoods(String text, List<(RegExp, Food)> matchers) {
     if (word <= a.$1) continue;
     final before = [for (final f in found) if (f.$1 < word && f.$2 > a.$1) f];
     if (before.isEmpty ||
-        before.any((f) => !const {FoodCategory.grains, FoodCategory.legumes}.contains(f.$3.category) || f.$2 > word)) {
+        before.any((f) =>
+            !(f.$3.category == FoodCategory.grains || const {'dal', 'sambar'}.contains(f.$3.name)) || f.$2 > word)) {
       continue;
     }
     if (found.any((f) => word < f.$2 && a.$2 > f.$1)) continue;

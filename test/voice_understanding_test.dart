@@ -988,5 +988,20 @@ void main() {
       expect(_saidAt('studied 2 chapters 7 to 9 tonight', eve), ['120 min study · chapters']);
       expect(_saidAt('6 vajta 2 kela khalle', eve), ['2 kelas · 3 g protein']);
     });
+
+    test('a sabzi of a food is that food; eating too much is not food', () {
+      expect(_saidAt('had soya chunks ki sabzi and 2 rotis', eve), ['Soya chunks, 2 rotis · 32 g protein']);
+      expect(_saidAt('had kala chana sabzi', eve), ['Chana · 13 g protein']);
+      expect(_saidAt('ate too much, 3 samosas and 2 jalebis', eve), ['3 samosas, 2 jalebis · 11 g protein']);
+      expect(_saidAt('ate too much today, 2 parathas and curd', eve), ['2 parathas, curd · 16 g protein']);
+    });
+
+    test('hours said for a time spent, by the part of the day', () {
+      expect(_saidAt('solved 30 questions from 6 to 8 morning before college', eve),
+          ['120 min practice · questions morning college']);
+      expect(_saidAt('studied 3 chapters from 12 to 4 at night', eve), ['240 min study · chapters']);
+      expect(_saidAt('studied from 10 to 1 pm', eve), ['180 min study']);
+      expect(_saidAt('solved NCERT questions 2.10 to 2.15', eve), ['30 min practice · ncert questions']);
+    });
   });
 }

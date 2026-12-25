@@ -1159,6 +1159,15 @@ String normalizeSpeech(String text, {bool Function(String word)? isFood}) {
   s = s.replaceAll(_filler, ' ').replaceFirst(_greeting, '');
   // "Completed my workout too": "too" or "as well" at the end adds nothing.
   s = s.replaceAll(RegExp(r'\s+(?:too|as well)(?=\s*(?:[,.!?]|$))'), '');
+  // "Ate too much, 3 samosas and 2 jalebis": what was eaten, said after;
+  // "ate too much, had 4 rotis", "ate too much, felt heavy".
+  s = s.replaceFirstMapped(
+      RegExp(r"^((?:i |we )?(?:ate|had|eaten|drank)) too (?:much|many|little|less|few)(?: (?:today|tonight|again))?\s*,\s*"
+          r"(?=([a-z0-9']+))"),
+      (m) => const {'had', 'ate', 'eaten', 'drank', 'took', 'i', 'we', 'felt', 'feel', 'feeling', 'was', 'am', 'it',
+            'so', 'and', 'then', 'but', 'my', 'stomach'}.contains(m[2])
+          ? ''
+          : '${m[1]} ');
   // "Had 2 rotis, ate too much": how much, said after, is no food.
   s = s.replaceAll(
       RegExp(r'\s*(?:,|\band\b)\s*(?:i |we )?(?:ate|had|eaten|drank) too (?:much|many|little|less|few)(?=\s*(?:[,.!?]|$))'),
@@ -2027,7 +2036,8 @@ class _Parser {
   /// A part of the day said right after two times: "7 to 9 tonight".
   static final _partAfterRe = RegExp(
       r'^\s*(?:tonight|at night|(?:in|during) the (?:morning|afternoon|evening|night)|this (?:morning|afternoon|evening)|'
-      r'(?:today |yesterday )?(?:morning|afternoon|evening|night)(?=\s*(?:$|[,.!?]|and\b|then\b))|subah|sham|shaam|raat|'
+      r'(?:today |yesterday )?(?:morning|afternoon|evening|night)'
+      r'(?=\s*(?:$|[,.!?]|(?:and|then|mein|me|mai|ko|time|only|before|after|at|in)\b))|subah|sham|shaam|raat|'
       r'dopahar|sakali|sandhyakali|'
       r'ratri)\b',
       caseSensitive: false);
@@ -2043,12 +2053,12 @@ class _Parser {
       return const [11, 12, 1, 2, 3, 4, 5].contains(from) && const [12, 1, 2, 3, 4, 5, 6].contains(to);
     }
     if (p.contains('morning') || p.contains('subah') || p.contains('sakali')) {
-      return from >= 4 && from <= 11 && ((to >= 5 && to <= 12) || to == 1);
+      return (from >= 4 && from <= 11 && ((to >= 5 && to <= 12) || to == 1)) || (from == 12 && to >= 1 && to <= 5);
     }
     if (p.contains('evening') || p.contains('sham') || p.contains('shaam') || p.contains('sandhya')) {
       return from >= 4 && from <= 10 && to >= 5 && to <= 12;
     }
-    return from >= 6 && from <= 12 && ((to >= 7 && to <= 12) || (to >= 1 && to <= 3));
+    return from >= 6 && from <= 12 && ((to >= 7 && to <= 12) || (to >= 1 && to <= 5));
   }
 
   /// [text] with two times after something done said as how long it took:
@@ -2058,9 +2068,10 @@ class _Parser {
         if (!_spanVerbRe.hasMatch(before)) return m[0]!;
         if (m[1] == null && !_spanEndRe.hasMatch(text.substring(m.end))) return m[0]!;
         final h1 = int.parse(m[2]!), h2 = int.parse(m[5]!);
-        // A count is never said with minutes: "questions from 9:30 to 11".
-        if (m[3] == null &&
-            m[6] == null &&
+        // A count is never said with minutes ("questions from 9:30 to 11"),
+        // but questions are numbered with a point: "questions 2.10 to 2.15".
+        final numbered = h1 == h2 && m[3] != null && m[6] != null && !m[0]!.contains(':');
+        if (((m[3] == null && m[6] == null) || numbered) &&
             m[4] == null &&
             m[7] == null &&
             _spanCountRe.hasMatch(before) &&
@@ -2078,6 +2089,14 @@ class _Parser {
         // With no am or pm said, the hours are within one half of the day.
         if (ap1 == null) span %= 720;
         if (span <= 0) span += 1440;
+        // Am or pm said at one end only ("10 to 1 pm", "9 am to 12"): the
+        // other end may be in the other half of the day.
+        if (span > 720 && (m[4] == null) != (m[7] == null)) {
+          String other(String ap) => ap == 'p' ? 'a' : 'p';
+          final o1 = m[4] == null ? other(ap1!) : ap1, o2 = m[7] == null ? other(ap2!) : ap2;
+          span = at(h2, m[6], o2) - at(h1, m[3], o1);
+          if (span <= 0) span += 1440;
+        }
         if (span <= 0 || span > 720) return m[0]!;
         return 'for $span minutes';
       });
