@@ -628,7 +628,7 @@ final _exceptRe = RegExp('$_b(?:every ?day|daily|each day) (?:except|but not|oth
 /// one to the other. With "this" or "next", or "from" and anything but a
 /// routine, it is days in a row, once: "a trip from Friday to Sunday".
 final _dayRangeRe = RegExp('$_b(?:(every|each|from|on|this|next|coming) )?($_dayAny) '
-    '(?:to|till|until|through|thru|se|te|pasun) ($_dayAny)(?: (?:tak|paryant|paryanta))?$_e');
+    '(?:to|till|until|through|thru|se|te|pasun|varun) ($_dayAny)(?: (?:tak|paryant|paryanta))?$_e');
 
 /// Two days or more without "every": "on Saturday and Sunday", "this
 /// Saturday and Sunday", "Mon Wed Fri", "Saturday ko aur Sunday ko"; once on
@@ -658,9 +658,22 @@ const _movedWords = {
 /// ko Thursday se Friday pe shift karna hai".
 const _doWords = {
   'kar', 'karna', 'karni', 'karo', 'karde', 'kardo', 'kardena', 'karenge', 'karunga', 'karungi', 'kiya', 'kiye',
-  'ho', 'hua', 'hui', 'hoga', 'hogi', 'karaycha', 'karaychi', 'kara', 'karu', 'karuya', 'kela', 'keli', 'zala',
-  'jhala', 'zali', 'jhali',
+  'karte', 'karne', 'karwana', 'karwani', 'karwa', 'karwao', 'karwado', 'karwadena', 'karva', 'karvaycha',
+  'karayla', 'kartoy', 'kartey', 'kartay', 'karnar', 'ho', 'hua', 'hui', 'hoga', 'hogi', 'karaycha', 'karaychi',
+  'kara', 'karu', 'karuya', 'kela', 'keli', 'zala', 'jhala', 'zali', 'jhali',
 };
+
+/// Asking to move a plan: "can we shift the class from Monday to Tuesday".
+final _askMoveRe = RegExp(r"^(?:(?:can|could|shall|should|will|would) (?:we|you|i|u) |let'?s |lets |let us |please |pls )+");
+
+/// Moving said before what is moved, anywhere in what was said: "Asha
+/// wants to move the party from Friday to Saturday".
+const _moveVerbs = {'move', 'shift', 'postpone', 'prepone', 'reschedule', 'push'};
+const _moveObjects = {'the', 'my', 'our', 'his', 'her', 'their', 'your', 'it', 'this', 'that', 'a', 'an'};
+
+/// From one day onto another: "dentist Thursday se Friday pe kar do",
+/// "meeting Monday varun Tuesday la".
+final _moveOntoRe = RegExp('$_b(?:se|te|pasun|varun) (?:$_dayAny) (?:pe|par|ko|la|var|vr)$_e');
 final _weekdaysRe =
     RegExp('$_b(?:(?:every|each|on|on the) )?(?:weekdays?|week days?|working days?|work days?|workdays?)$_e');
 final _weekendsRe = RegExp('$_b(?:(?:every|each) weekend|(?:on |every )?weekends)$_e');
@@ -869,17 +882,58 @@ final _spanEventRe = RegExp('$_b(?:trips?|vacation|holidays?|leave|tour|travel|t
     'staying|conference|camp|bootcamp|retreat|trek|festival|fest|wedding|shaadi|marriage|sangeet|mehendi|mehndi|'
     'reception|exams?|tournament|championship|hackathon|workshop|seminar|course|away|out of town)$_e');
 
-/// What lasts from the first day of a range to the last, so it is one plan,
-/// on the first day: "a trip from Friday to Sunday", "Nani is here from
-/// Friday to Sunday". Anything else said once for days in a row is on each
-/// of them: "a workshop from Monday to Wednesday at 10".
-final _stayRe = RegExp('$_b(?:trips?|vacation|holidays?|leave|tour|travel|travelling|traveling|visit|visiting|stay|'
-    'staying|trek|festival|fest|wedding|shaadi|marriage|sangeet|mehendi|mehndi|reception|hackathon|break|away|'
-    'out of town|here|there|coming)$_e');
+/// Being away, which lasts from the first day of a range to the last, so
+/// it is one plan, on the first day, even with a routine word in it: "a trip
+/// from Friday to Sunday", "Goa trip with college friends from Friday to
+/// Sunday", "leave from Monday to Wednesday", "Monday se Friday tak chhutti
+/// hai". Anything else said once for days in a row is on each of them: "a
+/// workshop from Monday to Wednesday at 10".
+final _awayRe = RegExp('$_b(?:trips?|vacation|holidays?|leave|tour|travel|travelling|traveling|trek|trekking|'
+    'camping|retreat|staycation|pilgrimage|yatra|honeymoon|festival|fest|wedding|shaadi|marriage|sangeet|mehendi|'
+    'mehndi|reception|hackathon|away|out of town|out of station|chhutti|chutti|chhuti|sutti|closed|shut|'
+    'band (?:hai|hain|rahega|rahegi|rahenge|aahe|asel))$_e');
 
-/// "Leave" said first is going out, not time off: "leave for school at 7
-/// from Monday to Friday".
-final _leaveFirstRe = RegExp('^(?:(?:i|we) )?leave$_e');
+/// Being somewhere or with someone, which lasts the whole range too, but
+/// only without a routine word, and without a time: "Nani is here from
+/// Friday to Sunday", "Kabir is in Pune from Friday to Sunday". With a time
+/// it is on each day: "Nani's physio is coming at 10 from Monday to Friday".
+final _stayRe = RegExp('$_b(?:here|there(?! (?:is|are|was|were|will|would)$_e)|'
+    '(?<=(?:is|are|am|be|was|were) )coming|coming(?! (?:$_dayAny|week|weekend|month)$_e)|visit|visits|visiting|stay|stays|staying|guests?|sleepover|'
+    'hospital|admitted|break|with (?:us|me|them)|at (?:our|my) (?:place|home)|'
+    '(?:is|are|am|will be|would be|be) in|aa (?:rahi|raha|rahe)|aayegi|aayega|aayenge|rahegi|rahega|rahenge|'
+    'yenar|yetoy|yetey)$_e');
+
+/// "Leave" before where to or when is going out, not time off: "leave for
+/// school at 7 from Monday to Friday", "remind me to leave home at 8".
+final _departRe = RegExp('$_b(?:leave|leaving)(?= (?:for|home|early|by|at|around|before|after|the|office|school|'
+    'college|work|from (?:home|office|school|college|work|the))$_e)');
+
+/// A task to do on one of the days, which is one plan: "pay the bill any
+/// day from Monday to Friday".
+final _windowRe = RegExp('$_b(?:any ?day|any time|anytime|sometime|some time|whenever(?: possible)?|kabhi bhi|'
+    'kisi bhi din|kadhi pan|kadhihi)$_e');
+
+/// A range said in Hindi or Marathi, which is "from" one day "to" another:
+/// "Monday se Friday tak".
+final _fromSaidRe = RegExp(' (?:se|te|pasun|varun) ');
+
+/// A reminder's own time said first: "remind me at 12 to soak the rajma",
+/// "set a reminder for 1 for lunch".
+final _remindAtRe = RegExp(r'\b(?:remind (?:me|us)|reminder|alarm|alert) (?:at|for|by|around) \d');
+
+/// Meals, in English, Hindi and Marathi.
+final _mealAnyRe = RegExp(r'\b(?:breakfast|brunch|lunch|dinner|supper|khana|khaana|jevan|jewan|nashta|naashta|tiffin)\b');
+
+/// Whether [title] begins with a meal or something done in the day: "Lunch
+/// with Meera", "Dentist". Its hour is not in the small hours.
+bool _dayThingFirst(String title) {
+  final t = title.toLowerCase();
+  return _mealAnyRe.matchAsPrefix(t) != null || _daytimeHint.matchAsPrefix(t) != null;
+}
+
+/// Whether [title] has a meal or something done in the day in it: "Give
+/// Nani her lunch", "Drop Kabir's tiffin at school".
+bool _dayThing(String title) => _mealAnyRe.hasMatch(title.toLowerCase()) || _daytimeHint.hasMatch(title);
 
 /// What is done day after day, so a range of days said with it repeats:
 /// "gym from Monday to Friday at 6", "classes from Monday to Friday".
@@ -1106,6 +1160,7 @@ class _Reading {
 
   void _findWhen() {
     final h = heard;
+    h.remindAt = _remindAtRe.hasMatch(_low(_all));
     _marked = _take(_toPlanRe) != null;
     if (_take(_alertClockRe, (m) => _clockOf(m[2]!) != null) case final m?) {
       final lead = _spanMin(m[1]!);
@@ -1160,20 +1215,27 @@ class _Reading {
         every = true;
       }
       final low = _low(_all);
-      final said = low.replaceFirst(_leaveFirstRe, '');
-      final event = _spanEventRe.hasMatch(said);
-      final routine = _routineRe.hasMatch(low);
+      final said = low.replaceAll(_departRe, '');
+      final routine = _routineRe.hasMatch(said);
+      final away = _awayRe.hasMatch(said);
+      final stay = !routine && _stayRe.hasMatch(said);
+      final window = _take(_windowRe) != null;
+      final from = m[1] == 'from' || _fromSaidRe.hasMatch(m[0]!);
       final once = !every &&
           (const {'this', 'next', 'coming'}.contains(m[1]) ||
               _oneWeekRe.hasMatch(low) ||
-              event ||
-              (m[1] == 'from' && !routine));
+              _spanEventRe.hasMatch(said) ||
+              away ||
+              stay ||
+              window ||
+              (from && !routine));
       if (once) {
         h.weekday = a;
         h.thisWeek = m[1] == 'this';
         h.nextNamed = m[1] == 'next';
-        if (routine || !_stayRe.hasMatch(said)) {
+        if (!away && !window) {
           h.alsoDays = [for (var k = 1; k <= (b - a + 7) % 7; k++) (a + k - 1) % 7 + 1];
+          h.oneUntimed = stay;
         }
       } else {
         h.mask = _maskFromTo(a, b);
@@ -1297,6 +1359,9 @@ class _Reading {
     if (h.length == null) {
       if (_take(_bareSpanRe) case final m?) h.length = _spanMin(m[1]!);
     }
+    // A stay said without a time is one plan: "Nani is here from Friday to
+    // Sunday".
+    if (h.oneUntimed && h.clock == null && h.relMin == null && h.part == null) h.alsoDays = const [];
   }
 
   void _decide() {
@@ -1310,14 +1375,21 @@ class _Reading {
     // from Thursday to Friday": changing a plan is not making one.
     if (heard.dayToDay) {
       final intend = _intendRe.matchAsPrefix(s);
-      final r = intend == null ? rest : rest.sublist(_wordCount(intend[0]!));
+      var r = intend == null ? rest : rest.sublist(_wordCount(intend[0]!));
+      // "Can we shift the class…", "let's move it…".
+      if (_askMoveRe.matchAsPrefix(_low(r)) case final ask?) r = r.sublist(_wordCount(ask[0]!));
       if (r.isNotEmpty && _moveWords.contains(words[r.first].low)) return;
       if (rest.any((i) => _movedWords.contains(words[i].low))) return;
       for (var i = 0; i + 1 < words.length; i++) {
-        if ((_moveWords.contains(words[i].low) || words[i].low == 'reschedule') && _doWords.contains(words[i + 1].low)) {
-          return;
-        }
+        final w = words[i].low, next = words[i + 1].low;
+        // "Shift karna hai", "postpone kar do", but not "dressing change
+        // karni hai", where the change is the task.
+        if (((_moveWords.contains(w) && w != 'change') || w == 'reschedule') && _doWords.contains(next)) return;
+        // "Asha wants to move the party from Friday to Saturday".
+        if (_moveVerbs.contains(w) && _moveObjects.contains(next)) return;
       }
+      // "Dentist Thursday se Friday pe kar do": from one day onto another.
+      if (_moveOntoRe.hasMatch(_low(_all))) return;
     }
     _Why? why;
     if (_askRe.matchAsPrefix(s) case final m?) {
@@ -1661,6 +1733,13 @@ class _When {
   /// A bare hour said for an alarm or a reminder: the next time it comes.
   bool nextComing = false;
 
+  /// "Remind me at 12 …": the hour said first is when to remind, so said
+  /// near midnight it is the one coming, whatever the reminder is for.
+  bool remindAt = false;
+
+  /// A stay over a range of days, which is one plan unless a time is said.
+  bool oneUntimed = false;
+
   /// The day was said as a word ahead of today: "tomorrow", "kal".
   bool dayWord = false;
 
@@ -1807,7 +1886,7 @@ class _When {
     } else if (c.h >= 7 && c.h <= 11 && _wakeHint.hasMatch(title)) {
       // Waking up at 7 to 11 is in the morning.
       min = c.h * 60 + c.m;
-    } else if (nextComing || title == 'Alarm' || _wakeHint.hasMatch(title)) {
+    } else if ((nextComing && !_dayThingFirst(title)) || title == 'Alarm' || _wakeHint.hasMatch(title)) {
       // An alarm or a wake-up ("get up at 5 tomorrow") is the next time its
       // hour comes; on another day or in a repeat, 12 is noon. An alarm for
       // something ("an alarm for the dentist at 3") is not.
@@ -1822,7 +1901,16 @@ class _When {
       either = c.h >= 7 && c.h <= 11 && (addDays == 0 || !_daytimeHint.hasMatch(title));
       // A reminder asked for around midnight at an hour coming within two
       // and a half hours is that one: "remind me at 12:30", said at 11:40 PM.
-      if (asked && day == null && mask == null && !weekly && !_mealRe.hasMatch(title.toLowerCase())) {
+      // Not a meal or something done in the day ("lunch with Meera at 1",
+      // "the dentist at 12"), unless the reminder's own time was said first
+      // and the meal is only what it is for: "remind me at 12 to soak the
+      // rajma for lunch".
+      if (asked &&
+          day == null &&
+          mask == null &&
+          !weekly &&
+          !_dayThingFirst(title) &&
+          (remindAt || !_dayThing(title))) {
         final at = (c.h % 12) * 60 + c.m;
         final first = [on(today, at), on(today, at + 720), on(today, at, 1)].firstWhere((s) => s.isAfter(now));
         if (first.difference(now).inMinutes <= 150) {

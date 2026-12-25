@@ -864,7 +864,7 @@ const _wordFixes = {
   'rajmah': 'rajma', 'rajmaa': 'rajma', 'rotti': 'roti', 'rottis': 'rotis', 'roties': 'rotis', 'rooti': 'roti',
   'subji': 'sabzi', 'curds': 'curd', 'dhahi': 'dahi', 'paani': 'water', 'pani': 'water', 'idly': 'idli',
   'iddli': 'idli', 'dosha': 'dosa', 'doshas': 'dosas', 'upama': 'upma', 'pohaa': 'poha', 'sambhar': 'sambar',
-  'panner': 'paneer', 'paneers': 'paneer',
+  'panner': 'paneer', 'paneers': 'paneer', 'chamach': 'spoon', 'chammach': 'spoon', 'chamche': 'spoons',
   // Hindi and Marathi: eggs, chapatis, "and", "then".
   'ande': 'eggs', 'anday': 'eggs', 'andey': 'eggs', 'andi': 'eggs', 'poli': 'chapati', 'polya': 'chapatis',
   'aur': 'and', 'ani': 'and', 'aani': 'and', 'phir': 'then',
@@ -1146,6 +1146,9 @@ String normalizeSpeech(String text, {bool Function(String word)? isFood}) {
   // Go is often called golang ("studied golang"; see [_Parser._matchTrack]).
   s = s.replaceAll(RegExp(r'\bgo lang\b'), 'golang');
   s = _hindi(s, isFood);
+  // "Aloo ki sabzi", "methi chi bhaji": one dish, as "aloo sabzi" is.
+  s = s.replaceAllMapped(RegExp(r'\b([a-z]+) (?:ki|ka|ke|wali|wala|wale|chi|cha|che|chya) (sabzi|sabji|subzi|bhaji)\b'),
+      (m) => _foodWords.contains(m[1]) ? '${m[1]} ${m[2]}' : m[0]!);
   s = _fractions(s);
   // Slips first, so "to litres" is "2 litres" before litres are one unit.
   s = _slips(s, isFood);
@@ -1156,6 +1159,10 @@ String normalizeSpeech(String text, {bool Function(String word)? isFood}) {
   s = s.replaceAll(_filler, ' ').replaceFirst(_greeting, '');
   // "Completed my workout too": "too" or "as well" at the end adds nothing.
   s = s.replaceAll(RegExp(r'\s+(?:too|as well)(?=\s*(?:[,.!?]|$))'), '');
+  // "Had 2 rotis, ate too much": how much, said after, is no food.
+  s = s.replaceAll(
+      RegExp(r'\s*(?:,|\band\b)\s*(?:i |we )?(?:ate|had|eaten|drank) too (?:much|many|little|less|few)(?=\s*(?:[,.!?]|$))'),
+      '');
   return s.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
@@ -1219,6 +1226,7 @@ final _notALog = RegExp(r'\b(?:need|needs|want|wants|wanna|gonna|(?<!\bbefore )(
     r'(?:was|were|am|is|are|reached|arrived|came|got|went to|left|joined|showed up|started|woke up|woke)\b[^,]*?\b'
     r'\d+ (?:min|hours?|hrs?) (?:late|early)(?! (?:morning|evening|night|afternoon|in the|at night|into)\b)|'
     r'(?:had|have|ate|eaten|drank|drunk) no|'
+    r'(?:ate|had|eaten|drank|drunk) too (?:much|many|little|less|few)(?=\s*$)|'
     r'(?:the|this|that) water (?:was|is|tastes|tasted|smells|smelled|smelt)|'
     r'(?<!\bse )kam(?! se\b)(?! (?:cheeni|chini|sugar|tel|oil|namak|salt|mirchi|masala|ghee|spicy|meetha)\b)|'
     r'less(?= than\b| *$))\b');
@@ -2008,7 +2016,7 @@ class _Parser {
       r'(\d{1,2})(?:[:.](\d{2}))?(?:\s?([ap])\.?\s?m\b\.?)?(?![\w:])', caseSensitive: false);
   static final _spanVerbRe = RegExp(r'\b(?:studied|study|studying|practised|practiced|practising|practicing|revised|'
       r'revising|learnt|learned|coded|solved|was|were|played|trained)\b', caseSensitive: false);
-  static final _spanEndRe = RegExp(r'^\s*(?:$|[,.!?]|(?:and|then|tonight|today|this|in the|at night|yesterday)\b)',
+  static final _spanEndRe = RegExp(r'^\s*(?:$|[,.!?]|(?:and|then|tonight|today|this|in the|at night|yesterday|too|as well)\b)',
       caseSensitive: false);
 
   /// Words that count what comes after them: "questions 1 to 10".
@@ -2019,16 +2027,28 @@ class _Parser {
   /// A part of the day said right after two times: "7 to 9 tonight".
   static final _partAfterRe = RegExp(
       r'^\s*(?:tonight|at night|(?:in|during) the (?:morning|afternoon|evening|night)|this (?:morning|afternoon|evening)|'
-      r'(?:today |yesterday )?(?:morning|afternoon|evening|night)|subah|sham|shaam|raat|dopahar|sakali|sandhyakali|'
+      r'(?:today |yesterday )?(?:morning|afternoon|evening|night)(?=\s*(?:$|[,.!?]|and\b|then\b))|subah|sham|shaam|raat|'
+      r'dopahar|sakali|sandhyakali|'
       r'ratri)\b',
       caseSensitive: false);
 
-  /// Whether [hour] can be in [part], a part of the day said after it: "7
-  /// to 9 tonight" can be times, "topics 1 to 4 tonight" can't.
-  static bool _inPart(int hour, String? part) {
+  /// Whether the hours [from] to [to] can both be in [part], a part of the
+  /// day said after them: "7 to 9 tonight" and "11 to 1 in the afternoon"
+  /// can be times, "topics 1 to 4 tonight" and "questions 1 to 10 in the
+  /// afternoon" can't.
+  static bool _inPart(int from, int to, String? part) {
     if (part == null) return false;
-    if (RegExp('afternoon|dopahar', caseSensitive: false).hasMatch(part)) return hour == 12 || (hour >= 1 && hour <= 5);
-    return hour >= 4 && hour <= 12;
+    final p = part.toLowerCase();
+    if (p.contains('afternoon') || p.contains('dopahar')) {
+      return const [11, 12, 1, 2, 3, 4, 5].contains(from) && const [12, 1, 2, 3, 4, 5, 6].contains(to);
+    }
+    if (p.contains('morning') || p.contains('subah') || p.contains('sakali')) {
+      return from >= 4 && from <= 11 && ((to >= 5 && to <= 12) || to == 1);
+    }
+    if (p.contains('evening') || p.contains('sham') || p.contains('shaam') || p.contains('sandhya')) {
+      return from >= 4 && from <= 10 && to >= 5 && to <= 12;
+    }
+    return from >= 6 && from <= 12 && ((to >= 7 && to <= 12) || (to >= 1 && to <= 3));
   }
 
   /// [text] with two times after something done said as how long it took:
@@ -2037,12 +2057,20 @@ class _Parser {
         final before = text.substring(0, m.start);
         if (!_spanVerbRe.hasMatch(before)) return m[0]!;
         if (m[1] == null && !_spanEndRe.hasMatch(text.substring(m.end))) return m[0]!;
-        if (m[4] == null && m[7] == null && _spanCountRe.hasMatch(before) &&
-            !_inPart(int.parse(m[2]!), _partAfterRe.firstMatch(text.substring(m.end))?[0])) {
+        final h1 = int.parse(m[2]!), h2 = int.parse(m[5]!);
+        // A count is never said with minutes: "questions from 9:30 to 11".
+        if (m[3] == null &&
+            m[6] == null &&
+            m[4] == null &&
+            m[7] == null &&
+            _spanCountRe.hasMatch(before) &&
+            !_inPart(h1, h2, _partAfterRe.firstMatch(text.substring(m.end))?[0])) {
           return m[0]!;
         }
-        final h1 = int.parse(m[2]!), h2 = int.parse(m[5]!);
         if (h1 > 23 || h2 > 23) return m[0]!;
+        // Without am or pm, an hour past 12 with one before it is no time:
+        // "11 to 20 at night" counts questions.
+        if (m[4] == null && m[7] == null && (h1 > 12) != (h2 > 12)) return m[0]!;
         final ap1 = m[4]?.toLowerCase() ?? m[7]?.toLowerCase(), ap2 = m[7]?.toLowerCase() ?? m[4]?.toLowerCase();
         int at(int h, String? min, String? ap) =>
             (ap == null ? h : (h % 12) + (ap == 'p' ? 12 : 0)) * 60 + int.parse(min ?? '0');

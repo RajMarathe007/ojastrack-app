@@ -113,11 +113,14 @@ class Food {
 
 /// The vegetables' words: "salad", "veg", or "sabzi" or "bhaji" with any
 /// word before it ("bhindi sabzi"), but not a bread's (pav bhaji is pav and
-/// bhaji), an amount's or a small word's ("1 serving of sabzi" is sabzi).
-/// As that word can be any word, a food named by it keeps it (see
-/// [claimFoods]): "aloo sabzi" stays potato.
-const _anyVegetables = r'(?:(?!(?:pa+vs?|pao|puris?|pooris?|of|a|an|the|some|my|our|and|or|with|ki|ka|ke|wali|wala|'
-    r'wale|bowls?|katoris?|plates?|servings?|cups?|portions?|helpings?|more|less|extra|half|\d+) )\w+ )?'
+/// bhaji, bhakri bhaji bhakri and bhaji), an amount's or a small word's ("1
+/// serving of sabzi", "2 spoon sabzi" are sabzi). As that word can be any
+/// word, a food named by it keeps it (see [claimFoods]): "aloo sabzi" stays
+/// potato.
+const _anyVegetables = r'(?:(?!(?:pa+vs?|pao|puris?|pooris?|bhakris?|bhakar|of|a|an|the|some|my|our|and|or|with|'
+    r'ki|ka|ke|chi|cha|che|chya|wali|wala|wale|bowls?|katoris?|vati|wati|vatya|watya|plates?|servings?|cups?|'
+    r'portions?|helpings?|spoons?|chamach|chammach|chamche|tbsps?|tsps?|tablespoons?|teaspoons?|more|less|extra|'
+    r'half|\d+) )\w+ )?'
     r'(?:sabzi|sabji|subzi|bhaji)|salad|veg(?:gie|etable)?s?';
 
 /// Typical values for cooked food, from common nutrition tables. More specific
@@ -493,14 +496,17 @@ List<(int, int, Food)> claimFoods(String text, List<(RegExp, Food)> matchers) {
       found.add(a);
     }
   }
-  // "Roti sabzi" is a bread and a vegetable dish: when a bread took the
-  // word before "sabzi", the vegetables still take "sabzi" itself.
+  // "Roti sabzi" and "dal sabzi" are two dishes: when a bread or a dal took
+  // the word before "sabzi", the vegetables still take "sabzi" itself.
   for (final a in all) {
     if (a.$3.pattern != _anyVegetables || found.contains(a)) continue;
     final word = a.$1 + text.substring(a.$1, a.$2).lastIndexOf(' ') + 1;
     if (word <= a.$1) continue;
     final before = [for (final f in found) if (f.$1 < word && f.$2 > a.$1) f];
-    if (before.isEmpty || before.any((f) => f.$3.category != FoodCategory.grains || f.$2 > word)) continue;
+    if (before.isEmpty ||
+        before.any((f) => !const {FoodCategory.grains, FoodCategory.legumes}.contains(f.$3.category) || f.$2 > word)) {
+      continue;
+    }
     if (found.any((f) => word < f.$2 && a.$2 > f.$1)) continue;
     found.add((word, a.$2, a.$3));
   }

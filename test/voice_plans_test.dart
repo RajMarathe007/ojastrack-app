@@ -455,6 +455,39 @@ void main() {
       final night = DateTime(2027, 1, 13, 22, 30);
       expect(_said('remind me I am having lunch with Meera at 1', night), ['Lunch with Meera · tomorrow 1:00 PM']);
       expect(_said('remind me to call Asha at 1', night), ['Call Asha · tomorrow 1:00 AM']);
+      // Nor is something done in the day, or a meal said in Hindi, unless the
+      // reminder's own time was said first.
+      expect(_said('remind me at 12 to soak the rajma for lunch', DateTime(2027, 1, 13, 23, 15)),
+          ['Soak the rajma for lunch · tomorrow 12:00 AM']);
+      expect(_said('set a reminder for 1 for lunch with Meera', wed14), ['Lunch with Meera · tomorrow 1:00 PM']);
+      expect(_said('set a reminder for 2 for the dentist', DateTime(2027, 1, 13, 15)), ['Dentist · tomorrow 2:00 PM']);
+      expect(_said('remind me about the dentist at 12', night), ['Dentist · tomorrow 12:00 PM']);
+      expect(_said('remind me Nani ko khana dena hai 1 baje', night), ['Nani ko khana dena hai · tomorrow 1:00 PM']);
+    });
+
+    test('time off, a stay or a task any day of a range is one plan; a visit at a time is on each day', () {
+      final wed8 = DateTime(2027, 1, 13, 8);
+      for (final (said, chip) in [
+        ('leave from Monday to Wednesday', 'Leave · Mon 18 Jan'),
+        ('leave hai Monday se Wednesday tak', 'Leave hai · Mon 18 Jan'),
+        ('Kabir is in Pune from Friday to Sunday', 'Kabir is in Pune · Fri 15 Jan'),
+        ('out of station from Monday to Wednesday', 'Out of station · Mon 18 Jan'),
+        ('Monday se Friday tak chhutti hai', 'Chhutti hai · Mon 18 Jan'),
+        ('Nani aa rahi hai Friday se Sunday tak', 'Nani aa rahi hai · Fri 15 Jan'),
+        ('Nani is here Monday to Friday', 'Nani is here · Mon 18 Jan'),
+        ('Nani is coming Friday to Sunday', 'Nani · Fri 15 Jan'),
+        ('Goa trip with college friends from Friday to Sunday', 'Goa trip with college friends · Fri 15 Jan'),
+        ("Kabir's school is closed from Monday to Wednesday", "Kabir's school is closed · Mon 18 Jan"),
+        ('pay the electricity bill any day from Monday to Friday', 'Pay the electricity bill · Mon 18 Jan'),
+        ('remind me to pay the school fees any day from Monday to Friday', 'Pay the school fees · Mon 18 Jan'),
+      ]) {
+        expect(_said(said, wed8), [chip], reason: said);
+      }
+      expect(_said("Nani's physio is coming at 10 from Monday to Friday", wed8), hasLength(5));
+      expect(_said('there is a workshop from Monday to Wednesday at 10 am', wed8), hasLength(3));
+      expect(_said('mock tests from coming Monday to Friday at 10 am', wed8), hasLength(5));
+      expect(_said('Nani ki dressing change karni hai Monday se Friday tak 10 baje', wed8), hasLength(5));
+      expect(_said('remind me to leave for school at 7 from Monday to Friday', wed8), ['Leave for school · weekdays 7:00 AM']);
     });
 
     test('ranges: a routine repeats, an event is once, a move is no plan', () {
@@ -483,6 +516,11 @@ void main() {
         'move the dentist Thursday to Friday',
         'dentist ko Thursday se Friday pe shift karna hai',
         'meeting Monday se Tuesday pe postpone kar do',
+        'dentist ko Thursday se Friday pe shift karwana hai',
+        'dentist Thursday se Friday pe kar do',
+        'meeting Monday varun Tuesday la shift kara',
+        'can we shift the class from Monday to Tuesday',
+        'Asha wants to move the party from Friday to Saturday',
       ]) {
         expect(kinds(said, wed8), [UnknownIntent], reason: said);
       }

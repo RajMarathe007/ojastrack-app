@@ -901,6 +901,13 @@ void main() {
     test('food eaten that someone gave or served is eaten', () {
       expect(_saidAt('had 1 serving of dal', eve), ['1 serving of dal · 9 g protein']);
       expect(_saidAt('had 2 rotis and 1 serving of sabzi', eve), ['2 rotis, 1 serving of sabzi · 9 g protein']);
+      expect(_saidAt('had dal sabzi and 2 rotis', eve), ['Dal, sabzi, 2 rotis · 18 g protein']);
+      expect(_saidAt('had aloo ki sabzi', eve), ['Aloo · 3 g protein']);
+      expect(_saidAt('methi chi bhaji khalli', eve), ['Methi bhaji · 3 g protein']);
+      expect(_saidAt('had 2 spoon sabzi', eve), ['2 tbsp of sabzi · 1 g protein']);
+      expect(_saidAt('had 2 chamach sabzi', eve), ['2 tbsp of sabzi · 1 g protein']);
+      expect(_saidAt('had 2 rotis, ate too much', eve), ['2 rotis · 6 g protein']);
+      expect(_nothing('ate too much', const VoiceContext().withNow(eve)), isTrue);
       expect(_saidAt('had 1 bowl of sabzi', eve).single, startsWith('1 bowl of sabzi ·'));
       expect(_saidAt('ek serving poha khaya', eve), ['Poha · 5 g protein']);
       expect(_saidAt('had 2 dosas served with sambar', eve), ['2 dosas, sambar · 11 g protein']);
@@ -926,6 +933,12 @@ void main() {
       expect(_saidAt('solved 10 questions 1 to 10 today', eve), ['30 min practice · questions']);
       expect(_saidAt('solved questions from 1 to 10', eve), ['30 min practice · questions']);
       expect(_saidAt('practised problems from 6 to 8 in the evening', eve), ['120 min practice · problems']);
+      // Both hours must fit the part of the day; minutes always make times.
+      expect(_saidAt('practised DSA problems from 11 to 1 in the afternoon', eve), ['120 min practice · dsa problems']);
+      expect(_saidAt('solved questions 1 to 10 in the afternoon', eve), ['30 min practice · questions']);
+      expect(_saidAt('solved questions 5 to 15 tonight', eve), ['30 min practice · questions']);
+      expect(_saidAt('solved questions from 9:30 to 11', eve), ['90 min practice · questions']);
+      expect(_saidAt('studied 7 to 9 too', eve), ['120 min study']);
       // A part of the day makes them times only if the first can be in it.
       expect(_saidAt('revised topics 1 to 4 tonight', eve), ['30 min revision']);
       expect(_saidAt('studied chapters 7 to 9 tonight', eve), ['120 min study · chapters']);
