@@ -77,9 +77,20 @@ Future<Rig> openRig(WidgetTester tester) async {
   return r;
 }
 
-/// Opens the voice sheet over the page with [speech] and lets it settle.
-Future<void> openVoiceSheet(WidgetTester tester, SpeechInput speech, {bool listenNow = true}) async {
-  unawaited(showVoiceSheet(tester.element(find.byKey(voicePageKey)), speech: speech, listenNow: listenNow));
+/// Opens the voice sheet over the page with [speech] and lets it settle;
+/// with [addWhenHeard] as a tile, shortcut or widget opens it.
+Future<void> openVoiceSheet(
+  WidgetTester tester,
+  SpeechInput speech, {
+  bool listenNow = true,
+  bool addWhenHeard = false,
+}) async {
+  unawaited(showVoiceSheet(
+    tester.element(find.byKey(voicePageKey)),
+    speech: speech,
+    listenNow: listenNow,
+    addWhenHeard: addWhenHeard,
+  ));
   await settle(tester);
 }
 

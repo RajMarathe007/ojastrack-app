@@ -4,4 +4,13 @@
     <string name="health_rationale_title">How OjasTrack uses your health data</string>
     <string name="health_rationale_text">OjasTrack reads your steps, sleep and weight from Health Connect to show them with your day and your progress. It only reads: it never writes to Health Connect. What it reads stays on this phone and in your own backups, and on your own sync server if you set one up. It is never shared with anyone else.</string>
     <string name="widget_description">Your Day Score, what’s next, and water and protein at a glance.</string>
+    <string name="water_widget_label">Water</string>
+    <string name="water_widget_description">Today’s water, and a button that adds your usual glass.</string>
+    <string name="say_widget_label">Say it</string>
+    <string name="say_widget_description">Tap and speak: meals, water, workouts, plans and reminders go straight in.</string>
+    <string name="quick_widget_label">Quick bar</string>
+    <string name="quick_widget_description">Say it, water, a meal, focus and a reminder, one tap each.</string>
+    <string name="tile_water">Water</string>
+    <string name="tile_now">Now</string>
+    <string name="tile_say">Say it</string>
 </resources>

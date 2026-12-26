@@ -17,5 +17,7 @@ class MainActivity : FlutterFragmentActivity() {
         BackupChannel(this).attach(messenger)
         LinkChannel(this).attach(messenger)
         HealthSettingsChannel(this).attach(messenger)
+        QuickChannel(this).attach(messenger)
+        Shortcuts.publish(this)
     }
 }

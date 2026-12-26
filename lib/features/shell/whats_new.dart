@@ -9,7 +9,7 @@ import '../../core/widgets/motion.dart';
 import '../../state/app_state.dart';
 
 /// The version this news belongs to.
-const kWhatsNewVersion = '1.4.0';
+const kWhatsNewVersion = '1.5.0';
 
 /// Setting: the last version whose news was shown.
 const kWhatsNewKey = 'whats_new_seen';
@@ -37,6 +37,17 @@ class WhatsNewVersion {
 
 /// The news of the newest version.
 const whatsNew = <WhatsNewItem>[
+  WhatsNewItem(Icons.mic_rounded, KColors.routine, 'Say it, from anywhere',
+      'A Say it widget, quick-panel tile and app shortcut open OjasTrack listening. Say “had 2 eggs and a roti” or “remind me to call mom at 8 pm”, and it goes in by itself after a short countdown, with Undo.'),
+  WhatsNewItem(Icons.widgets_rounded, KColors.water, 'More widgets',
+      'Water, with a button for your usual glass, and a quick bar for Say it, water, a meal, focus and a reminder. Add them in Profile & Settings, under Widgets and tiles.'),
+  WhatsNewItem(Icons.toggle_on_rounded, KColors.success, 'Quick-panel tiles',
+      'Water adds your usual glass and shows how far you are, like 1.2 of 3 L. Now ticks off what’s on. Say it opens the app listening.'),
+  WhatsNewItem(Icons.touch_app_rounded, KColors.progress, 'App shortcuts',
+      'Touch and hold the OjasTrack icon for Say it, Log water, Log meal, Remind me and Focus.'),
+];
+
+const _news14 = <WhatsNewItem>[
   WhatsNewItem(Icons.crop_rounded, KColors.focus, 'Frame your picture',
       'Tap your picture in Profile & Settings and choose Crop or rotate: drag, pinch or turn it in the circle. The whole photo is kept, so you can frame it again any time.'),
   WhatsNewItem(Icons.music_note_rounded, KColors.water, 'A sound for each alert',
@@ -103,6 +114,7 @@ const _news11 = <WhatsNewItem>[
 /// skips a version still tells what that version brought.
 const whatsNewVersions = <WhatsNewVersion>[
   WhatsNewVersion(kWhatsNewVersion, whatsNew),
+  WhatsNewVersion('1.4.0', _news14),
   WhatsNewVersion('1.3.0', _news13),
   WhatsNewVersion('1.2.0', _news12),
   WhatsNewVersion('1.1.0', _news11),

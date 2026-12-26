@@ -32,15 +32,26 @@ import 'voice_actions.dart';
 ///
 /// [speech] stands in for the phone's recogniser (tests, screenshots); by
 /// default the sheet makes its own. With [listenNow] the microphone starts
-/// as the sheet opens, since opening it is already asking to talk.
-Future<void> showVoiceSheet(BuildContext context, {SpeechInput? speech, bool listenNow = true}) {
+/// as the sheet opens, since opening it is already asking to talk. With
+/// [addWhenHeard] (opened from a tile, a shortcut or a widget) what you say
+/// goes in by itself after a short countdown ([voiceAutoAddSeconds]) once
+/// all of it is understood; touching anything first stops the countdown.
+Future<void> showVoiceSheet(
+  BuildContext context, {
+  SpeechInput? speech,
+  bool listenNow = true,
+  bool addWhenHeard = false,
+}) {
   HapticFeedback.mediumImpact();
   return showGlassSheet<void>(
     context,
     tall: true,
-    builder: (_) => _VoiceSheet(speech: speech, listenNow: listenNow),
+    builder: (_) => _VoiceSheet(speech: speech, listenNow: listenNow, addWhenHeard: addWhenHeard),
   );
 }
+
+/// How long the sheet waits before adding by itself (see [showVoiceSheet]).
+const voiceAutoAddSeconds = 3;
 
 /// A round glass microphone button, sized for the Today header, that opens
 /// [showVoiceSheet].
@@ -112,10 +123,11 @@ class _Pending {
 }
 
 class _VoiceSheet extends StatefulWidget {
-  const _VoiceSheet({this.speech, required this.listenNow});
+  const _VoiceSheet({this.speech, required this.listenNow, required this.addWhenHeard});
 
   final SpeechInput? speech;
   final bool listenNow;
+  final bool addWhenHeard;
 
   @override
   State<_VoiceSheet> createState() => _VoiceSheetState();
@@ -145,6 +157,15 @@ class _VoiceSheetState extends State<_VoiceSheet> {
   /// Set when the phone couldn't open its settings, to say where to go instead.
   bool _settingsByHand = false;
 
+  /// Counting down to adding it all by itself (addWhenHeard), and the
+  /// seconds left.
+  Timer? _countdown;
+  int _secondsLeft = 0;
+
+  /// Set once anything is changed by hand, or an add was tried: from then
+  /// on nothing is added by itself.
+  bool _handsOn = false;
+
   @override
   void initState() {
     super.initState();
@@ -153,6 +174,8 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     _speech = widget.speech ?? SpeechInput.forPlatform(savedLocale: AppScope.read(context).settings.raw[voiceLocaleKey]);
     _speech.addListener(_changed);
     _sub = _speech.heard.listen(_onHeard);
+    _typed.addListener(_onTyped);
+    _typeFocus.addListener(_onTyped);
     if (widget.listenNow && _speech.canSpeak) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _speech.start();
@@ -162,6 +185,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
 
   @override
   void dispose() {
+    _countdown?.cancel();
     _sub.cancel();
     _speech.removeListener(_changed);
     if (_speech.listening) _speech.cancel();
@@ -172,12 +196,69 @@ class _VoiceSheetState extends State<_VoiceSheet> {
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (mounted) setState(_countIfReady);
+  }
+
+  /// Whether everything said can go in as it is: understood, with a time
+  /// where one is needed, nothing typed, and the microphone done.
+  bool get _canAddByItself =>
+      widget.addWhenHeard &&
+      !_handsOn &&
+      !_adding &&
+      !_speech.listening &&
+      _typed.text.trim().isEmpty &&
+      _items.isNotEmpty &&
+      _items.every((p) => switch (p.intent) {
+            UnknownIntent() => false,
+            ScheduleIntent(:final timeSaid) => timeSaid,
+            _ => true,
+          });
+
+  /// Starts the countdown when all is ready, and stops it when not. Call
+  /// within setState.
+  void _countIfReady() {
+    if (!_canAddByItself) {
+      _stopCount();
+    } else if (_countdown == null) {
+      _secondsLeft = voiceAutoAddSeconds;
+      _countdown = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    }
+  }
+
+  void _tick() {
+    if (!mounted) return;
+    if (!_canAddByItself) {
+      setState(_stopCount);
+      return;
+    }
+    setState(() => _secondsLeft--);
+    if (_secondsLeft > 0) return;
+    _stopCount();
+    _addAll();
+  }
+
+  void _stopCount() {
+    _countdown?.cancel();
+    _countdown = null;
+    _secondsLeft = 0;
+  }
+
+  /// Typing, or going to type, is changing things by hand.
+  void _onTyped() {
+    if (_handsOn || !mounted) return;
+    if (_typed.text.isEmpty && !_typeFocus.hasFocus) return;
+    setState(() {
+      _handsOn = true;
+      _stopCount();
+    });
   }
 
   void _onHeard(List<String> readings) {
     final r = _take(readings, spoken: true);
     setState(() {
+      // Something more was said: the countdown starts again.
+      _stopCount();
+      _countIfReady();
       // Only the readings that were tried are shown.
       _readings = readings.take(VoiceActions.readingsTried).toList();
       // A reading is marked as used only when something in it was understood.
@@ -234,7 +315,11 @@ class _VoiceSheetState extends State<_VoiceSheet> {
 
   void _remove(_Pending p) {
     HapticFeedback.selectionClick();
-    setState(() => _items.remove(p));
+    setState(() {
+      _items.remove(p);
+      _handsOn = true;
+      _stopCount();
+    });
   }
 
   /// Puts [text] in the typing field to fix or finish it.
@@ -261,6 +346,10 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     // Nothing changes while it's all being added: a picker opened now
     // would still be open when the sheet should close.
     if (_adding) return;
+    setState(() {
+      _handsOn = true;
+      _stopCount();
+    });
     final i = p.intent;
     if (i is UnknownIntent) {
       setState(() => _items.remove(p));
@@ -295,6 +384,9 @@ class _VoiceSheetState extends State<_VoiceSheet> {
 
   Future<void> _addAll() async {
     if (_adding) return;
+    // Tried once, by itself or by hand: what stays is for you to add.
+    _handsOn = true;
+    _stopCount();
     _submitTyped();
     if (!_items.any((p) => p.intent is! UnknownIntent)) return;
     setState(() => _adding = true);
@@ -501,6 +593,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
           speaking: _speech.canSpeak,
           ready: _ready,
           adding: _adding,
+          secondsLeft: _countdown == null ? null : _secondsLeft,
           onSubmit: _submitTyped,
           onAddAll: _addAll,
         ),
@@ -1042,6 +1135,7 @@ class _BottomBar extends StatelessWidget {
     required this.speaking,
     required this.ready,
     required this.adding,
+    required this.secondsLeft,
     required this.onSubmit,
     required this.onAddAll,
   });
@@ -1053,6 +1147,9 @@ class _BottomBar extends StatelessWidget {
   final bool speaking;
   final int ready;
   final bool adding;
+
+  /// Seconds until it is all added by itself, while counting down.
+  final int? secondsLeft;
   final VoidCallback onSubmit;
   final VoidCallback onAddAll;
 
@@ -1106,7 +1203,9 @@ class _BottomBar extends StatelessWidget {
                       child: Text(
                         ready == 0
                             ? (hasText ? 'Add all reads what you typed' : 'Nothing to add yet')
-                            : '$ready to add · tap one to change it',
+                            : secondsLeft != null
+                                ? 'Adding in $secondsLeft · tap one to change it'
+                                : '$ready to add · tap one to change it',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: context.text.bodySmall?.copyWith(color: k.inkMuted),

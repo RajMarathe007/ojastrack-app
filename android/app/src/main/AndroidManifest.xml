@@ -41,7 +41,7 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- A tap on the home-screen widget opens the app. -->
+            <!-- A tap on a widget, a quick-panel tile or an app shortcut opens the app. -->
             <intent-filter>
                 <action android:name="es.antonborri.home_widget.action.LAUNCH"/>
             </intent-filter>
@@ -70,11 +70,76 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/ojas_widget_info"/>
         </receiver>
-        <!-- The widget's buttons run in the background without opening the app. -->
+        <!-- More widgets (QuickWidgets.kt): water, Say it and the quick bar. -->
+        <receiver
+            android:name=".WaterWidgetProvider"
+            android:exported="true"
+            android:label="@string/water_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/water_widget_info"/>
+        </receiver>
+        <receiver
+            android:name=".SayWidgetProvider"
+            android:exported="true"
+            android:label="@string/say_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/say_widget_info"/>
+        </receiver>
+        <receiver
+            android:name=".QuickWidgetProvider"
+            android:exported="true"
+            android:label="@string/quick_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_widget_info"/>
+        </receiver>
+        <!-- Quick-panel tiles (QuickTiles.kt). -->
+        <service
+            android:name=".WaterTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_quick_water"
+            android:label="@string/tile_water"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+        <service
+            android:name=".NowTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_quick_check"
+            android:label="@string/tile_now"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+        <service
+            android:name=".SayTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_quick_mic"
+            android:label="@string/tile_say"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
+        <!-- Widget and tile buttons run in the background without opening the app. -->
         <receiver
             android:name="es.antonborri.home_widget.HomeWidgetBackgroundReceiver"
             android:exported="false"/>
-        <!-- Redraws the widget when an activity starts or ends, also after a restart. -->
+        <!-- Redraws the widgets when an activity starts or ends or the day turns, also after a restart. -->
         <receiver
             android:name="es.antonborri.home_widget.HomeWidgetScheduledUpdateReceiver"
             android:exported="false">

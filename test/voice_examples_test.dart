@@ -28,6 +28,7 @@ void main() {
     const said = {
       'prank two glassess of water': ['+500 ml water'],
       'drank 500 ml water and had 2 eggs': ['+500 ml water', '2 eggs · 13 g protein'],
+      'had 2 eggs and a roti': ['2 eggs, 1 roti · 16 g protein'],
       '3 sets of 12 push-ups': ['Push-ups 3 × 12'],
       'do glass paani piya': ['+500 ml water'],
       'ek kela khaya': ['1 kela · 1 g protein'],
@@ -77,6 +78,7 @@ void main() {
   test('plans', () {
     const said = {
       'remind me to call mom at 7': 'Call mom · today 7:00 PM',
+      'remind me to call mom at 8 pm': 'Call mom · today 8:00 PM',
       'meeting tomorrow at 10 for 30 minutes': 'Meeting · tomorrow 10:00 AM',
       'gym every weekday at 6 am': 'Gym · weekdays 6:00 AM',
       'dentist on Friday at 4, remind me 15 minutes before': 'Dentist · Fri 25 Dec 4:00 PM',

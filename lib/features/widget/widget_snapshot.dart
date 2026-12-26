@@ -7,8 +7,30 @@ import '../today/data/today_models.dart';
 /// Where the app saves the widget's state; OjasWidgetProvider.kt reads it.
 const kWidgetStateKey = 'ojas_state';
 
-/// The Android class that draws the home-screen widget.
+/// The Android class that draws the Today widget (the Day Score, now and
+/// next, water and protein).
 const kWidgetProvider = 'com.ojastrack.app.OjasWidgetProvider';
+
+/// The other home-screen widgets: water with its one-tap button, Say it
+/// (log by voice) and the quick bar.
+const kWaterWidgetProvider = 'com.ojastrack.app.WaterWidgetProvider';
+const kSayWidgetProvider = 'com.ojastrack.app.SayWidgetProvider';
+const kQuickWidgetProvider = 'com.ojastrack.app.QuickWidgetProvider';
+
+/// Every widget, all drawn from the same saved state.
+const kWidgetProviders = [kWidgetProvider, kWaterWidgetProvider, kSayWidgetProvider, kQuickWidgetProvider];
+
+/// What the Say it widget suggests saying, one at a time. Each is read the
+/// way the voice sheet reads it (voice_examples_test.dart).
+const sayHints = [
+  'Drank 2 glasses of water',
+  'Had 2 eggs and a roti',
+  'Remind me to call mom at 8 pm',
+  'Did 3 sets of 12 push-ups',
+  'Gym done',
+  'Weight 72.4',
+  'Walk tomorrow at 7 am',
+];
 
 /// One planned item as the widget lists it.
 class WidgetItem {
@@ -115,6 +137,7 @@ class WidgetSnapshot {
         'nextDay': nextDay,
         'nextItems': [for (final i in nextItems) i.toJson()],
         'waterTapMl': waterTapMl,
+        'hints': sayHints,
       });
 
   /// When the widget must redraw by itself, because an item starts or ends or
@@ -133,19 +156,64 @@ class WidgetSnapshot {
       ..sort();
     return times.take(40).toList();
   }
+
+  /// Just after the coming midnight, when the day's water starts again.
+  DateTime dayTurn(DateTime now) => dayOf(now).add(const Duration(days: 1, seconds: 30));
 }
 
-/// What a tap on the widget asks the app to show.
+/// What a tap on a widget asks the app to show. Quick-panel tiles and app
+/// shortcuts open the app the same way, with something to do at once
+/// ([action]).
 class WidgetOpen {
-  const WidgetOpen({this.tab});
+  const WidgetOpen({this.tab, this.action});
 
-  /// A tab of the home shell (HomeTab), or null for Today.
+  /// A tab of the home shell (HomeTab), or null for Today (or the action's).
   final int? tab;
 
-  /// Reads ojastrack://widget/open, or null for anything else.
+  /// What to do as the app opens, if anything.
+  final QuickAction? action;
+
+  /// Reads ojastrack://widget/open, with ?tab=2 or ?do=say; null for
+  /// anything else. An action the app doesn't know just opens it.
   static WidgetOpen? parse(Uri uri) {
     if (uri.scheme != 'ojastrack' || uri.host != 'widget' || uri.path != '/open') return null;
-    return WidgetOpen(tab: int.tryParse(uri.queryParameters['tab'] ?? ''));
+    final q = uri.queryParameters;
+    return WidgetOpen(tab: int.tryParse(q['tab'] ?? ''), action: QuickAction.parse(q['do']));
+  }
+}
+
+/// Something to do as soon as the app opens, from a quick-panel tile, an
+/// app shortcut or a widget button (ojastrack://widget/open?do=...).
+enum QuickAction {
+  /// Log by voice: the microphone starts at once, and what is understood
+  /// is added by itself, with Undo.
+  say('say'),
+
+  /// Log a meal.
+  meal('meal'),
+
+  /// Log water, in an amount of your choice.
+  water('water'),
+
+  /// Today's water, on the Fuel tab.
+  waterDay('water-day'),
+
+  /// Start a focus session.
+  focus('focus'),
+
+  /// Set a reminder.
+  remind('remind');
+
+  const QuickAction(this.id);
+
+  /// How the link names it.
+  final String id;
+
+  static QuickAction? parse(String? id) {
+    for (final a in values) {
+      if (a.id == id) return a;
+    }
+    return null;
   }
 }
 

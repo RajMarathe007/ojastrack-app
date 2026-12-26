@@ -323,6 +323,18 @@ Profile & Settings › Your lists › Masters: the lists the app picks from, in 
 - **Each kind its own:** activities ring with Chime, water with Water drop, protein with Marimba, revision with Bell and timers with Pulse until you pick others in Alerts, under Sounds. Tap a sound to hear it as that kind would ring (timers on the alarm volume), or use one for every kind, with Undo. In quiet hours only timers make a sound.
 - **On the phone:** each kind and sound has its own Android channel, because Android never changes a channel's sound once it exists. Alerts already waiting, snoozed ones too, move to the new sound, and the channels for sounds no longer used go once none of their alerts is still on the screen. The browser preview plays the tones too.
 
+## Signature features (added in 1.5)
+
+### Say it, from anywhere
+- **Opens listening:** the Say it widget, quick-panel tile and app shortcut open OjasTrack with the microphone on, past the opening quote (it comes another time). Behind the app lock, it waits until the app is unlocked.
+- **Goes in by itself:** once all of what you said is understood, with a time for any plan, it counts down from 3 and adds it, with Undo. A tap on a chip, typing, or Add all stops the countdown; words not understood or a plan with no time wait for you. Opened inside the app, the voice sheet works as before.
+- **What to say:** the Say it widget suggests a line, a different one now and then, each one read the way the voice sheet reads it.
+
+### More widgets, quick-panel tiles and shortcuts
+- **Widgets:** Today (the Day Score, now and next, water and protein), Water (today's water and a button for your one-tap size), Say it, and a quick bar (Say it, your one-tap water with today's water as a ring, a meal, focus and a reminder). All four draw from the one state the app saves, and the water ones start again after midnight while the app stays closed. Profile & Settings, Widgets and tiles adds any of them.
+- **Tiles:** Water adds your one-tap size in the background and shows "1.2 of 3 L"; Now shows what's on now and ticks it off, or opens Today; Say it opens the app listening. On the lock screen they show only their names, and a tap asks to unlock first. On Android 13 and newer, Widgets and tiles adds a tile with one tap.
+- **Shortcuts:** touch and hold the app icon for Say it, Log water, Log meal, Remind me and Focus. They open the app as it is, like a widget tap.
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
@@ -366,6 +378,7 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 1.2 ✅ | Masters, a new icon, opening quotes | Your own foods (105 built in), meals, exercises, workout plans, activity types, routines and water sizes; the Sunrise ring icon; a quote each time the app opens |
 | 1.3 ✅ | Voice that understands, plans by voice, a new icon | Misheard words put right, English (India) first, Hindi and Marathi words; "gym done" said simply; sports and surya namaskar as workouts; plans and reminders by voice, with Hindi and Marathi day words, asking for a time when none is said; the day wheel icon |
 | 1.4 ✅ | Picture framing and alert sounds | Crop, zoom and rotate the profile picture, framed again from the whole photo, with Undo; seven OjasTrack tones and a sound for each kind of alert, heard before it's picked |
+| 1.5 ✅ | Widgets, tiles and shortcuts | Say it from a widget, tile or shortcut, added by itself after a countdown; Water and quick bar widgets; Water, Now and Say it tiles; app icon shortcuts |
 
 Out of scope for now: a full food database or online nutrition lookup (105 built-in foods and your own in Masters cover it offline), social features, server push.
 

@@ -234,10 +234,21 @@ Future<void> writesLand(WidgetTester tester) async {
 }
 
 /// The gate around [TapHome], with [taps] as the alert's taps, and its
-/// first frames.
-Future<void> pumpTapGate(WidgetTester tester, LockRig r, ValueNotifier<String?> taps) async {
+/// first frames. [quiet] says which taps come to get something done.
+Future<void> pumpTapGate(
+  WidgetTester tester,
+  LockRig r,
+  ValueNotifier<String?> taps, {
+  bool Function(Object tap)? quiet,
+}) async {
   await tester.pumpWidget(
-    r.wrap(QuoteGate(quotes: three, random: Random(1), taps: [taps], child: TapHome(taps: taps))),
+    r.wrap(QuoteGate(
+      quotes: three,
+      random: Random(1),
+      taps: [taps],
+      quiet: quiet ?? (_) => false,
+      child: TapHome(taps: taps),
+    )),
   );
   await tester.pump();
   await tester.pump();
@@ -439,6 +450,73 @@ void main() {
     await waitFor(tester, () => savedLast(r, quote));
     expect(savedShown(r), [quote.key]);
     await closeRig(tester, r);
+  });
+
+  group('a tap that comes to get something done (a tile that opens the app listening)', () {
+    bool sayIt(Object tap) => tap == 'Say it';
+
+    testWidgets('gets straight to it at the start, with no quote', (tester) async {
+      final r = await openRig(tester);
+      final taps = ValueNotifier<String?>('Say it');
+      addTearDown(taps.dispose);
+      await pumpTapGate(tester, r, taps, quiet: sayIt);
+      expect(taps.value, isNull, reason: 'the shell took the tap');
+      await tester.pump(const Duration(seconds: 10));
+      expect(card, findsNothing);
+      expect(find.text('Say it').hitTestable(), findsOneWidget);
+      await writesLand(tester);
+      expect(savedShown(r), isEmpty, reason: 'no quote used up');
+
+      // An ordinary return after time away greets you again.
+      await away(tester, r, QuoteGate.awayFor);
+      await cardComes(tester);
+      final quote = await cardIn(tester);
+      await cardGoes(tester, quote);
+      await closeRig(tester, r);
+    });
+
+    testWidgets('and on a return after time away, whether it comes before the app is back or after', (tester) async {
+      final r = await openRig(tester);
+      final taps = ValueNotifier<String?>(null);
+      addTearDown(taps.dispose);
+      await pumpTapGate(tester, r, taps, quiet: sayIt);
+      final first = await cardIn(tester);
+      await cardGoes(tester, first);
+
+      // The tile's tap reaches the app before it is back on screen.
+      await setLife(AppLifecycleState.paused);
+      r.clock.advance(QuoteGate.awayFor);
+      taps.value = 'Say it';
+      await setLife(AppLifecycleState.resumed);
+      // The screen it opened finishes coming in once the app is back.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 10));
+      expect(card, findsNothing);
+      expect(find.text('Say it').hitTestable(), findsOneWidget);
+
+      // Back first, then the tap: a card that started to come in goes, and
+      // its quote waits for another time.
+      await setLife(AppLifecycleState.paused);
+      r.clock.advance(QuoteGate.awayFor);
+      await setLife(AppLifecycleState.resumed);
+      await tester.pump();
+      await cardComes(tester);
+      final cut = cardShown(tester)!;
+      taps.value = 'Say it';
+      await tester.pump();
+      await tester.pump(quoteFadeOut);
+      await tester.pump(const Duration(seconds: 10));
+      expect(card, findsNothing);
+      expect(find.text('Say it').hitTestable(), findsOneWidget);
+
+      await away(tester, r, QuoteGate.awayFor);
+      await cardComes(tester);
+      final again = await cardIn(tester);
+      expect(again, same(cut));
+      await cardGoes(tester, again);
+      await closeRig(tester, r);
+    });
   });
 
   testWidgets('a tap while the quote fades in opens its screen, and the quote comes again above it', (tester) async {

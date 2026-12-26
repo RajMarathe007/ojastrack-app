@@ -8,9 +8,12 @@ import '../../core/widgets/glass_card.dart';
 import '../../domain/alerts.dart';
 import '../../domain/schedule_types.dart' show parseDateKey;
 import '../alerts/alert_service.dart';
+import '../alerts/reminder_sheet.dart' show showReminderSheet;
 import '../dev/time_preview_sheet.dart' show kShowTimePreview;
 import '../fuel/fuel_screen.dart';
 import '../interviews/application_screen.dart';
+import '../lock/lock_service.dart';
+import '../meals/meal_sheets.dart' show showMealEntrySheet;
 import '../plan/plan_screen.dart';
 import '../prep/focus_screen.dart' show openFocus;
 import '../prep/prep_controller.dart';
@@ -23,9 +26,13 @@ import '../today/today_screen.dart';
 import '../train/session_screen.dart' show openWorkout;
 import '../train/train_screen.dart';
 import '../train/training_controller.dart';
+import '../voice/voice_sheet.dart' show showVoiceSheet;
+import '../water/water_sheets.dart' show showWaterEntrySheet;
 import '../widget/home_widget_service.dart';
+import '../widget/widget_snapshot.dart' show QuickAction;
 import 'quick_add.dart';
 import 'whats_new.dart';
+import 'when_open.dart';
 
 class _Tab {
   const _Tab(this.icon, this.label, this.color, this.page);
@@ -91,6 +98,14 @@ class _HomeShellState extends State<HomeShell> {
   AlertService? _alerts;
   HomeWidgetService? _widget;
 
+  /// Holds a quick action from a tile, shortcut or widget until the app is
+  /// in front and unlocked.
+  final _whenOpen = WhenOpen();
+
+  /// Whether a quick action came on this start: What's new waits for
+  /// another start, rather than open over it.
+  bool _quickCame = false;
+
   @override
   void initState() {
     super.initState();
@@ -106,7 +121,7 @@ class _HomeShellState extends State<HomeShell> {
         if (!mounted) return;
         // The opening quote first, when one is due, then the news.
         await QuoteGate.settled(context);
-        if (mounted) maybeShowWhatsNew(context);
+        if (mounted && !_quickCame) maybeShowWhatsNew(context);
       });
     }
   }
@@ -126,23 +141,58 @@ class _HomeShellState extends State<HomeShell> {
       _widget = widget?..opens.addListener(_onWidgetTap);
       if (widget?.opens.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _onWidgetTap());
     }
+    _whenOpen.lock = LockScope.maybeOf(context);
   }
 
   @override
   void dispose() {
     _alerts?.taps.removeListener(_onAlertTap);
     _widget?.opens.removeListener(_onWidgetTap);
+    _whenOpen.dispose();
     super.dispose();
   }
 
-  /// A tap on the home-screen widget opens Today (or the tab it names). A
+  /// A tap on a home-screen widget opens Today (or the tab it names). A
+  /// quick-panel tile, an app shortcut or a widget button may also come to
+  /// do something at once (its QuickAction): say something, log a meal. A
   /// screen that refuses to close keeps its place, and the tap does nothing.
   void _onWidgetTap() {
     final open = _widget?.opens.value;
     if (open == null || !mounted) return;
     _widget!.opens.value = null;
+    final action = open.action;
+    if (action != null) _quickCame = true;
     if (!backToTabs(context)) return;
-    _goTo(open.tab ?? HomeTab.today);
+    if (action == QuickAction.meal) FuelScreen.view.value = FuelView.meals;
+    if (action == QuickAction.water || action == QuickAction.waterDay) FuelScreen.view.value = FuelView.water;
+    _goTo(open.tab ?? _tabFor(action));
+    if (action != null) _whenOpen.run(() => _open(action));
+  }
+
+  static int _tabFor(QuickAction? action) => switch (action) {
+        QuickAction.meal || QuickAction.water || QuickAction.waterDay => HomeTab.fuel,
+        QuickAction.focus => HomeTab.prep,
+        QuickAction.say || QuickAction.remind || null => HomeTab.today,
+      };
+
+  /// Opens what a quick action asks for.
+  void _open(QuickAction action) {
+    if (!mounted) return;
+    switch (action) {
+      case QuickAction.say:
+        showVoiceSheet(context, addWhenHeard: true);
+      case QuickAction.meal:
+        showMealEntrySheet(context);
+      case QuickAction.water:
+        showWaterEntrySheet(context);
+      case QuickAction.focus:
+        openFocus(context);
+      case QuickAction.remind:
+        showReminderSheet(context);
+      case QuickAction.waterDay:
+        // The water view is all it asks for.
+        break;
+    }
   }
 
   /// A tapped alert opens where it points.

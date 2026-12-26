@@ -20,8 +20,10 @@ import 'quote_card.dart';
 /// It always comes after the app lock: while the lock screen is up it
 /// waits, and the card shows once the app is open. When a tapped alert or
 /// the home-screen widget opens the app ([taps]), the screen it points to
-/// opens first and the card comes above it. It never shows during
-/// onboarding, nor right after it on that start.
+/// opens first and the card comes above it. A tap that comes to get
+/// something done ([quiet]: say it, log a meal) skips the card instead; it
+/// comes another time. It never shows during onboarding, nor right after it
+/// on that start.
 ///
 /// A quote counts as shown once its card has fully come in. A card that
 /// goes sooner uses up nothing, and one taken away by the app going to the
@@ -40,7 +42,10 @@ class QuoteGate extends StatefulWidget {
     this.quotes = openingQuotes,
     this.random,
     this.taps = const [],
+    this.quiet = _never,
   });
+
+  static bool _never(Object tap) => false;
 
   final Widget child;
 
@@ -59,6 +64,11 @@ class QuoteGate extends StatefulWidget {
   /// holds its tap until the shell takes it, closes what is open above the
   /// tabs (a card too) and opens that screen. A card due waits until then.
   final List<ValueListenable<Object?>> taps;
+
+  /// Whether a tap in [taps] comes to get something done at once, such as
+  /// opening the app listening: no card comes with it, nor on that return
+  /// to the app.
+  final bool Function(Object tap) quiet;
 
   /// Time in the background after which coming back shows a quote again.
   static const awayFor = Duration(minutes: 10);
@@ -99,6 +109,10 @@ class _QuoteGateState extends State<QuoteGate> {
   /// When the app went to the background.
   DateTime? _leftAt;
 
+  /// Set by a quiet tap until the app next goes to the background: the
+  /// return it came with shows no card, whichever arrives first.
+  bool _hushed = false;
+
   bool _checking = false;
   final _waiting = <Completer<void>>[];
 
@@ -109,6 +123,8 @@ class _QuoteGateState extends State<QuoteGate> {
     for (final tap in widget.taps) {
       tap.addListener(_onTap);
     }
+    // A tile may have started the app.
+    _hushIfQuiet();
   }
 
   @override
@@ -221,8 +237,31 @@ class _QuoteGateState extends State<QuoteGate> {
   /// A card due waits until the shell has opened the tap's screen ([_check]).
   void _onTap() {
     if (!mounted) return;
-    if (_card != null && _dealt != null) _tapped = true;
+    if (_hushIfQuiet()) {
+      _settle();
+      return;
+    }
+    // A tap coming in, not one the shell is taking (a quiet one, perhaps),
+    // closes a card still coming in, which comes again.
+    final coming = widget.taps.any((tap) => tap.value != null);
+    if (coming && _card != null && _dealt != null) _tapped = true;
     _checkSoon();
+  }
+
+  /// A quiet tap waiting ([QuoteGate.quiet]) means no card on this return.
+  /// A card already up is closed by the shell and doesn't come again; its
+  /// quote, if not fully seen, waits for another time.
+  bool _hushIfQuiet() {
+    final quiet = widget.taps.any((tap) {
+      final value = tap.value;
+      return value != null && widget.quiet(value);
+    });
+    if (quiet) {
+      _hushed = true;
+      _due = false;
+      _tapped = false;
+    }
+    return quiet;
   }
 
   bool get _visible => switch (WidgetsBinding.instance.lifecycleState) {
@@ -242,6 +281,7 @@ class _QuoteGateState extends State<QuoteGate> {
   void _wentAway() {
     if (_leftAt != null || !mounted) return;
     _leftAt = _now;
+    _hushed = false;
     // A card still up goes with the app. One that had fully come in has
     // been seen, and on the way back the time away decides whether another
     // one shows; one still coming in shows again on the way back.
@@ -256,7 +296,7 @@ class _QuoteGateState extends State<QuoteGate> {
     if (!mounted) return;
     final left = _leftAt;
     _leftAt = null;
-    if (left != null && widget.enabled && _now.difference(left) >= QuoteGate.awayFor) _due = true;
+    if (left != null && widget.enabled && !_hushed && _now.difference(left) >= QuoteGate.awayFor) _due = true;
     // Also a card that was due already, such as the start's when the app
     // started out of sight or the lock screen was up.
     _check();

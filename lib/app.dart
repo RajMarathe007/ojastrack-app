@@ -31,6 +31,7 @@ import 'features/train/session_screen.dart' show openWorkout;
 import 'features/train/training_controller.dart';
 import 'features/water/water_controller.dart';
 import 'features/widget/home_widget_service.dart';
+import 'features/widget/widget_snapshot.dart' show WidgetOpen;
 import 'state/app_state.dart';
 
 class OjasApp extends StatefulWidget {
@@ -153,7 +154,14 @@ class _OjasAppState extends State<OjasApp> {
           builder: (context, child) => PhonePreviewFrame(child: LockGate(child: child!)),
           // Under the lock gate, so the quote always comes after the lock,
           // and after the screen a tapped alert or the widget opens.
-          home: QuoteGate(enabled: widget.quotes, taps: [_alerts.taps, _widget.opens], child: const _Root()),
+          home: QuoteGate(
+            enabled: widget.quotes,
+            taps: [_alerts.taps, _widget.opens],
+            // A tile or shortcut that opens the app to say something or log
+            // a meal gets straight to it.
+            quiet: (tap) => tap is WidgetOpen && tap.action != null,
+            child: const _Root(),
+          ),
         ),
       ),
     );

@@ -31,7 +31,7 @@ import '../meals/targets_sheet.dart';
 import '../photos/profile_avatar.dart';
 import '../sync/sync_screen.dart';
 import '../sync/sync_service.dart';
-import '../widget/home_widget_service.dart';
+import '../widget/add_widget_sheet.dart';
 import 'profile_inputs.dart';
 
 /// Everything about you and the app. Every change saves instantly.
@@ -188,7 +188,8 @@ class ProfileSettingsScreen extends StatelessWidget {
           padding: const EdgeInsets.all(8),
           child: _ThemePicker(selected: s.pack, onSelected: app.setThemePack),
         ),
-        _Row(Icons.widgets_rounded, KColors.progress, 'Home-screen widget', 'Add', () => addHomeWidget(context)),
+        _Row(Icons.widgets_rounded, KColors.progress, 'Widgets and tiles', 'Add', () => addHomeWidget(context),
+            subtitle: 'Home screen, quick panel'),
       ]),
       _Section('Living Sky', [
         Padding(

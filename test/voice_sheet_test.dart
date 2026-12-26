@@ -10,6 +10,7 @@ import 'package:ojastrack/features/shell/home_shell.dart' show backToTabs;
 import 'package:ojastrack/features/voice/speech_input.dart';
 
 import 'alert_service_test.dart' show Rig;
+import 'quote_gate_test.dart' show writesLand;
 import 'revision_screen_test.dart' show settle, waitFor;
 import 'support/capture.dart';
 import 'support/voice_scene.dart';
@@ -608,5 +609,167 @@ void main() {
     expect((a.category, a.startMin, a.durationMin, a.repeat, a.onceDay, a.alertBefore),
         (KCategory.workout, 18 * 60, 60, RepeatKind.once, dateKey(tomorrow), 0));
     await closeScene(tester, r);
+  });
+
+  group('opened from a tile, a shortcut or a widget', () {
+    testWidgets('what is understood goes in by itself after a countdown, with Undo', (tester) async {
+      final r = await scene(tester);
+      final speech = FakeSpeechInput();
+      await openVoiceSheet(tester, speech, addWhenHeard: true);
+      expect(speech.starts, 1, reason: 'it opens listening');
+
+      speech.hear('drank 500 ml water and had 2 eggs', isFinal: true);
+      await settle(tester);
+      expect(find.text('Adding in 3 · tap one to change it'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Adding in 2 · tap one to change it'), findsOneWidget);
+      expect(r.water.todayMl, 0, reason: 'nothing goes in before the countdown ends');
+
+      await tester.pump(const Duration(seconds: 2));
+      await waitFor(tester, () => r.water.todayMl == 500 && r.meals.logsOn(r.today.day).length == 1);
+      await settle(tester);
+      expect(find.text('Log by voice'), findsNothing, reason: 'the sheet closes');
+      expect(find.text('2 things logged'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await waitFor(tester, () => r.water.todayMl == 0 && r.meals.logsOn(r.today.day).isEmpty);
+      await closeScene(tester, r);
+    });
+
+    testWidgets('Add all adds at once, without waiting for the countdown', (tester) async {
+      final r = await scene(tester);
+      final speech = FakeSpeechInput();
+      await openVoiceSheet(tester, speech, addWhenHeard: true);
+      speech.hear('drank 500 ml water', isFinal: true);
+      await settle(tester);
+      await tester.tap(find.text('Add all'));
+      await waitFor(tester, () => r.water.todayMl == 500);
+      await tester.pump(const Duration(seconds: 5));
+      await settle(tester);
+      expect(r.water.todayMl, 500, reason: 'added once');
+      await closeScene(tester, r);
+    });
+
+    testWidgets('saying more starts the countdown over', (tester) async {
+      final r = await scene(tester);
+      final speech = FakeSpeechInput();
+      await openVoiceSheet(tester, speech, addWhenHeard: true);
+      speech.hear('drank 500 ml water', isFinal: true);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Adding in 1 · tap one to change it'), findsOneWidget);
+
+      // Speaking again: no countdown while listening, a full one after.
+      speech.hear('and 2 eggs');
+      await tester.pump();
+      expect(find.textContaining('Adding in'), findsNothing);
+      await tester.pump(const Duration(seconds: 2));
+      expect(r.water.todayMl, 0);
+      speech.hear('had 2 eggs', isFinal: true);
+      await settle(tester);
+      expect(find.text('Adding in 3 · tap one to change it'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await waitFor(tester, () => r.water.todayMl == 500 && r.meals.logsOn(r.today.day).length == 1);
+      await settle(tester);
+      await closeScene(tester, r);
+    });
+
+    testWidgets('touching a chip stops the countdown, and then Add all is yours to tap', (tester) async {
+      final r = await scene(tester);
+      final speech = FakeSpeechInput();
+      await openVoiceSheet(tester, speech, addWhenHeard: true);
+      speech.hear('drank 500 ml water', isFinal: true);
+      await settle(tester);
+      expect(find.text('Adding in 3 · tap one to change it'), findsOneWidget);
+
+      await tester.tap(find.text('+500 ml water'));
+      await settle(tester);
+      await tester.tap(find.text('Done'));
+      await settle(tester);
+      expect(find.text('1 to add · tap one to change it'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await writesLand(tester);
+      expect(r.water.todayMl, 0, reason: 'nothing goes in by itself once you have touched it');
+
+      // Nor after saying more.
+      speech.hear('had 2 eggs', isFinal: true);
+      await settle(tester);
+      expect(find.textContaining('Adding in'), findsNothing);
+      await tester.tap(find.text('Add all'));
+      await waitFor(tester, () => r.water.todayMl == 500);
+      await settle(tester);
+      await closeScene(tester, r);
+    });
+
+    testWidgets('typing stops the countdown too', (tester) async {
+      final r = await scene(tester);
+      final speech = FakeSpeechInput();
+      await openVoiceSheet(tester, speech, addWhenHeard: true);
+      speech.hear('drank 500 ml water', isFinal: true);
+      await settle(tester);
+      await tester.tap(find.byType(TextField));
+      await settle(tester);
+      expect(find.textContaining('Adding in'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await writesLand(tester);
+      expect(r.water.todayMl, 0);
+      await closeScene(tester, r);
+    });
+
+    testWidgets('nothing goes in by itself while some of it needs you: words not understood, a plan with no time',
+        (tester) async {
+      final r = await scene(tester);
+      final speech = FakeSpeechInput();
+      await openVoiceSheet(tester, speech, addWhenHeard: true);
+      speech.hear('drank 500 ml water and flibbertigibbet', isFinal: true);
+      await settle(tester);
+      expect(find.text('+500 ml water'), findsOneWidget);
+      expect(find.textContaining('Adding in'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await writesLand(tester);
+      expect(r.water.todayMl, 0);
+      Navigator.of(tester.element(find.text('Log by voice'))).pop();
+      await settle(tester);
+
+      await openVoiceSheet(tester, speech, addWhenHeard: true);
+      speech.hear('remind me to call the plumber tomorrow', isFinal: true);
+      await settle(tester);
+      expect(find.text('Set a time · tap to pick one'), findsOneWidget);
+      expect(find.textContaining('Adding in'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.byType(TimePickerDialog), findsNothing, reason: 'it doesn’t ask by itself');
+      await closeScene(tester, r);
+    });
+
+    testWidgets('a plan with its time goes in by itself', (tester) async {
+      final r = await scene(tester);
+      r.clock.previewAt(12 * 60);
+      final now = r.clock.now;
+      final tomorrow = DateTime(now.year, now.month, now.day + 1);
+      final speech = FakeSpeechInput();
+      await openVoiceSheet(tester, speech, addWhenHeard: true);
+      speech.hear('remind me to call mom tomorrow at 8 pm', isFinal: true);
+      await settle(tester);
+      expect(find.text('Adding in 3 · tap one to change it'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await waitFor(tester, () => r.today.planOn(tomorrow).any((p) => p.activity.title == 'Call mom'));
+      await settle(tester);
+      expect(find.text('Log by voice'), findsNothing);
+      await closeScene(tester, r);
+    });
+
+    testWidgets('opened in the app, nothing goes in by itself', (tester) async {
+      final r = await scene(tester);
+      final speech = FakeSpeechInput();
+      await openVoiceSheet(tester, speech);
+      speech.hear('drank 500 ml water', isFinal: true);
+      await settle(tester);
+      expect(find.text('1 to add · tap one to change it'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await writesLand(tester);
+      expect(r.water.todayMl, 0);
+      expect(find.text('Log by voice'), findsOneWidget);
+      await closeScene(tester, r);
+    });
   });
 }

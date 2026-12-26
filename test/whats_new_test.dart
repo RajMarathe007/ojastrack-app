@@ -37,10 +37,12 @@ void main() {
     await settle(tester);
     await settle(tester);
     expect(find.text("What's new"), findsOneWidget);
-    expect(find.text('1.4'), findsOneWidget);
+    expect(find.text('1.5'), findsOneWidget);
     expect(find.text(whatsNew.first.title), findsOneWidget);
-    // Coming from before 1.1, the news of 1.3, 1.2 and 1.1 follows, each
-    // under its own heading.
+    // Coming from before 1.1, the news of 1.4, 1.3, 1.2 and 1.1 follows,
+    // each under its own heading.
+    await tester.scrollUntilVisible(find.text('New in 1.4'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('New in 1.4'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('New in 1.3'), 200, scrollable: find.byType(Scrollable).last);
     expect(find.text('New in 1.3'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('New in 1.2'), 200, scrollable: find.byType(Scrollable).last);
@@ -74,8 +76,8 @@ void main() {
     await settle(tester);
     final created = r.app.profile!.createdAt;
 
-    await tester.runAsync(() => r.app.setSetting(kWhatsNewKey, '1.3.0'));
-    await tester.runAsync(() => eventually('set', () => r.app.settings.raw[kWhatsNewKey] == '1.3.0'));
+    await tester.runAsync(() => r.app.setSetting(kWhatsNewKey, '1.4.0'));
+    await tester.runAsync(() => eventually('set', () => r.app.settings.raw[kWhatsNewKey] == '1.4.0'));
     maybeShowWhatsNew(context, now: created.add(const Duration(days: 9)));
     await tester.runAsync(() => eventually('seen', () => r.app.settings.raw[kWhatsNewKey] == kWhatsNewVersion));
     await settle(tester);
@@ -96,12 +98,13 @@ void main() {
   test('which versions are news, from the last one seen', () {
     List<String> since(String? seen) => [for (final v in whatsNewSince(seen)) v.version];
     expect(whatsNewVersions.first.version, kWhatsNewVersion);
-    expect(since(null), [kWhatsNewVersion, '1.3.0', '1.2.0', '1.1.0']);
-    expect(since('1.0.0'), [kWhatsNewVersion, '1.3.0', '1.2.0', '1.1.0']);
-    expect(since('1.1.0'), [kWhatsNewVersion, '1.3.0', '1.2.0']);
-    expect(since('1.2.0'), [kWhatsNewVersion, '1.3.0']);
-    expect(since('1.3.0'), [kWhatsNewVersion]);
+    expect(since(null), [kWhatsNewVersion, '1.4.0', '1.3.0', '1.2.0', '1.1.0']);
+    expect(since('1.0.0'), [kWhatsNewVersion, '1.4.0', '1.3.0', '1.2.0', '1.1.0']);
+    expect(since('1.1.0'), [kWhatsNewVersion, '1.4.0', '1.3.0', '1.2.0']);
+    expect(since('1.2.0'), [kWhatsNewVersion, '1.4.0', '1.3.0']);
+    expect(since('1.3.0'), [kWhatsNewVersion, '1.4.0']);
+    expect(since('1.4.0'), [kWhatsNewVersion]);
     expect(since(kWhatsNewVersion), isEmpty);
-    expect(since('not a version'), [kWhatsNewVersion, '1.3.0', '1.2.0', '1.1.0']);
+    expect(since('not a version'), [kWhatsNewVersion, '1.4.0', '1.3.0', '1.2.0', '1.1.0']);
   });
 }

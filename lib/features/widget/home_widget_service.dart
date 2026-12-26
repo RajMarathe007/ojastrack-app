@@ -6,7 +6,6 @@ import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/time/ojas_clock.dart';
-import '../../core/widgets/bits.dart';
 import '../../data/db/database.dart';
 import '../../domain/hydration.dart';
 import '../../domain/schedule_types.dart';
@@ -18,7 +17,6 @@ import '../alerts/alert_engine.dart';
 import '../alerts/alert_service.dart';
 import '../alerts/alert_sources.dart';
 import '../interviews/interviews_controller.dart';
-import '../lock/lock_service.dart';
 import '../masters/masters_controller.dart';
 import '../meals/meal_controller.dart';
 import '../prep/prep_controller.dart';
@@ -52,19 +50,31 @@ WidgetSnapshot? widgetStateOf(AppState app, TodayController today, DateTime now,
   );
 }
 
-/// Saves [state] for the widget, redraws it, and asks Android to redraw it
-/// again when an item starts or ends.
+/// Saves [state] for the widgets and the quick-panel tiles, redraws the
+/// widgets, and asks Android to redraw them again when an item starts or
+/// ends (Today) or the day turns (water and the quick bar). The tiles read
+/// the state themselves whenever the panel opens.
 Future<void> saveWidgetState(WidgetSnapshot state, DateTime now) async {
   await HomeWidget.saveWidgetData<String>(kWidgetStateKey, state.toJson());
-  await HomeWidget.updateWidget(qualifiedAndroidName: kWidgetProvider);
+  await _redrawAll();
   await HomeWidget.scheduleWidgetUpdates(state.redrawTimes(now), qualifiedAndroidName: kWidgetProvider);
+  final dayTurns = [state.dayTurn(now)];
+  await HomeWidget.scheduleWidgetUpdates(dayTurns, qualifiedAndroidName: kWaterWidgetProvider);
+  await HomeWidget.scheduleWidgetUpdates(dayTurns, qualifiedAndroidName: kQuickWidgetProvider);
 }
 
-/// Puts the widget back to "Open OjasTrack", as before onboarding, so
+/// Puts the widgets back to "Open OjasTrack", as before onboarding, so
 /// nothing erased stays on the home screen.
 Future<void> clearWidgetState() async {
   await HomeWidget.saveWidgetData<String>(kWidgetStateKey, _empty);
-  await HomeWidget.updateWidget(qualifiedAndroidName: kWidgetProvider);
+  await _redrawAll();
+}
+
+/// Each widget that isn't on the home screen ignores this.
+Future<void> _redrawAll() async {
+  for (final provider in kWidgetProviders) {
+    await HomeWidget.updateWidget(qualifiedAndroidName: provider);
+  }
 }
 
 const _empty = '{}';
@@ -180,33 +190,6 @@ class HomeWidgetScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(HomeWidgetScope oldWidget) => service != oldWidget.service;
-}
-
-/// Asks the launcher to add the widget, or explains how to add it by hand.
-Future<void> addHomeWidget(BuildContext context) async {
-  if (!HomeWidgetService.supported) {
-    showKSnack(context, 'The widget is for the phone app', icon: Icons.phone_android_rounded);
-    return;
-  }
-  var asked = false;
-  // The launcher's "Add widget" dialog is the app's own screen for app lock.
-  final lock = LockScope.maybeOf(context);
-  try {
-    if (await HomeWidget.isRequestPinWidgetSupported() ?? false) {
-      final pin = HomeWidget.requestPinWidget(qualifiedAndroidName: kWidgetProvider);
-      await (lock == null ? pin : lock.suspendForLaunch(pin));
-      asked = true;
-    }
-  } on Object catch (e) {
-    debugPrint('Pinning the widget failed: $e');
-  }
-  if (!asked && context.mounted) {
-    showKSnack(
-      context,
-      'Touch and hold your home screen, tap Widgets, then find OjasTrack',
-      icon: Icons.widgets_rounded,
-    );
-  }
 }
 
 /// Runs a widget button in the background, without opening the app: logs the

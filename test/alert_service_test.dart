@@ -888,6 +888,8 @@ void main() {
   test('picking a sound makes its channel and moves the alerts onto it, snoozed ones too', () async {
     final r = await Rig.open();
     addTearDown(r.close);
+    // Whatever the time of day, the gym is not in quiet hours.
+    await r.app.setAlertPref(AlertPrefs.keyQuietOn, false);
     await r.addSoon('Gym');
     await r.alerts.start();
     final e = r.engine;
