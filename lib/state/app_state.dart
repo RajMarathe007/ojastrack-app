@@ -77,6 +77,10 @@ class AppState extends ChangeNotifier {
   /// Saves one alert setting (keys are on [AlertPrefs]).
   Future<void> setAlertPref(String key, Object value) => settingsRepo.set(key, '$value');
 
+  /// Saves several alert settings together.
+  Future<void> setAlertPrefs(Map<String, Object> values) =>
+      settingsRepo.setAll({for (final MapEntry(:key, :value) in values.entries) key: '$value'});
+
   /// Saves any setting; features read theirs back from [KSettings.raw].
   Future<void> setSetting(String key, Object value) => settingsRepo.set(key, '$value');
 

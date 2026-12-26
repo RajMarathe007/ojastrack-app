@@ -312,6 +312,17 @@ Profile & Settings › Your lists › Masters: the lists the app picks from, in 
 - **Set a time:** said without a time ("call the plumber tomorrow", or just "call the plumber"), the chip shows the day and Set a time. A tap asks for the time, so does Add all, and a plan without one isn't added: it waits in the sheet.
 - **Check it first:** tap a plan to change its name, repeat, day, time, length and alert before Add all.
 
+## Signature features (added in 1.4)
+
+### Frame your picture
+- **Crop or rotate:** tap your picture in Profile & Settings and choose Crop or rotate, or frame a new picture as you add it. Drag to move it, pinch, double-tap or use the slider to zoom, turn it a quarter at a time, and Reset to start again. What the circle shows is what's kept, as a sharp square of up to 512 pixels.
+- **Frame it again:** the whole photo stays with the picture, so framing it again starts where you left off, and Undo brings the last framing back.
+
+### A sound for each alert
+- **OjasTrack tones:** seven short sounds of the app's own, built from pure tones by `tool/make_tones.dart` (nothing sampled): Chime, Water drop, Marimba, Bell, Pulse, Rise and Spark, plus Vibrate only.
+- **Each kind its own:** activities ring with Chime, water with Water drop, protein with Marimba, revision with Bell and timers with Pulse until you pick others in Alerts, under Sounds. Tap a sound to hear it as that kind would ring (timers on the alarm volume), or use one for every kind, with Undo. In quiet hours only timers make a sound.
+- **On the phone:** each kind and sound has its own Android channel, because Android never changes a channel's sound once it exists. Alerts already waiting, snoozed ones too, move to the new sound, and the channels for sounds no longer used go once none of their alerts is still on the screen. The browser preview plays the tones too.
+
 ## Debug-only preview tools
 
 In debug/profile builds (hidden in release): the clock button on Today, and URL parameters in Chrome:
@@ -327,7 +338,8 @@ Branches: `master` holds the code and its history, and all work happens there. `
 lib/       app code: core/, data/, domain/, features/{today,plan,fuel,meals,water,train,figures,prep,interviews,progress,review,body,health,photos,voice,alerts,widget,backup,sync,lock,quotes,profile,masters,shell,dev}
 test/      unit and widget tests (import the app as package:ojastrack/...)
 android/   Android project (application id com.ojastrack.app)
-web/       Chrome preview (includes sqlite3.wasm and drift_worker.js)
+web/       Chrome preview (includes sqlite3.wasm, drift_worker.js and the alert tones)
+tool/      make_tones.dart, which makes the alert tones (android/app/src/main/res/raw and web/tones)
 assets/    bundled fonts and emoji pictures, each with its licence
 docs/      this plan
 private/   personal files, git-ignored (only its README is committed)
@@ -353,6 +365,7 @@ daily_activity_workout_hydration_diet_requirements.md   the requirements
 | 1.1 ✅ | Signature features | Weight and photos, Samsung Health, Sunday review, voice logging, app lock, pictures and exercise figures, interviews, backup and export |
 | 1.2 ✅ | Masters, a new icon, opening quotes | Your own foods (105 built in), meals, exercises, workout plans, activity types, routines and water sizes; the Sunrise ring icon; a quote each time the app opens |
 | 1.3 ✅ | Voice that understands, plans by voice, a new icon | Misheard words put right, English (India) first, Hindi and Marathi words; "gym done" said simply; sports and surya namaskar as workouts; plans and reminders by voice, with Hindi and Marathi day words, asking for a time when none is said; the day wheel icon |
+| 1.4 ✅ | Picture framing and alert sounds | Crop, zoom and rotate the profile picture, framed again from the whole photo, with Undo; seven OjasTrack tones and a sound for each kind of alert, heard before it's picked |
 
 Out of scope for now: a full food database or online nutrition lookup (105 built-in foods and your own in Masters cover it offline), social features, server push.
 

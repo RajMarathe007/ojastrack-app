@@ -42,8 +42,22 @@ class FakeEngine implements AlertEngine {
   var asks = 0;
   var sound = SoundCheck.unknown;
 
+  /// Each set of sounds the channels were made with.
+  final tonesUsed = <Map<AlertChannel, AlertTone>>[];
+
+  /// What useTones answers: false while an old channel still has an alert
+  /// showing.
+  var tidy = true;
+
+  /// "channel:tone" for each sound played to try it.
+  final played = <String>[];
+  var stops = 0;
+  var play = TonePlay.playing;
+
   @override
-  bool get supported => true;
+  /// False for the browser preview.
+  @override
+  bool supported = true;
 
   @override
   Future<void> init(void Function(AlertTap tap) onTap) async {}
@@ -65,7 +79,22 @@ class FakeEngine implements AlertEngine {
 
   @override
   Future<void> openSettings({AlertChannel? channel, bool doNotDisturb = false}) async =>
-      opened.add(doNotDisturb ? 'dnd' : 'channel:${channel?.id}');
+      opened.add(doNotDisturb ? 'dnd' : 'channel:${channel?.name}');
+
+  @override
+  Future<bool> useTones(Map<AlertChannel, AlertTone> tones) async {
+    tonesUsed.add(Map.of(tones));
+    return tidy;
+  }
+
+  @override
+  Future<TonePlay> playTone(AlertTone tone, {AlertChannel channel = AlertChannel.activities}) async {
+    played.add('${channel.name}:${tone.name}');
+    return play;
+  }
+
+  @override
+  Future<void> stopTone() async => stops++;
 
   @override
   Future<List<PendingAlert>> pending() async => [for (final e in pendingById.entries) PendingAlert(e.key, e.value)];
@@ -235,7 +264,7 @@ void main() {
       at: now,
       title: 'Water check',
       body: '',
-      channel: AlertChannel.nudges,
+      channel: AlertChannel.water,
       buttons: const [AlertButton.water, AlertButton.snooze],
       day: '2026-12-21',
       ml: 300,
@@ -276,10 +305,12 @@ void main() {
     final o = outcomes.singleWhere((o) => o.activityId == call);
     expect((o.status, o.startMin), (OccurrenceStatus.done, 13 * 60));
 
-    // Snooze writes nothing and comes back later.
+    // Snooze writes nothing and comes back later, with the sound picked now.
+    await SettingsRepository(db).set('${AlertPrefs.keyTone}activities', AlertTone.spark.name);
     final again = await runAlertButton(db, AlertTap(alert, button: AlertButton.snooze), now);
     expect(again!.at, now.add(const Duration(minutes: 10)));
     expect(AlertIds.isSnooze(again.id), isTrue);
+    expect((again.sound, again.channelId), (AlertTone.spark, 'ojas_activities_3_spark'));
     expect((await db.select(db.occurrences).get()).length, 2);
   });
 
@@ -447,8 +478,8 @@ void main() {
     await tester.tap(find.descendant(of: waterRow, matching: find.byType(Switch)));
     await waitFor(tester, () => r.app.settings.alerts.water);
 
-    // A new lead time from the Activities options.
-    await tester.tap(find.text('Activities'));
+    // A new lead time from the Activities options (its sound has a row too).
+    await tester.tap(find.text('Activities').first);
     await settle(tester);
     await tester.tap(find.descendant(of: find.byType(BottomSheet), matching: find.text('15 min')));
     await waitFor(tester, () => r.app.settings.alerts.leadMin == 15);
@@ -485,7 +516,7 @@ void main() {
       // Quiet hours around now, so the card says so too.
       final now = r.nowMin;
       await r.app.setQuietHours((now + 1380) % 1440, (now + 60) % 1440);
-      r.engine.sound = const SoundCheck(ringer: Ringer.vibrate, doNotDisturb: true, muted: [AlertChannel.nudges]);
+      r.engine.sound = const SoundCheck(ringer: Ringer.vibrate, doNotDisturb: true, muted: [AlertChannel.water]);
       await r.alerts.start();
     });
     await tester.pumpWidget(r.wrap(const AlertsScreen()));
@@ -493,13 +524,13 @@ void main() {
 
     expect(find.text('Your phone is on vibrate'), findsOneWidget);
     expect(find.text('Do not disturb is on'), findsOneWidget);
-    expect(find.text('Check-ins is muted'), findsOneWidget);
+    expect(find.text('Water is muted'), findsOneWidget);
     expect(find.textContaining('Quiet hours until'), findsOneWidget);
 
     await tester.tap(find.text('Fix'));
     await tester.tap(find.text('Settings'));
     await settle(tester);
-    expect(r.engine.opened, ['channel:ojas_nudges_2', 'dnd']);
+    expect(r.engine.opened, ['channel:water', 'dnd']);
 
     // All clear: the card goes away.
     await tester.runAsync(() async {
@@ -516,9 +547,387 @@ void main() {
     await tester.runAsync(r.close);
   });
 
-  test('alert channels are new ids that replace the silent first ones', () {
-    expect([for (final c in AlertChannel.values) c.id], ['ojas_activities_2', 'ojas_nudges_2', 'ojas_timers_2', 'ojas_quiet_2']);
-    expect(AlertChannel.oldIds, [for (final c in AlertChannel.values) c.name]);
+  testWidgets('each kind of alert picks its own sound, heard as it is picked', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2676);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    late Rig r;
+    await tester.runAsync(() async {
+      r = await Rig.open();
+      await r.alerts.start();
+    });
+    await tester.pumpWidget(r.wrap(const AlertsScreen()));
+    await settle(tester);
+
+    // Each kind shows its sound; Water's opens the choices.
+    await tester.scrollUntilVisible(find.text('Water drop'), 300, scrollable: find.byType(Scrollable).first);
+    await settle(tester);
+    for (final tone in ['Chime', 'Marimba', 'Bell', 'Pulse']) {
+      expect(find.text(tone), findsOneWidget, reason: tone);
+    }
+    await tester.tap(find.text('Water drop'));
+    await settle(tester);
+    expect(find.text('Water sound'), findsOneWidget);
+    final sheet = find.byType(BottomSheet);
+
+    // Tapping a sound picks it and plays it.
+    await tester.tap(find.descendant(of: sheet, matching: find.text('Bell')));
+    await waitFor(tester, () => r.app.settings.alerts.toneFor(AlertChannel.water) == AlertTone.bell);
+    await settle(tester);
+    expect(r.engine.played, ['water:bell']);
+
+    // Play only plays, and Stop stops.
+    await tester.tap(find.byTooltip('Play Spark'));
+    await settle(tester);
+    expect(r.engine.played.last, 'water:spark');
+    expect(r.app.settings.alerts.toneFor(AlertChannel.water), AlertTone.bell);
+    final stopsBefore = r.engine.stops;
+    await tester.tap(find.byTooltip('Stop Spark'));
+    await settle(tester);
+    expect(r.engine.stops, stopsBefore + 1);
+    expect(find.byTooltip('Play Spark'), findsOneWidget);
+
+    // Once a sound has played through, its button can play it again.
+    await tester.tap(find.byTooltip('Play Spark'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byTooltip('Stop Spark'), findsOneWidget);
+    await tester.pump(Duration(milliseconds: AlertTone.spark.ms));
+    expect(find.byTooltip('Play Spark'), findsOneWidget);
+
+    // A buzz lasts as long as its kind's pattern.
+    await tester.tap(find.byTooltip('Play Vibrate only'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(r.engine.played.last, 'water:vibrate');
+    expect(find.byTooltip('Stop Vibrate only'), findsOneWidget);
+    await tester.pump(Duration(milliseconds: AlertChannel.water.buzzMs));
+    expect(find.byTooltip('Play Vibrate only'), findsOneWidget);
+
+    // On silent, it says why nothing is heard, or felt; where it can't
+    // play, why not.
+    r.engine.play = TonePlay.muted;
+    await tester.tap(find.byTooltip('Play Marimba'));
+    await settle(tester);
+    expect(find.textContaining('your phone is on silent or vibrate'), findsOneWidget);
+    await tester.tap(find.byTooltip('Play Vibrate only'));
+    await settle(tester);
+    expect(find.text('It won’t buzz right now: your phone is on silent, or Do not disturb is on.'), findsOneWidget);
+    expect(find.byTooltip('Play Vibrate only'), findsOneWidget);
+    r.engine.play = TonePlay.unavailable;
+    await tester.tap(find.byTooltip('Play Rise'));
+    await settle(tester);
+    expect(find.textContaining('This sound couldn’t play'), findsOneWidget);
+    expect(find.byTooltip('Play Rise'), findsOneWidget);
+    r.engine.play = TonePlay.playing;
+
+    // One sound for every kind, with Undo, even after a second tap.
+    bool all(AlertTone tone) =>
+        AlertChannel.values.where((c) => c.tunable).every((c) => r.app.settings.alerts.toneFor(c) == tone);
+    final undo = find.descendant(of: sheet, matching: find.text('Undo'));
+    final semantics = tester.ensureSemantics();
+    await tester.tap(find.text('Use Bell for all'));
+    await waitFor(tester, () => all(AlertTone.bell));
+    await settle(tester);
+    expect(find.textContaining('Every kind of alert now rings with Bell'), findsOneWidget);
+    // The note is read out on its own, not with the sheet's title.
+    final note = tester.getSemantics(find
+        .ancestor(
+          of: find.textContaining('now rings with Bell'),
+          matching: find.byWidgetPredicate((w) => w is Semantics && (w.properties.liveRegion ?? false)),
+        )
+        .first);
+    expect(note.flagsCollection.isLiveRegion, isTrue);
+    expect(note.label, contains('now rings with Bell'));
+    expect(note.label, isNot(contains('Water sound')));
+    semantics.dispose();
+    await tester.tap(find.text('Use Bell for all'));
+    await settle(tester);
+    await tester.tap(undo);
+    // Each kind is back to the sound it had: Water's Bell, the rest their own.
+    await waitFor(tester, () => r.app.settings.alerts.toneFor(AlertChannel.activities) == AlertTone.chime);
+    await settle(tester);
+    expect([for (final c in AlertChannel.values) r.app.settings.alerts.toneFor(c)],
+        [AlertTone.chime, AlertTone.bell, AlertTone.marimba, AlertTone.bell, AlertTone.pulse, null]);
+    expect(find.textContaining('own sound again'), findsOneWidget);
+
+    // A sound picked after "Use for all" isn't taken back by its Undo.
+    await tester.tap(find.text('Use Bell for all'));
+    await waitFor(tester, () => all(AlertTone.bell));
+    await settle(tester);
+    expect(undo, findsOneWidget);
+    await tester.tap(find.descendant(of: sheet, matching: find.text('Spark')));
+    await waitFor(tester, () => r.app.settings.alerts.toneFor(AlertChannel.water) == AlertTone.spark);
+    await settle(tester);
+    expect(undo, findsNothing);
+
+    // Every kind on the same sound already: nothing to change or undo.
+    await tester.tap(find.text('Use Spark for all'));
+    await waitFor(tester, () => all(AlertTone.spark));
+    await settle(tester);
+    await tester.tap(find.descendant(of: sheet, matching: find.text('Spark')));
+    await settle(tester);
+    await tester.tap(find.text('Use Spark for all'));
+    await settle(tester);
+    expect(find.text('Every kind of alert already rings with Spark.'), findsOneWidget);
+    expect(undo, findsNothing);
+    await tester.tap(find.descendant(of: sheet, matching: find.text('Bell')));
+    await waitFor(tester, () => r.app.settings.alerts.toneFor(AlertChannel.water) == AlertTone.bell);
+    await settle(tester);
+    await tester.tap(find.text('Use Bell for all'));
+    await waitFor(tester, () => all(AlertTone.bell));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+
+    // Closing stops the sound.
+    final stops = r.engine.stops;
+    await tester.tapAt(const Offset(200, 30));
+    await settle(tester);
+    expect(find.text('Water sound'), findsNothing);
+    expect(r.engine.stops, greaterThan(stops));
+    expect(find.text('Bell'), findsNWidgets(5));
+
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(r.close);
+  });
+
+  testWidgets('the sound choices fit a small phone with the largest text', (tester) async {
+    tester.view.physicalSize = const Size(960, 1704);
+    tester.view.devicePixelRatio = 3;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    late Rig r;
+    await tester.runAsync(() async {
+      r = await Rig.open();
+      await r.alerts.start();
+    });
+    await tester.pumpWidget(r.wrap(const AlertsScreen()));
+    await settle(tester);
+    final pulse = find.text('Pulse').hitTestable();
+    for (var i = 0; i < 40 && pulse.evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -150));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await settle(tester);
+    await tester.tap(pulse);
+    await settle(tester);
+    expect(find.text('Timers sound'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Everything in it can be reached, down to Use for all.
+    final list = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+    final useForAll = find.text('Use Pulse for all').hitTestable();
+    for (var i = 0; i < 20 && useForAll.evaluate().isEmpty; i++) {
+      await tester.drag(list, const Offset(0, -120));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await settle(tester);
+    expect(useForAll, findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(r.close);
+  });
+
+  testWidgets('timers ring at the alarm volume and buzz their own longer pattern', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2676);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    late Rig r;
+    await tester.runAsync(() async {
+      r = await Rig.open();
+      await r.alerts.start();
+    });
+    await tester.pumpWidget(r.wrap(const AlertsScreen()));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Pulse'), 300, scrollable: find.byType(Scrollable).first);
+    await settle(tester);
+    await tester.tap(find.text('Pulse'));
+    await settle(tester);
+    expect(find.text('Timers sound'), findsOneWidget);
+
+    r.engine.play = TonePlay.muted;
+    await tester.tap(find.byTooltip('Play Bell'));
+    await settle(tester);
+    expect(find.text('Nothing will be heard right now: the alarm volume is off, or Do not disturb lets nothing through.'),
+        findsOneWidget);
+    await tester.tap(find.byTooltip('Play Vibrate only'));
+    await settle(tester);
+    expect(
+        find.text(
+            'It won’t buzz right now: your phone is on silent, or Do not disturb is set to alarms only or total silence.'),
+        findsOneWidget);
+    r.engine.play = TonePlay.unavailable;
+    await tester.tap(find.byTooltip('Play Vibrate only'));
+    await settle(tester);
+    expect(find.text('This phone can’t buzz.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Play Rise'));
+    await settle(tester);
+    expect(find.text('This sound couldn’t play. Try again in a moment.'), findsOneWidget);
+
+    // The timers' buzz is longer than a check-in's.
+    r.engine.play = TonePlay.playing;
+    await tester.tap(find.byTooltip('Play Vibrate only'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(r.engine.played.last, 'timers:vibrate');
+    await tester.pump(Duration(milliseconds: AlertTone.vibrate.ms + 100));
+    expect(find.byTooltip('Stop Vibrate only'), findsOneWidget);
+    await tester.pump(Duration(milliseconds: AlertChannel.timers.buzzMs - AlertTone.vibrate.ms));
+    expect(find.byTooltip('Play Vibrate only'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tapAt(const Offset(200, 30));
+    await settle(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(r.close);
+  });
+
+  testWidgets('in the browser preview, it says what only the phone can do', (tester) async {
+    tester.view.physicalSize = const Size(1236, 2676);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    late Rig r;
+    await tester.runAsync(() async {
+      r = await Rig.open();
+      r.engine.supported = false;
+      await r.alerts.start();
+    });
+    await tester.pumpWidget(r.wrap(const AlertsScreen()));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Water drop'), 300, scrollable: find.byType(Scrollable).first);
+    await settle(tester);
+    await tester.tap(find.text('Water drop'));
+    await settle(tester);
+
+    r.engine.play = TonePlay.unavailable;
+    await tester.tap(find.byTooltip('Play Spark'));
+    await settle(tester);
+    expect(find.text('This sound couldn’t play here.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Play Vibrate only'));
+    await settle(tester);
+    expect(find.text('Vibrate only buzzes on the phone, with no sound.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tapAt(const Offset(200, 30));
+    await settle(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(r.close);
+  });
+
+  test('a snoozed alert moves to a new sound even with nothing of its kind planned', () async {
+    final r = await Rig.open();
+    addTearDown(r.close);
+    await r.alerts.start();
+    final e = r.engine;
+    await eventually('channels made', () => e.tonesUsed.isNotEmpty);
+    expect(r.alerts.upcoming, isEmpty);
+
+    final snooze = PlannedAlert(
+      id: 0,
+      key: 'a:walk:2099-01-01',
+      kind: AlertKind.activity,
+      at: r.clock.now,
+      title: 'Walk',
+      body: '',
+      channel: AlertChannel.activities,
+      activityId: 'walk',
+      day: '2099-01-01',
+    ).snoozed(r.clock.now);
+    e.pendingById[snooze.id] = snooze.payload;
+    await r.alerts.sync(force: true);
+
+    // Only the sound changes; the plan stays empty.
+    await r.app.setAlertPref('${AlertPrefs.keyTone}activities', AlertTone.rise.name);
+    await eventually('moved', () => PlannedAlert.fromPayload(snooze.id, e.pendingById[snooze.id])?.sound == AlertTone.rise);
+    expect(r.alerts.upcoming, isEmpty);
+  });
+
+  test('an old channel with an alert still showing is taken away on a later pass', () async {
+    final r = await Rig.open();
+    addTearDown(r.close);
+    await r.alerts.start();
+    final e = r.engine;
+    await eventually('channels made', () => e.tonesUsed.isNotEmpty);
+
+    e.tidy = false;
+    final before = e.tonesUsed.length;
+    await r.app.setAlertPref('${AlertPrefs.keyTone}water', AlertTone.spark.name);
+    // Made before the alerts move, and tried again once they have.
+    await eventually('new channels', () => e.tonesUsed.length == before + 2);
+    // The same sounds, but an old channel is still in use: each pass tries again.
+    await r.alerts.sync();
+    expect(e.tonesUsed, hasLength(before + 3));
+    e.tidy = true;
+    await r.alerts.sync();
+    expect(e.tonesUsed, hasLength(before + 4));
+    // All tidy: nothing more to do.
+    await r.alerts.sync(force: true);
+    expect(e.tonesUsed, hasLength(before + 4));
+  });
+
+  test('each kind and sound has a channel of its own, none of them an old one', () {
+    expect(AlertChannel.activities.idFor(AlertTone.bell), 'ojas_activities_3_bell');
+    expect(AlertChannel.water.idFor(null), 'ojas_water_3_drop');
+    expect(AlertChannel.quiet.idFor(AlertTone.chime), 'ojas_quiet_3');
+    final ids = {
+      for (final c in AlertChannel.values)
+        for (final t in AlertTone.values) c.idFor(t),
+    };
+    expect(ids, hasLength(5 * AlertTone.values.length + 1));
+    expect(ids.intersection(AlertChannel.oldIds.toSet()), isEmpty);
+    expect(AlertChannel.oldIds, containsAll(['activities', 'nudges', 'ojas_nudges_2', 'ojas_quiet_2']));
+  });
+
+  test('picking a sound makes its channel and moves the alerts onto it, snoozed ones too', () async {
+    final r = await Rig.open();
+    addTearDown(r.close);
+    await r.addSoon('Gym');
+    await r.alerts.start();
+    final e = r.engine;
+    await eventually('scheduled', () => r.alerts.upcoming.isNotEmpty && e.pendingById.length == r.alerts.upcoming.length);
+    expect(e.tonesUsed.single, {
+      AlertChannel.activities: AlertTone.chime,
+      AlertChannel.water: AlertTone.drop,
+      AlertChannel.protein: AlertTone.marimba,
+      AlertChannel.study: AlertTone.bell,
+      AlertChannel.timers: AlertTone.pulse,
+    });
+
+    // Snoozed while Chime was the sound.
+    final snooze = PlannedAlert(
+      id: 0,
+      key: 'a:walk:2099-01-01',
+      kind: AlertKind.activity,
+      at: r.clock.now,
+      title: 'Walk',
+      body: '',
+      channel: AlertChannel.activities,
+      activityId: 'walk',
+      day: '2099-01-01',
+    ).snoozed(r.clock.now);
+    e.pendingById[snooze.id] = snooze.payload;
+    await r.alerts.sync(force: true);
+    expect(e.tonesUsed, hasLength(1), reason: 'the same sounds: no channels made again');
+    expect(e.pendingById[snooze.id], snooze.payload);
+
+    await r.app.setAlertPref('${AlertPrefs.keyTone}activities', AlertTone.bell.name);
+    await eventually('channels made', () => e.tonesUsed.length == 2);
+    expect(e.tonesUsed.last[AlertChannel.activities], AlertTone.bell);
+    expect(e.tonesUsed.last[AlertChannel.water], AlertTone.drop);
+    await eventually('moved', () => PlannedAlert.fromPayload(snooze.id, e.pendingById[snooze.id])?.sound == AlertTone.bell);
+    final moved = PlannedAlert.fromPayload(snooze.id, e.pendingById[snooze.id])!;
+    // Payloads keep times to the millisecond.
+    expect((moved.at.millisecondsSinceEpoch, moved.channelId), (snooze.at.millisecondsSinceEpoch, 'ojas_activities_3_bell'));
+    final gym = r.alerts.upcoming.firstWhere((a) => a.title == 'Gym');
+    expect(gym.channelId, 'ojas_activities_3_bell');
+    expect(e.pendingById[gym.id], gym.payload);
   });
 
   testWidgets('Remind me adds a one-off that alerts on time, and activities pick their alert', (tester) async {
@@ -642,7 +1051,7 @@ void main() {
           at: r.clock.now,
           title: 'Your week in review',
           body: '',
-          channel: AlertChannel.nudges,
+          channel: AlertChannel.activities,
           day: week,
         ).snoozed(r.clock.now);
     final thisWeek = snoozeFor('2026-12-21');

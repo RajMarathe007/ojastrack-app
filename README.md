@@ -13,9 +13,9 @@ A daily rhythm tracker for Android: your day's plan, water, meals and protein, w
 - **Body:** a smoothed weight trend (Samsung Health weigh-ins included) and progress photos.
 - **Voice:** say "drank 500 ml water and had 2 eggs", "3 sets of 12 push-ups" or "played badminton for an hour" and it's logged; study time, your weight and "gym done" work too, and "remind me to call mom at 7" goes into your plan with an alert.
 - **Masters:** the lists the app picks from, yours to shape: foods (change any built-in one or add your own), meals you eat together, exercises and workout plans, activity types, routines and water sizes. Past days never change when a list does.
-- **Pictures:** foods, activities, study tracks and workouts get pictures, and your own photos stay on the phone.
+- **Pictures:** foods, activities, study tracks and workouts get pictures, and your own photos stay on the phone. Frame your profile picture with crop, zoom and rotate, and frame it again any time.
 - **A line to begin:** each time you open the app, a short quote greets you for a few seconds: famous lines with their authors, Indian wisdom, and a few of OjasTrack's own. A tap skips it.
-- **Alerts** that ring and vibrate, for activities, water, protein, revision, interviews, the weekly review and timers, with Done, + water and Snooze buttons that work without opening the app, quiet hours, and a home-screen widget.
+- **Alerts** that ring and vibrate, each kind with its own sound (seven OjasTrack tones, or vibrate only), for activities, water, protein, revision, interviews, the weekly review and timers, with Done, + water and Snooze buttons that work without opening the app, quiet hours, and a home-screen widget.
 - **Yours:** everything lives on the phone (SQLite). App lock with fingerprint, face or a PIN. Backups to one file (photos included), restore, and CSV or JSON export. Optional sync to your own free server ([server/](server/)); photos never leave the phone: sync and Android's cloud backup both leave them out.
 
 It costs nothing to run.

@@ -3,12 +3,15 @@ import 'dart:math' as math;
 
 import '../core/format.dart';
 import '../data/db/database.dart';
+import 'alert_tones.dart';
 import 'hydration.dart';
 import 'interviews.dart' show RoundReminder;
 import 'schedule.dart';
 import 'schedule_types.dart';
 import 'settings.dart';
 import 'week_review.dart' show ReviewPrefs, nextReviewReminder, reviewReminderBody, reviewReminderTitle;
+
+export 'alert_tones.dart';
 
 /// What an alert is about. The code goes into the notification payload.
 enum AlertKind {
@@ -29,25 +32,73 @@ enum AlertKind {
   static AlertKind? fromCode(String? code) => values.where((k) => k.code == code).firstOrNull;
 }
 
-/// How an alert arrives. On Android each is a notification channel, so its
-/// sound can also be tuned in the phone's settings.
+/// How an alert arrives: each kind rings with its own sound. On Android each
+/// is a notification channel, so it can also be tuned in the phone's settings.
 enum AlertChannel {
-  activities('Activities', 'Before your planned activities'),
-  nudges('Check-ins', 'Water, protein and revision when you fall behind'),
-  timers('Timers', 'When a focus block, break or rest ends'),
-  quiet('Quiet hours', 'Alerts during quiet hours, without sound');
+  activities('Activities', 'Before your planned activities, and the weekly review', AlertTone.chime),
+  water('Water', 'Water check-ins when you fall behind', AlertTone.drop),
+  protein('Protein', 'Protein check-ins when you fall behind', AlertTone.marimba),
+  study('Study', 'When lessons are due for revision', AlertTone.bell),
+  timers('Timers', 'When a focus block, break or rest ends', AlertTone.pulse),
+  quiet('Quiet hours', 'Alerts during quiet hours, without sound', null);
 
-  const AlertChannel(this.label, this.description);
+  const AlertChannel(this.label, this.description, this.defaultTone);
   final String label;
   final String description;
 
-  /// The Android channel id. Android keeps a channel's sound and importance
-  /// once it exists, so better settings need a new id: version 2 rings and
-  /// vibrates where version 1 could stay silent.
-  String get id => 'ojas_${name}_2';
+  /// The sound it rings with until you pick another; null for quiet hours,
+  /// which make none.
+  final AlertTone? defaultTone;
 
-  /// Channel ids used before, deleted when the new ones are made.
-  static const oldIds = ['activities', 'nudges', 'timers', 'quiet'];
+  /// Whether you pick its sound.
+  bool get tunable => defaultTone != null;
+
+  /// How its alerts buzz, in milliseconds (pause, buzz, pause, buzz…):
+  /// short for reminders, longer for timers so you notice them mid-set.
+  /// Quiet hours don't buzz.
+  List<int> get buzz => switch (this) {
+        timers => const [0, 450, 220, 450, 220, 450],
+        quiet => const [],
+        _ => const [0, 280, 160, 280],
+      };
+
+  /// How long a buzz lasts.
+  int get buzzMs => buzz.fold(0, (a, b) => a + b);
+
+  /// The Android channel id for this kind ringing with [tone]. Android keeps
+  /// a channel's sound once the channel exists, so each sound gets its own
+  /// channel. Version 3; version 2 had one sound for everything.
+  String idFor(AlertTone? tone) => tunable ? 'ojas_${name}_3_${(tone ?? defaultTone!).name}' : 'ojas_${name}_3';
+
+  /// Where an alert of [kind] rings, outside quiet hours.
+  static AlertChannel forKind(AlertKind kind) => switch (kind) {
+        AlertKind.water => water,
+        AlertKind.protein => protein,
+        AlertKind.revision => study,
+        AlertKind.focusEnd || AlertKind.breakEnd || AlertKind.restEnd => timers,
+        // Everything else rings like an activity.
+        _ => activities,
+      };
+
+  static AlertChannel? byName(String? name) => values.where((c) => c.name == name).firstOrNull;
+
+  /// Channel ids of versions 1 and 2, deleted when the new ones are made.
+  static const oldIds = [
+    'activities',
+    'nudges',
+    'timers',
+    'quiet',
+    'ojas_activities_2',
+    'ojas_nudges_2',
+    'ojas_timers_2',
+    'ojas_quiet_2',
+  ];
+}
+
+extension AlertTones on AlertPrefs {
+  /// The sound [channel] rings with: the one you picked, or its default.
+  /// Null for quiet hours.
+  AlertTone? toneFor(AlertChannel channel) => channel.tunable ? tones[channel.name] ?? channel.defaultTone : null;
 }
 
 /// Buttons on an alert.
@@ -87,6 +138,7 @@ class PlannedAlert {
     required this.title,
     required this.body,
     required this.channel,
+    this.tone,
     this.buttons = const [],
     this.activityId,
     this.day,
@@ -103,6 +155,10 @@ class PlannedAlert {
   final String title;
   final String body;
   final AlertChannel channel;
+
+  /// The sound picked for its kind; null rings with the kind's default.
+  /// Planning fills it in from your settings (see [tuned]).
+  final AlertTone? tone;
   final List<AlertButton> buttons;
   final String? activityId;
 
@@ -112,6 +168,12 @@ class PlannedAlert {
   /// Water the water button logs.
   final int? ml;
   final int snoozeMin;
+
+  /// What it rings with: none in quiet hours.
+  AlertTone? get sound => channel.tunable ? tone ?? channel.defaultTone : null;
+
+  /// The Android channel it arrives on.
+  String get channelId => channel.idFor(sound);
 
   String buttonLabel(AlertButton b) => switch (b) {
         AlertButton.done => 'Done',
@@ -128,8 +190,10 @@ class PlannedAlert {
         't': title,
         'b': body,
         'c': channel.name,
-        // Copies scheduled on older channels differ, so they are scheduled again.
-        'ch': channel.id,
+        'tn': ?sound?.name,
+        // Copies scheduled on older channels, or with another sound, differ,
+        // so they are scheduled again.
+        'ch': channelId,
         if (buttons.isNotEmpty) 'x': [for (final b in buttons) b.name],
         'aid': ?activityId,
         'd': ?day,
@@ -150,7 +214,9 @@ class PlannedAlert {
         at: DateTime.fromMillisecondsSinceEpoch(m['at'] as int),
         title: m['t'] as String,
         body: m['b'] as String,
-        channel: AlertChannel.values.where((c) => c.name == m['c']).firstOrNull ?? AlertChannel.nudges,
+        // Version 2 had one channel for all check-ins.
+        channel: AlertChannel.byName(m['c'] as String?) ?? AlertChannel.forKind(kind),
+        tone: AlertTone.byName(m['tn'] as String?),
         buttons: [
           for (final b in (m['x'] as List?) ?? const []) ...AlertButton.values.where((x) => x.name == b),
         ],
@@ -165,14 +231,20 @@ class PlannedAlert {
   }
 
   /// The same alert again, [snoozeMin] minutes after [now].
-  PlannedAlert snoozed(DateTime now) => PlannedAlert(
-        id: AlertIds.snooze(key),
+  PlannedAlert snoozed(DateTime now) => _copy(id: AlertIds.snooze(key), at: now.add(Duration(minutes: snoozeMin)));
+
+  /// The same alert, ringing with the sound [prefs] picks for its kind.
+  PlannedAlert tuned(AlertPrefs prefs) => _copy(tone: prefs.toneFor(channel));
+
+  PlannedAlert _copy({int? id, DateTime? at, AlertTone? tone}) => PlannedAlert(
+        id: id ?? this.id,
         key: key,
         kind: kind,
-        at: now.add(Duration(minutes: snoozeMin)),
+        at: at ?? this.at,
         title: title,
         body: body,
         channel: channel,
+        tone: tone ?? this.tone,
         buttons: buttons,
         activityId: activityId,
         day: day,
@@ -287,7 +359,7 @@ List<PlannedAlert> planAlerts(AlertInputs i) {
   final seen = <int>{};
   return [
     for (final a in out)
-      if (seen.add(a.id)) a,
+      if (seen.add(a.id)) a.tuned(p),
   ].take(maxAlerts).toList();
 }
 
@@ -367,7 +439,7 @@ void _waterAlerts(AlertInputs i, DateTime day, List<PlannedItem> plan, bool isTo
       body: isToday
           ? 'About ${fmtMl(_round50(behind))} behind pace · ${fmtLitres(drunk)} of ${fmtLitres(target)} so far'
           : 'Aim for about ${fmtLitres(expected)} by ${fmtMinutes(m)} · ${fmtLitres(target)} today',
-      channel: AlertChannel.nudges,
+      channel: AlertChannel.water,
       buttons: const [AlertButton.water, AlertButton.snooze],
       day: key,
       ml: i.drinkMl,
@@ -406,7 +478,7 @@ void _proteinAlerts(AlertInputs i, DateTime day, bool isToday, List<PlannedAlert
       body: isToday
           ? '$eaten of $target g so far · ${target - eaten} g to go today'
           : 'Aim for about $expected g by ${fmtMinutes(t)} · $target g today',
-      channel: s.isQuiet(t) ? AlertChannel.quiet : AlertChannel.nudges,
+      channel: s.isQuiet(t) ? AlertChannel.quiet : AlertChannel.protein,
       buttons: const [AlertButton.snooze],
       day: key,
       snoozeMin: s.alerts.snoozeMin,
@@ -428,7 +500,7 @@ void _revisionAlert(AlertInputs i, DateTime day, List<PlannedAlert> out) {
     at: _at(day, t),
     title: 'Revision time',
     body: '${load.lessons} ${load.lessons == 1 ? 'lesson' : 'lessons'} due · about ${_inMinutes(math.max(1, load.minutes))}',
-    channel: s.isQuiet(t) ? AlertChannel.quiet : AlertChannel.nudges,
+    channel: s.isQuiet(t) ? AlertChannel.quiet : AlertChannel.study,
     buttons: const [AlertButton.snooze],
     day: key,
     snoozeMin: s.alerts.snoozeMin,
@@ -477,7 +549,7 @@ List<PlannedAlert> reviewAlerts(Set<String> reviewedWeeks, KSettings s, DateTime
       at: at,
       title: reviewReminderTitle,
       body: reviewReminderBody,
-      channel: s.isQuiet(prefs.atMin) ? AlertChannel.quiet : AlertChannel.nudges,
+      channel: s.isQuiet(prefs.atMin) ? AlertChannel.quiet : AlertChannel.activities,
       buttons: const [AlertButton.snooze],
       day: week,
       snoozeMin: s.alerts.snoozeMin,

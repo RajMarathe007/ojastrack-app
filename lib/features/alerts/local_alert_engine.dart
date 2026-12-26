@@ -1,3 +1,4 @@
+import 'dart:convert' show jsonDecode;
 import 'dart:ui' show Color, DartPluginRegistrant;
 
 import 'package:flutter/foundation.dart';
@@ -19,17 +20,18 @@ const _icon = 'ic_stat_ojas';
 /// Sound mode and settings screens (MainActivity.kt).
 const _system = MethodChannel('com.ojastrack.app/system');
 
-/// Buzz patterns in milliseconds (pause, buzz, pause, buzz…): short for
-/// reminders, longer for timers so you notice them mid-set.
-final _buzzReminder = Int64List.fromList([0, 280, 160, 280]);
-final _buzzTimer = Int64List.fromList([0, 450, 220, 450, 220, 450]);
-
 /// Alerts as Android notifications.
 ///
 /// Times go to Android as moments in UTC, which is all a one-off alarm
 /// needs, so no time zone data is bundled.
 class LocalAlertEngine implements AlertEngine {
   final _plugin = FlutterLocalNotificationsPlugin();
+
+  /// The sound each kind rings with, as [useTones] last set it.
+  Map<AlertChannel, AlertTone> _tones = const {};
+
+  /// The channel id each kind arrives on now.
+  String _idOf(AlertChannel c) => c.idFor(_tones[c]);
 
   AndroidFlutterLocalNotificationsPlugin? get _android =>
       _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
@@ -47,30 +49,82 @@ class LocalAlertEngine implements AlertEngine {
       },
       onDidReceiveBackgroundNotificationResponse: alertButtonInBackground,
     );
+    // The channels come with your sounds, once settings are read (useTones).
+  }
+
+  @override
+  Future<bool> useTones(Map<AlertChannel, AlertTone> tones) async {
+    _tones = Map.unmodifiable(tones);
     final android = _android;
-    if (android == null) return;
-    // Version 1 channels could stay silent and Android never changes a
-    // channel once made: replace them.
-    for (final old in AlertChannel.oldIds) {
-      try {
-        await android.deleteNotificationChannel(channelId: old);
-      } on Object {
-        // Already gone.
-      }
-    }
+    if (android == null) return true;
+    final wanted = <String>{};
     for (final c in AlertChannel.values) {
-      final loud = c != AlertChannel.quiet;
-      await android.createNotificationChannel(AndroidNotificationChannel(
-        c.id,
-        c.label,
-        description: c.description,
-        importance: _importance(c),
-        playSound: loud,
-        enableVibration: loud,
-        vibrationPattern: loud ? _buzz(c) : null,
-        // Timers use the alarm sound, which rings even with the phone on vibrate.
-        audioAttributesUsage: c == AlertChannel.timers ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification,
-      ));
+      final channel = _channel(c, c.tunable ? tones[c] ?? c.defaultTone : null);
+      wanted.add(channel.id);
+      await android.createNotificationChannel(channel);
+    }
+    // Android never changes a channel's sound once made, so each sound has
+    // its own channel; the ones for sounds no longer picked, and older
+    // versions', go. Taking a channel away takes its alerts off the screen
+    // too, and an alert still waiting would make its channel again, with
+    // the old sound, as it rings: a channel in use by either waits for a
+    // later call, once its alerts have moved or gone.
+    var tidy = true;
+    try {
+      // Waiting ones first: one that rings in between is then on the screen.
+      final inUse = <String?>{};
+      var olderWaiting = false;
+      for (final p in await _plugin.pendingNotificationRequests()) {
+        final channel = _scheduledOn(p.payload);
+        if (channel == null) {
+          olderWaiting = true;
+        } else {
+          inUse.add(channel);
+        }
+      }
+      inUse.addAll([for (final a in await _plugin.getActiveNotifications()) a.channelId]);
+      for (final old in await android.getNotificationChannels() ?? const <AndroidNotificationChannel>[]) {
+        if (wanted.contains(old.id)) continue;
+        final older = AlertChannel.oldIds.contains(old.id);
+        if (!old.id.startsWith('ojas_') && !older) continue;
+        if (inUse.contains(old.id) || (older && olderWaiting)) {
+          tidy = false;
+        } else {
+          await android.deleteNotificationChannel(channelId: old.id);
+        }
+      }
+    } on Object catch (e) {
+      debugPrint('Old alert channels kept: $e');
+      tidy = false;
+    }
+    return tidy;
+  }
+
+  @override
+  Future<TonePlay> playTone(AlertTone tone, {AlertChannel channel = AlertChannel.activities}) async {
+    try {
+      final r = await _system.invokeMethod<String>('playTone', {
+        'file': tone.file,
+        'alarm': channel == AlertChannel.timers,
+        'buzz': tone.rings ? null : Int64List.fromList(channel.buzz),
+      });
+      return switch (r) {
+        'playing' => TonePlay.playing,
+        'muted' => TonePlay.muted,
+        _ => TonePlay.unavailable,
+      };
+    } on Object catch (e) {
+      debugPrint('Could not play the tone: $e');
+      return TonePlay.unavailable;
+    }
+  }
+
+  @override
+  Future<void> stopTone() async {
+    try {
+      await _system.invokeMethod<void>('stopTone');
+    } on Object {
+      // Nothing playing.
     }
   }
 
@@ -82,10 +136,12 @@ class LocalAlertEngine implements AlertEngine {
     try {
       final channels = {for (final c in await android.getNotificationChannels() ?? const <AndroidNotificationChannel>[]) c.id: c};
       for (final c in AlertChannel.values) {
-        if (c == AlertChannel.quiet) continue;
-        final found = channels[c.id];
+        if (!c.tunable) continue;
+        final found = channels[_idOf(c)];
         if (found == null) continue;
-        if (found.importance.value < Importance.defaultImportance.value || !found.playSound) muted.add(c);
+        // Vibrate only is meant to be silent.
+        final silent = !found.playSound && (_tones[c] ?? c.defaultTone)!.rings;
+        if (found.importance.value < Importance.defaultImportance.value || silent) muted.add(c);
       }
     } on Object catch (e) {
       debugPrint('Could not read alert channels: $e');
@@ -107,7 +163,7 @@ class LocalAlertEngine implements AlertEngine {
     try {
       await (doNotDisturb
           ? _system.invokeMethod<void>('openDndSettings')
-          : _system.invokeMethod<void>('openNotificationSettings', {'channel': channel?.id}));
+          : _system.invokeMethod<void>('openNotificationSettings', {'channel': channel == null ? null : _idOf(channel)}));
     } on Object catch (e) {
       debugPrint('Could not open settings: $e');
     }
@@ -182,11 +238,39 @@ class LocalAlertEngine implements AlertEngine {
 /// buzz; quiet-hours alerts only appear in the list.
 Importance _importance(AlertChannel c) => switch (c) {
       AlertChannel.timers || AlertChannel.activities => Importance.max,
-      AlertChannel.nudges => Importance.high,
+      AlertChannel.water || AlertChannel.protein || AlertChannel.study => Importance.high,
       AlertChannel.quiet => Importance.low,
     };
 
-Int64List _buzz(AlertChannel c) => c == AlertChannel.timers ? _buzzTimer : _buzzReminder;
+Priority _priority(AlertChannel c) => switch (c) {
+      AlertChannel.timers || AlertChannel.activities => Priority.max,
+      AlertChannel.water || AlertChannel.protein || AlertChannel.study => Priority.high,
+      AlertChannel.quiet => Priority.low,
+    };
+
+/// The sound file for [tone]; null for none.
+AndroidNotificationSound? _sound(AlertTone? tone) {
+  final file = tone?.file;
+  return file == null ? null : RawResourceAndroidNotificationSound(file);
+}
+
+/// Timers use the alarm volume, which rings even with the phone on vibrate.
+AudioAttributesUsage _usage(AlertChannel c) =>
+    c == AlertChannel.timers ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification;
+
+/// [c]'s channel ringing with [tone]. Alerts carry the same sound
+/// ([_details]): Android makes a missing channel from the alert that needs it.
+AndroidNotificationChannel _channel(AlertChannel c, AlertTone? tone) => AndroidNotificationChannel(
+      c.idFor(tone),
+      c.label,
+      description: c.description,
+      importance: _importance(c),
+      playSound: tone?.rings ?? false,
+      sound: _sound(tone),
+      enableVibration: c.buzz.isNotEmpty,
+      vibrationPattern: c.buzz.isEmpty ? null : Int64List.fromList(c.buzz),
+      audioAttributesUsage: _usage(c),
+    );
 
 Color _accent(AlertKind k) => switch (k) {
       AlertKind.review => KColors.progress,
@@ -200,23 +284,21 @@ Color _accent(AlertKind k) => switch (k) {
 
 NotificationDetails _details(PlannedAlert a) {
   final c = a.channel;
+  final channel = _channel(c, a.sound);
   return NotificationDetails(
     android: AndroidNotificationDetails(
-      c.id,
-      c.label,
-      channelDescription: c.description,
+      channel.id,
+      channel.name,
+      channelDescription: channel.description,
       icon: _icon,
       color: _accent(a.kind),
-      importance: _importance(c),
-      priority: switch (c) {
-        AlertChannel.timers || AlertChannel.activities => Priority.max,
-        AlertChannel.nudges => Priority.high,
-        AlertChannel.quiet => Priority.low,
-      },
-      playSound: c != AlertChannel.quiet,
-      enableVibration: c != AlertChannel.quiet,
-      vibrationPattern: c == AlertChannel.quiet ? null : _buzz(c),
-      audioAttributesUsage: c == AlertChannel.timers ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification,
+      importance: channel.importance,
+      priority: _priority(c),
+      playSound: channel.playSound,
+      sound: channel.sound,
+      enableVibration: channel.enableVibration,
+      vibrationPattern: channel.vibrationPattern,
+      audioAttributesUsage: channel.audioAttributesUsage,
       ticker: a.title,
       category: c == AlertChannel.timers ? AndroidNotificationCategory.alarm : AndroidNotificationCategory.reminder,
       styleInformation: BigTextStyleInformation(a.body),
@@ -226,6 +308,16 @@ NotificationDetails _details(PlannedAlert a) {
       ],
     ),
   );
+}
+
+/// The channel a waiting alert was scheduled on; null when an older
+/// version scheduled it, on one of its own channels.
+String? _scheduledOn(String? payload) {
+  try {
+    return (jsonDecode(payload ?? '') as Map<String, dynamic>)['ch'] as String?;
+  } on Object {
+    return null;
+  }
 }
 
 AlertTap? _tapOf(NotificationResponse r) {

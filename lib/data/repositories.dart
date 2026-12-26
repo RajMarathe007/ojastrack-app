@@ -38,6 +38,15 @@ class SettingsRepository {
   Future<void> set(String key, String value) => _db.into(_db.appSettings).insertOnConflictUpdate(
         AppSettingsCompanion.insert(key: key, value: value, updatedAt: Value(DateTime.now())),
       );
+
+  /// Saves several settings in one write, so they change together.
+  Future<void> setAll(Map<String, String> values) => _db.batch((b) {
+        final now = DateTime.now();
+        b.insertAllOnConflictUpdate(_db.appSettings, [
+          for (final MapEntry(:key, :value) in values.entries)
+            AppSettingsCompanion.insert(key: key, value: value, updatedAt: Value(now)),
+        ]);
+      });
 }
 
 class ScheduleRepository {

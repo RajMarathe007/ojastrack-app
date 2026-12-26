@@ -85,6 +85,11 @@ class AlertService extends ChangeNotifier {
   bool _again = false;
   bool _force = false;
   String? _applied;
+
+  /// The sounds the phone's channels were last made with, and whether the
+  /// channels for sounds no longer used are all gone.
+  String? _tonesApplied;
+  bool _tonesTidy = true;
   bool _cleared = false;
   AlertChanges? _listening;
   AppLifecycleListener? _lifecycle;
@@ -242,10 +247,13 @@ class AlertService extends ChangeNotifier {
     notifyListeners();
     // The time preview in debug builds only changes what the app shows.
     if (!engine.supported || clock.isPreviewing) return;
+    await _applyTones();
     if (!app.settings.alerts.asked && !background) await _askOnce();
     // Outcomes, logs and the master switch count too: they can make a
-    // snoozed alert pointless without changing the plan.
+    // snoozed alert pointless without changing the plan. So do the sounds:
+    // a snoozed alert moves to a new one even when nothing planned does.
     final signature = [
+      _toneNames(_tones()),
       for (final a in plan) '${a.id} ${a.payload}',
       for (final o in today.occurrences)
         if (o.day.compareTo(today.todayKey) >= 0) '${o.activityId} ${o.day} ${o.status.name}',
@@ -256,20 +264,79 @@ class AlertService extends ChangeNotifier {
     try {
       final pending = await engine.pending();
       final wanted = {for (final a in plan) a.id};
+      final cutoff = DateTime.now().add(const Duration(seconds: 5));
       for (final p in pending) {
         if (p.id == AlertIds.test || (background && AlertIds.isTimer(p.id))) continue;
-        final stale = AlertIds.isSnooze(p.id) ? _snoozeIsStale(p) : !wanted.contains(p.id);
-        if (stale) await engine.cancel(p.id);
+        final snoozed = AlertIds.isSnooze(p.id);
+        final stale = snoozed ? _snoozeIsStale(p) : !wanted.contains(p.id);
+        if (stale) {
+          await engine.cancel(p.id);
+        } else if (snoozed) {
+          // Snoozed before you picked another sound: rings with the new one.
+          final a = PlannedAlert.fromPayload(p.id, p.payload)?.tuned(app.settings.alerts);
+          if (a != null && a.payload != p.payload && a.at.isAfter(cutoff)) {
+            await engine.schedule(a, exact: access.exact);
+          }
+        }
       }
       final have = {for (final p in pending) p.id: p.payload};
-      final cutoff = DateTime.now().add(const Duration(seconds: 5));
       for (final a in plan) {
         if (have[a.id] != a.payload && a.at.isAfter(cutoff)) await engine.schedule(a, exact: access.exact);
       }
       _applied = signature;
+      // The alerts have moved: the channels they were on can go now.
+      if (!_tonesTidy) await _applyTones();
     } on Object catch (e, st) {
       _applied = null;
       debugPrint('Could not update alerts: $e\n$st');
+    }
+  }
+
+  /// Makes the phone's channels ring with the sounds picked in settings,
+  /// when they changed. Plans are scheduled on these channels after; old
+  /// channels still in use go on a later call.
+  Future<void> _applyTones() async {
+    final tones = _tones();
+    final names = _toneNames(tones);
+    final changed = names != _tonesApplied;
+    // Same sounds: only old channels still to take away bring it back.
+    if (!changed && _tonesTidy) return;
+    try {
+      _tonesTidy = await engine.useTones(tones);
+      _tonesApplied = names;
+      if (changed && !background) {
+        // A channel made again may come back muted, as it was before.
+        sound = await engine.soundCheck();
+        if (!_disposed) notifyListeners();
+      }
+    } on Object catch (e) {
+      debugPrint('Could not set alert sounds: $e');
+    }
+  }
+
+  /// The sound each kind rings with now.
+  Map<AlertChannel, AlertTone> _tones() => {
+        for (final c in AlertChannel.values) c: ?app.settings.alerts.toneFor(c),
+      };
+
+  static String _toneNames(Map<AlertChannel, AlertTone> tones) =>
+      [for (final e in tones.entries) '${e.key.name}:${e.value.name}'].join(',');
+
+  /// Plays [tone] once, as [channel]'s alerts would ring, to try it.
+  Future<TonePlay> playTone(AlertTone tone, AlertChannel channel) async {
+    try {
+      return await engine.playTone(tone, channel: channel);
+    } on Object catch (e) {
+      debugPrint('Could not play the tone: $e');
+      return TonePlay.unavailable;
+    }
+  }
+
+  Future<void> stopTone() async {
+    try {
+      await engine.stopTone();
+    } on Object {
+      // Nothing playing.
     }
   }
 
@@ -379,7 +446,7 @@ class AlertService extends ChangeNotifier {
       channel: AlertChannel.activities,
       buttons: const [AlertButton.snooze],
       snoozeMin: app.settings.alerts.snoozeMin,
-    );
+    ).tuned(app.settings.alerts);
     return after == Duration.zero ? engine.show(test) : engine.schedule(test, exact: access.exact);
   }
 

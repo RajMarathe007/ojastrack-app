@@ -1,3 +1,5 @@
+import 'alert_tones.dart';
+
 enum ThemePack {
   livingSky('Living Sky', 'Follows the real sun where you are'),
   aurora('Aurora', 'Northern lights, always dark'),
@@ -49,6 +51,7 @@ class AlertPrefs {
     this.quietOn = true,
     this.snoozeMin = 10,
     this.asked = false,
+    this.tones = const {},
   });
 
   static const keyOn = 'alerts_on';
@@ -64,6 +67,9 @@ class AlertPrefs {
   static const keyQuietOn = 'alerts_quiet_on';
   static const keySnooze = 'alerts_snooze';
   static const keyAsked = 'alerts_asked';
+
+  /// Followed by the name of a kind of alert (an AlertChannel): its sound.
+  static const keyTone = 'alerts_tone_';
 
   /// Choices offered in the app.
   static const leadChoices = [0, 5, 10, 15, 30];
@@ -101,6 +107,10 @@ class AlertPrefs {
   /// Whether the app has asked for permission to notify.
   final bool asked;
 
+  /// The sound picked for each kind of alert, by its name. Kinds not in it
+  /// ring with their own default (see toneFor in alerts.dart).
+  final Map<String, AlertTone> tones;
+
   factory AlertPrefs.fromMap(Map<String, String> m) {
     const d = AlertPrefs();
     bool flag(String key, bool fallback) => m[key] == null ? fallback : m[key] == 'true';
@@ -126,6 +136,10 @@ class AlertPrefs {
       quietOn: flag(keyQuietOn, d.quietOn),
       snoozeMin: number(keySnooze, d.snoozeMin, 1, 120),
       asked: flag(keyAsked, d.asked),
+      tones: {
+        for (final e in m.entries)
+          if (e.key.startsWith(keyTone)) e.key.substring(keyTone.length): ?AlertTone.byName(e.value),
+      },
     );
   }
 }

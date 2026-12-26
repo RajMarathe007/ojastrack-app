@@ -24,7 +24,10 @@ Future<PlannedAlert?> runAlertButton(OjasDatabase db, AlertTap tap, DateTime now
         day: a.kind == AlertKind.activity ? a.day : null,
       );
     case AlertButton.snooze:
-      return a.snoozed(now);
+      // With the sound picked now: the alert may have been showing since
+      // before another was picked.
+      final settings = await SettingsRepository(db).watch().first;
+      return a.snoozed(now).tuned(settings.alerts);
     case null:
       break;
   }

@@ -139,6 +139,7 @@ void main() {
       expect(todays[1].body, startsWith('About 700 ml behind pace'));
       expect(todays.first.buttons, [AlertButton.water, AlertButton.snooze]);
       expect(todays.first.ml, 250);
+      expect((todays.first.channel, todays.first.sound), (AlertChannel.water, AlertTone.drop));
 
       // Other days have no numbers yet.
       final tuesday = alerts.where((a) => a.day == '2026-12-22').toList();
@@ -181,6 +182,7 @@ void main() {
       ]);
       expect(alerts.first.title, 'Protein check-in');
       expect(alerts.first.body, '30 of 140 g so far · 110 g to go today');
+      expect((alerts.first.channel, alerts.first.sound), (AlertChannel.protein, AlertTone.marimba));
       expect(alerts[2].body, 'Aim for about 70 g by 2:00 PM · 140 g today');
     });
 
@@ -201,6 +203,7 @@ void main() {
     expect(alerts.single.at, at(0, 20 * 60 + 30));
     expect(alerts.single.title, 'Revision time');
     expect(alerts.single.body, '3 lessons due · about 6 min');
+    expect((alerts.single.channel, alerts.single.sound), (AlertChannel.study, AlertTone.bell));
   });
 
   test('timers ring when they end, even in quiet hours', () {
@@ -214,7 +217,7 @@ void main() {
       restNext: 'Bench press · set 3',
     ));
     expect([for (final a in alerts) a.id], [AlertIds.restEnd, AlertIds.breakEnd, AlertIds.focusEnd]);
-    expect(alerts.every((a) => a.channel == AlertChannel.timers), isTrue);
+    expect(alerts.every((a) => a.channel == AlertChannel.timers && a.sound == AlertTone.pulse), isTrue);
     expect(alerts[0].body, 'Bench press · set 3');
     expect(alerts[2].body, 'Goroutines · time for a short break');
   });
@@ -250,6 +253,53 @@ void main() {
     expect(AlertIds.planned(a.key), a.id);
   });
 
+  test('every alert rings with the sound picked for its kind; quiet hours with none', () {
+    final prefs = AlertPrefs(
+      protein: false,
+      revision: false,
+      timers: false,
+      tones: {'activities': AlertTone.spark, 'water': AlertTone.vibrate},
+    );
+    final alerts = planAlerts(AlertInputs(
+      now: now,
+      settings: settings(prefs, quietStart: 21 * 60, quietEnd: 6 * 60),
+      activities: [activity(start: 18 * 60), activity(id: 'late', start: 22 * 60)],
+      waterTargetOn: (_) => 2800,
+    ));
+    final evening = alerts.firstWhere((a) => a.kind == AlertKind.activity && a.at.hour == 17);
+    expect((evening.sound, evening.channelId), (AlertTone.spark, 'ojas_activities_3_spark'));
+    final late = alerts.firstWhere((a) => a.kind == AlertKind.activity && a.at.hour == 21);
+    expect((late.channel, late.sound, late.channelId), (AlertChannel.quiet, null, 'ojas_quiet_3'));
+    final water = alerts.firstWhere((a) => a.kind == AlertKind.water);
+    expect((water.sound, water.channelId), (AlertTone.vibrate, 'ojas_water_3_vibrate'));
+
+    // The sound travels with the alert, and snoozing keeps it.
+    final back = PlannedAlert.fromPayload(evening.id, evening.payload)!;
+    expect(back.sound, AlertTone.spark);
+    expect(back.snoozed(now).channelId, 'ojas_activities_3_spark');
+    expect(back.tuned(const AlertPrefs()).channelId, 'ojas_activities_3_chime');
+  });
+
+  test('alerts saved by version 2 land on the channel for their kind', () {
+    String old(String kind, String channel) =>
+        '{"k":"$kind","key":"x","at":${now.millisecondsSinceEpoch},"t":"T","b":"B","c":"$channel","ch":"ojas_${channel}_2","sn":10}';
+    final cases = {
+      ('w', 'nudges'): AlertChannel.water,
+      ('p', 'nudges'): AlertChannel.protein,
+      ('r', 'nudges'): AlertChannel.study,
+      ('v', 'nudges'): AlertChannel.activities,
+      ('a', 'activities'): AlertChannel.activities,
+      ('s', 'timers'): AlertChannel.timers,
+      ('p', 'quiet'): AlertChannel.quiet,
+    };
+    for (final MapEntry(key: (kind, channel), value: want) in cases.entries) {
+      final a = PlannedAlert.fromPayload(7, old(kind, channel))!;
+      expect(a.channel, want, reason: '$kind on $channel');
+      expect(a.sound, want.defaultTone);
+      expect(a.tuned(const AlertPrefs()).payload, isNot(old(kind, channel)), reason: 'scheduled again');
+    }
+  });
+
   test('settings read back what was saved', () {
     final p = AlertPrefs.fromMap({
       AlertPrefs.keyOn: 'false',
@@ -261,6 +311,15 @@ void main() {
     expect((p.on, p.leadMin, p.waterEveryMin, p.quietOn), (false, 15, 360, false));
     expect(p.proteinTimes, [840, 1200]);
     expect(AlertPrefs.fromMap({AlertPrefs.keyProteinTimes: ''}).proteinTimes, isEmpty);
+
+    // Sounds by kind; one no longer offered falls back to the default.
+    final tones = AlertPrefs.fromMap({
+      '${AlertPrefs.keyTone}water': 'bell',
+      '${AlertPrefs.keyTone}timers': 'gong',
+    });
+    expect(tones.tones, {'water': AlertTone.bell});
+    expect([for (final c in AlertChannel.values) tones.toneFor(c)],
+        [AlertTone.chime, AlertTone.bell, AlertTone.marimba, AlertTone.bell, AlertTone.pulse, null]);
 
     final s = settings(const AlertPrefs(), quietStart: 22 * 60, quietEnd: 7 * 60);
     expect([s.isQuiet(23 * 60), s.isQuiet(3 * 60), s.isQuiet(7 * 60), s.isQuiet(12 * 60)], [true, true, false, false]);

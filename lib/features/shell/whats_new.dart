@@ -9,7 +9,7 @@ import '../../core/widgets/motion.dart';
 import '../../state/app_state.dart';
 
 /// The version this news belongs to.
-const kWhatsNewVersion = '1.3.0';
+const kWhatsNewVersion = '1.4.0';
 
 /// Setting: the last version whose news was shown.
 const kWhatsNewKey = 'whats_new_seen';
@@ -37,6 +37,13 @@ class WhatsNewVersion {
 
 /// The news of the newest version.
 const whatsNew = <WhatsNewItem>[
+  WhatsNewItem(Icons.crop_rounded, KColors.focus, 'Frame your picture',
+      'Tap your picture in Profile & Settings and choose Crop or rotate: drag, pinch or turn it in the circle. The whole photo is kept, so you can frame it again any time.'),
+  WhatsNewItem(Icons.music_note_rounded, KColors.water, 'A sound for each alert',
+      'Seven OjasTrack tones, like Water drop for water and Bell for revision. Pick one for each kind in Alerts, under Sounds, and hear it first. Vibrate only is there too.'),
+];
+
+const _news13 = <WhatsNewItem>[
   WhatsNewItem(Icons.record_voice_over_rounded, KColors.water, 'Voice that understands you',
       'Words the phone mishears are put right, Hindi and Marathi words like “do glass paani” work, sports like badminton and cricket count as workouts, and a long press on what you said shows what the phone heard.'),
   WhatsNewItem(Icons.event_available_rounded, KColors.focus, 'Plan by voice',
@@ -96,6 +103,7 @@ const _news11 = <WhatsNewItem>[
 /// skips a version still tells what that version brought.
 const whatsNewVersions = <WhatsNewVersion>[
   WhatsNewVersion(kWhatsNewVersion, whatsNew),
+  WhatsNewVersion('1.3.0', _news13),
   WhatsNewVersion('1.2.0', _news12),
   WhatsNewVersion('1.1.0', _news11),
 ];

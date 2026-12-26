@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,6 +34,16 @@ import 'alert_service.dart';
       AlertKind.restEnd => (Icons.fitness_center_rounded, KColors.workout),
       AlertKind.interview => (Icons.work_outline_rounded, KColors.focus),
       AlertKind.test => (Icons.notifications_active_rounded, KColors.routine),
+    };
+
+/// Icon and color for each kind of alert sound.
+(IconData, Color) channelLook(AlertChannel channel) => switch (channel) {
+      AlertChannel.activities => (Icons.event_available_rounded, KColors.routine),
+      AlertChannel.water => (Icons.water_drop_rounded, KColors.water),
+      AlertChannel.protein => (Icons.restaurant_rounded, KColors.protein),
+      AlertChannel.study => (Icons.replay_rounded, KColors.study),
+      AlertChannel.timers => (Icons.timer_rounded, KColors.workout),
+      AlertChannel.quiet => (Icons.bedtime_rounded, KColors.focus),
     };
 
 String _lead(int m) => m == 0 ? 'At start' : m < 60 ? '$m min' : fmtMins(m);
@@ -154,6 +166,13 @@ class AlertsScreen extends StatelessWidget {
           value: p.timers,
           onChanged: (v) => set(AlertPrefs.keyTimers, v),
         ),
+      ]),
+      _Group('Sounds', [
+        for (final c in AlertChannel.values)
+          if (p.toneFor(c) case final tone?) _SoundRow(channel: c, tone: tone),
+        _Note(alerts.engine.supported
+            ? 'Each kind rings with its own sound. In quiet hours, only timers make a sound.'
+            : 'Each kind rings with its own sound on your phone. Tap one to hear the choices.'),
       ]),
       _Group('Quiet hours', [
         _ToggleRow(
@@ -677,6 +696,337 @@ class _AlertRow extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// A kind of alert and the sound it rings with; opens the choices.
+class _SoundRow extends StatelessWidget {
+  const _SoundRow({required this.channel, required this.tone});
+
+  final AlertChannel channel;
+  final AlertTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color) = channelLook(channel);
+    return InkWell(
+      onTap: () => _toneSheet(context, channel),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+        child: Row(
+          children: [
+            IconBubble(icon: icon, color: color, size: 36),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(channel.label, style: context.text.titleSmall),
+                  Text(tone.label, style: context.text.bodySmall?.copyWith(color: context.k.inkMuted)),
+                ],
+              ),
+            ),
+            Icon(tone.rings ? Icons.music_note_rounded : Icons.vibration_rounded, size: 18, color: color),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 20, color: context.k.inkMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The sounds [channel] can ring with: tap one to pick it and hear it.
+Future<void> _toneSheet(BuildContext context, AlertChannel channel) {
+  final alerts = AlertScope.of(context);
+  return showGlassSheet<void>(context, tall: true, builder: (_) => _ToneSheet(channel: channel))
+      .whenComplete(alerts.stopTone);
+}
+
+class _ToneSheet extends StatefulWidget {
+  const _ToneSheet({required this.channel});
+
+  final AlertChannel channel;
+
+  @override
+  State<_ToneSheet> createState() => _ToneSheetState();
+}
+
+class _ToneSheetState extends State<_ToneSheet> {
+  AlertTone? _playing;
+  Timer? _done;
+
+  /// Why nothing may be heard, or what changed.
+  String? _note;
+
+  /// The sounds before "Use for all", while its Undo is offered.
+  Map<AlertChannel, AlertTone>? _before;
+
+  @override
+  void dispose() {
+    _done?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _play(AlertTone tone) async {
+    final alerts = AlertScope.of(context);
+    _done?.cancel();
+    if (_playing == tone) {
+      setState(() => _playing = null);
+      await alerts.stopTone();
+      return;
+    }
+    setState(() {
+      _playing = tone;
+      _note = null;
+      _before = null;
+    });
+    final result = await alerts.playTone(tone, widget.channel);
+    // Another tap since: that one is what shows.
+    if (!mounted || _playing != tone) return;
+    final phone = alerts.engine.supported;
+    final timers = widget.channel == AlertChannel.timers;
+    // A muted sound still plays, unheard; a held-back buzz doesn't start.
+    final stopped = result == TonePlay.unavailable || (result == TonePlay.muted && !tone.rings);
+    setState(() {
+      _note = switch (result) {
+        TonePlay.playing => null,
+        TonePlay.muted => switch ((tone.rings, timers)) {
+            (true, true) =>
+              'Nothing will be heard right now: the alarm volume is off, or Do not disturb lets nothing through.',
+            (true, false) =>
+              'Nothing will be heard right now: your phone is on silent or vibrate, Do not disturb is on, or the notification volume is off.',
+            (false, true) =>
+              'It won’t buzz right now: your phone is on silent, or Do not disturb is set to alarms only or total silence.',
+            (false, false) => 'It won’t buzz right now: your phone is on silent, or Do not disturb is on.',
+          },
+        TonePlay.unavailable => tone.rings
+            ? (phone ? 'This sound couldn’t play. Try again in a moment.' : 'This sound couldn’t play here.')
+            : (phone ? 'This phone can’t buzz.' : 'Vibrate only buzzes on the phone, with no sound.'),
+      };
+      if (stopped) _playing = null;
+    });
+    if (!stopped) {
+      final ms = tone.rings ? tone.ms : widget.channel.buzzMs;
+      _done = Timer(Duration(milliseconds: ms), () {
+        if (mounted && _playing == tone) setState(() => _playing = null);
+      });
+    }
+  }
+
+  Future<void> _pick(AlertTone tone) async {
+    HapticFeedback.selectionClick();
+    await AppScope.read(context).setAlertPref('${AlertPrefs.keyTone}${widget.channel.name}', tone.name);
+    if (!mounted) return;
+    // "Use for all"'s Undo would take this pick back too: it goes.
+    if (_before != null) {
+      setState(() {
+        _before = null;
+        _note = null;
+      });
+    }
+    if (_playing != tone) await _play(tone);
+  }
+
+  Future<void> _useForAll(AlertTone tone) async {
+    HapticFeedback.mediumImpact();
+    final app = AppScope.read(context);
+    // Tapped again while Undo is offered: Undo still goes back to the
+    // sounds from before the first tap.
+    final before = _before ?? {for (final c in AlertChannel.values) c: ?app.settings.alerts.toneFor(c)};
+    if (before.values.every((t) => t == tone)) {
+      setState(() => _note = 'Every kind of alert already rings with ${tone.label}.');
+      return;
+    }
+    await _setAll({for (final c in before.keys) c: tone});
+    if (mounted) {
+      setState(() {
+        _note = 'Every kind of alert now rings with ${tone.label}.';
+        _before = before;
+      });
+    }
+  }
+
+  Future<void> _undoAll() async {
+    final before = _before;
+    if (before == null) return;
+    HapticFeedback.selectionClick();
+    await _setAll(before);
+    if (mounted) {
+      setState(() {
+        _note = 'Each kind rings with its own sound again.';
+        _before = null;
+      });
+    }
+  }
+
+  Future<void> _setAll(Map<AlertChannel, AlertTone> tones) => AppScope.read(context).setAlertPrefs({
+        for (final MapEntry(key: c, value: tone) in tones.entries) '${AlertPrefs.keyTone}${c.name}': tone.name,
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.channel;
+    final selected = AppScope.watch(context).settings.alerts.toneFor(c)!;
+    final (_, color) = channelLook(c);
+    final k = context.k;
+    final note = _note;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // The sounds scroll, so very large text on a small phone still fits.
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Center(child: SheetHandle()),
+                    const SizedBox(height: 14),
+                    Text('${c.label} sound', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(c.description, style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              for (final tone in AlertTone.values)
+                _ToneRow(
+                  tone: tone,
+                  color: color,
+                  selected: tone == selected,
+                  playing: tone == _playing,
+                  onPick: () => _pick(tone),
+                  onPlay: () => _play(tone),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: PillButton(
+                    label: 'Use ${selected.label} for all',
+                    icon: Icons.done_all_rounded,
+                    color: color,
+                    wrap: true,
+                    onTap: () => _useForAll(selected),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        // Below the list, in sight however far it has scrolled, and read
+        // out on its own as it changes, so the reason reaches TalkBack too.
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            alignment: Alignment.topCenter,
+            child: note == null
+                ? const SizedBox(width: double.infinity, height: 8)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(12, 10, _before == null ? 12 : 4, 10),
+                        child: Row(
+                          children: [
+                            Icon(Icons.info_outline_rounded, size: 18, color: color),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(note, style: context.text.bodySmall)),
+                            if (_before != null)
+                              TextButton(
+                                onPressed: _undoAll,
+                                style: TextButton.styleFrom(foregroundColor: color),
+                                child: const Text('Undo'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ToneRow extends StatelessWidget {
+  const _ToneRow({
+    required this.tone,
+    required this.color,
+    required this.selected,
+    required this.playing,
+    required this.onPick,
+    required this.onPlay,
+  });
+
+  final AlertTone tone;
+  final Color color;
+  final bool selected;
+  final bool playing;
+  final VoidCallback onPick;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = context.k;
+    return Semantics(
+      selected: selected,
+      child: InkWell(
+        onTap: onPick,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 10, 4),
+          child: Row(
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Icon(
+                  selected ? Icons.check_circle_rounded : Icons.circle_outlined,
+                  key: ValueKey(selected),
+                  color: selected ? color : k.inkMuted,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(tone.label,
+                        style: context.text.titleSmall?.copyWith(fontWeight: selected ? FontWeight.w700 : null)),
+                    Text(tone.description, style: context.text.bodySmall?.copyWith(color: k.inkMuted)),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: playing ? 'Stop ${tone.label}' : 'Play ${tone.label}',
+                onPressed: onPlay,
+                icon: Icon(
+                  playing
+                      ? Icons.stop_circle_rounded
+                      : tone.rings
+                          ? Icons.play_circle_outline_rounded
+                          : Icons.vibration_rounded,
+                  color: playing ? color : k.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
